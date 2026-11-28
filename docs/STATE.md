@@ -1,7 +1,7 @@
 # State and handover
 
 > Read this before touching anything. It is the project's memory: what is true, how it was
-> learned, what it cost, and what is left. Written 2026-11-28, at 8 commits and 57 tracked files.
+> learned, what it cost, and what is left. Written 2026-11-28, at 12 commits and 66 tracked files.
 
 ## 1. Snapshot
 
@@ -10,7 +10,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/tazzina` |
 | toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **49 Rust** (`cargo test`: 43 wire + 6 CLI), **37 UI** (`npm --prefix ui test`) |
+| tests | **49 Rust** (`cargo test`: 43 wire + 6 CLI), **46 UI** (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
 | missing here | `libwebkit2gtk-4.1-dev` and friends: `src-tauri` cannot be built on this box |
 
@@ -126,6 +126,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 13. **A mode row is a `message` event.** `/op` looked like it did nothing because the summary read
    the event `kind` (`message`) and printed an empty body; the verb is `row.kind`, and the letters
    are in `meta`. Fix: `summary` dispatches on the row's kind.
+14. **A mode row with no letters is unreadable.** Rendered as «X ha cambiato i mode», every
+   `+v`, `+h` and `+b` in the thread looked identical — the letters are the content. Fix:
+   `meta.modes` + `meta.args` are spelled out (`ha impostato +v tazzina`), and the bare sentence
+   survives only for a row that really carries no letters.
+15. **Driving the door from a script needs real input events.** React never sees `input.value = …`;
+   `Input.insertText` through CDP does. Not a product bug, but any future UI test that types must
+   go through the same door.
+16. **The per-client token is not a session token.** Pasting a session bearer into the door's token
+   field answers 401/503 and looks like a broken door; it is grappa refusing a token of the wrong
+   kind. A per-client token (created with `POST /me/client-tokens`) logs in with the *account nick*
+   as `identifier`.
 
 ## 6. What the tests protect
 
@@ -137,17 +148,20 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `rest.rs` | documented error tokens (`invalid_credentials`, `client_token_scope`, 426, 429), URL joins |
 | `ws.rs` | upgrade URL shape, `client_proto`, the base64 bearer, the refused-upgrade status |
 | `wire.rs` | `/boot` decode, bare-network object, `MessageKind` round-trip, `Subject` |
-| `boot.test.ts` | `/boot` → windows + threads, system lines, "don't invent counters", junk payloads |
+| `boot.test.ts` | `/boot` → windows + threads, system lines, mode letters, "don't invent counters", junk payloads |
+| `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |
 | `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts |
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
 
 ## 7. Roadmap, with acceptance criteria
 
-1. **Socket in the UI.** Relay the WebSocket (dev shell: an axum ws proxy; Tauri: a task emitting
-   `tauri::ipc::Channel` events), map `message` frames onto windows, wire the composer to the send
-   door. *Done when*: a message sent from the UI appears in another window's socket, and a real
-   peer's message renders without a reload; reconnect has backoff and backfills from `?after=`.
+1. ~~**Socket in the UI.**~~ **Done in the dev shell** (`/dev/socket` relays; `live.ts` folds
+   frames into windows; the composer posts to `/dev/send`; backoff to 15 s). *Proven*: logged in
+   from the door as `tazzina`, the thread filled from the socket, the member list came from
+   `GET …/members`, and a `voice` verb sent through the relay landed as `MODE +v` with
+   `member_modes`. *Left*: the Tauri half (a task emitting `tauri::ipc::Channel` events) and
+   backfill from `?after=` on reconnect.
 2. **`/me`.** Badges, `unread_counts`, read cursors; advance the cursor on focus-leave.
    *Done when*: the badge equals `/me`'s `badge_count`, and a blur produces `read_cursor_set`.
 3. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
@@ -177,7 +191,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 49 tests: 43 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 37 UI tests
+npm --prefix ui test                         # 46 UI tests
 npm --prefix ui run build                    # tsc --noEmit + vite
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
@@ -190,6 +204,15 @@ cargo run -p tazzina -- --server http://localhost:4000 halfop '#tazzina' tazzina
 cargo run -p tazzina -- --server http://localhost:4000 ban '#tazzina' '*!*@evil.example'
 cargo run -p tazzina -- --server http://localhost:4000 kick '#tazzina' nick 'motivo'
 cargo run -p tazzina -- --server http://localhost:4000 raw 'JOIN #tazzina'
+
+# the dev shell's doors, all POST + JSON, with the CLI's token (see §2)
+TOKEN=$(cat ~/.config/tazzina/token)
+curl -s -X POST 'http://127.0.0.1:4173/dev/members' -H 'content-type: application/json' \
+  -d "{\"server\":\"http://localhost:4000\",\"token\":\"$TOKEN\",\"network\":\"azzurra\",\"channel\":\"#tazzina\"}"
+curl -s -X POST 'http://127.0.0.1:4173/dev/send' -H 'content-type: application/json' \
+  -d "{\"server\":\"http://localhost:4000\",\"token\":\"$TOKEN\",\"network\":\"azzurra\",\"channel\":\"#tazzina\",\"body\":\"ciao dal relay\"}"
+# /dev/socket?server=…&token=…&user=… is a WebSocket; frames arrive as JSON lines, and
+# {"type":"verb","event":"voice","network":1,"payload":{…}} is executed on the same socket
 ```
 
 Screenshots are rendered from the real build, never mocked:

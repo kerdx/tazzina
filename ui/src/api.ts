@@ -51,3 +51,22 @@ export const login = (server: string, identifier: string, password: string) =>
 
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
+
+/** `POST …/messages`. The echo comes back here *and* on the channel topic. */
+export const sendMessage = (server: string, token: string, network: string, channel: string, body: string) =>
+  call<{ row: { id?: number; channel?: string } | null }>('send', {
+    server,
+    token,
+    network,
+    channel,
+    body,
+  });
+
+/** `GET …/members`: `{members: [{nick, modes: ["@"]}]}`. */
+export const members = (server: string, token: string, network: string, channel: string) =>
+  call<{ members?: { nick: string; modes?: string[] }[] }>('members', {
+    server,
+    token,
+    network,
+    channel,
+  });

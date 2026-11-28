@@ -19,10 +19,10 @@ client that shows a bouncer's windows as conversations.
 
 | piece | state |
 |---|---|
-| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **33 tests, verified end-to-end against a local grappa** |
+| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **43 tests, verified end-to-end against a local grappa** |
 | `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
-| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) |
-| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework |
+| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, and `/dev/socket`, a relay that joins the user topic and every channel topic |
+| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list, working composer |
 | `src-tauri/` | Tauri 2 shell with three commands (`probe`, `login`, `boot`) — **needs a system WebKit to build**, see below |
 
 ## Where the wire shapes come from
@@ -82,7 +82,7 @@ The visual grammar is Telegram Desktop's, declared as tokens instead of improvis
 
 ```sh
 npm --prefix ui install
-npm --prefix ui test            # member ranking, /boot mapping, column clamps
+npm --prefix ui test            # member ranking, /boot mapping, live frames, column clamps
 npm --prefix ui run build
 cargo run -p tazzina-serve      # http://127.0.0.1:4173
 ```
@@ -185,11 +185,10 @@ window state and not one line of traffic.
 
 ## What is missing
 
-- **The socket is not in the UI yet.** The core does it (`tazzina tail`, `tazzina send` and every
-  verb, verified end-to-end), but the webview only receives `/boot`: the relay (an axum ws proxy in
-  `tazzina-serve`, a task in `src-tauri`) and a working composer are the next piece.
-- **No `/op` in the UI.** The verbs exist and are proven from the CLI; the menu, the slash parser
-  and the member list that would drive them do not exist yet.
+- **The composer sends text, not commands.** `/op`, `/voice`, `/kick` are typed in the CLI; the
+  browser has the relay (`/dev/socket` takes `{"type":"verb"}`) but no slash parser in front of it.
+- **No menu on a member.** op, voice, kick and ban are one click away from existing — the rights
+  check and the popover are not written.
 - **`/me` is not wired**, so read cursors, `unread_counts` and the badge stay at zero.
 - **No keyring**: the token lives in `localStorage` for now.
 - **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are
@@ -203,7 +202,7 @@ window state and not one line of traffic.
 ```
 crates/tazzina-core/   the wire: phoenix.rs, wire.rs, event.rs, rest.rs, ws.rs, proto.rs
 crates/tazzina/        the inspection binary
-crates/tazzina-serve/  dev shell: static UI + three REST calls, loopback only
+crates/tazzina-serve/  dev shell: static UI, four REST calls and the ws relay, loopback only
 ui/                    React app: tokens.css (the six palettes), styles.css, theme.css (three skins), theme.ts, components/
 src-tauri/             Tauri 2 shell (own workspace, needs WebKit)
 docs/screenshots/      rendered from the real build, not mockups

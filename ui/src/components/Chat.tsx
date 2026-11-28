@@ -30,6 +30,7 @@ interface Props {
   live: boolean;
   theme: Theme;
   onTheme: (theme: Theme) => void;
+  onSend: (network: string, channel: string, body: string) => void;
   onDisconnect: () => void;
 }
 
@@ -41,6 +42,7 @@ export function Chat({
   live,
   theme,
   onTheme,
+  onSend,
   onDisconnect,
 }: Props) {
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -168,6 +170,7 @@ export function Chat({
             live={live}
             note={note}
             theme={theme}
+            onSend={(body) => onSend(active.network, active.name, body)}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}
           />

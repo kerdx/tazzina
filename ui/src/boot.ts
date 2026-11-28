@@ -47,13 +47,22 @@ export interface Conversation {
 const SPEECH = new Set(['privmsg', 'notice', 'action']);
 
 /** Kinds rendered as a centred system line, with the sentence they produce. */
-const SYSTEM_LINE: Record<string, (sender: string) => string> = {
+type Meta = Record<string, unknown>;
+
+const SYSTEM_LINE: Record<string, (sender: string, meta: Meta) => string> = {
   join: (sender) => `${sender} è entrato`,
   part: (sender) => `${sender} è uscito`,
   quit: (sender) => `${sender} si è disconnesso`,
   nick_change: (sender) => `${sender} ha cambiato nick`,
   kick: (sender) => `${sender} è stato espulso`,
-  mode: (sender) => `${sender} ha cambiato i mode`,
+  // The letters and their arguments are the only content a mode row has; a row
+  // that says merely "changed modes" makes `+v` indistinguishable from `+b`.
+  mode: (sender, meta) => {
+    const modes = typeof meta.modes === 'string' ? meta.modes.trim() : '';
+    const args = Array.isArray(meta.args) ? meta.args.map(String).filter(Boolean) : [];
+    const said = [modes, ...args].filter(Boolean).join(' ');
+    return said ? `${sender} ha impostato ${said}` : `${sender} ha cambiato i mode`;
+  },
   topic: (sender) => `${sender} ha cambiato il topic`,
   server_event: (sender) => (sender ? `${sender}` : 'evento del server'),
 };
@@ -76,7 +85,7 @@ function networkList(boot: WireBoot): WireNetwork[] {
   return Array.isArray(networks) ? networks : [networks];
 }
 
-function rowToMessage(row: WireRow, windowId: string, nick: string | null): Message {
+export function rowToMessage(row: WireRow, windowId: string, nick: string | null): Message {
   const sender = row.sender ?? '';
   const kind = row.kind ?? '';
   const own = nick !== null && sender === nick;
@@ -89,7 +98,7 @@ function rowToMessage(row: WireRow, windowId: string, nick: string | null): Mess
       windowId,
       author: '',
       time: clockOf(row.server_time),
-      body: line ? line(sender) : sender,
+      body: line ? line(sender, row.meta ?? {}) : sender,
       kind: 'system',
     };
   }

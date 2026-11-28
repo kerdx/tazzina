@@ -121,6 +121,28 @@ describe('conversationsFromBoot', () => {
     expect(messages[0].kind).toBe('message');
     expect(messages[0].body).toBe('testo');
   });
+
+  it('spells out the letters of a mode row, not just that modes changed', () => {
+    const row = (meta?: Record<string, unknown>) => ({
+      id: 900,
+      network: 'n',
+      channel: '#c',
+      server_time: 1795000000,
+      kind: 'mode',
+      sender: 'vjt',
+      body: '',
+      meta,
+    });
+    const { messages } = conversationsFromBoot({
+      networks: [{ slug: 'n' }],
+      channels: { n: [{ name: '#c' }] },
+      heads: { n: { '#c': [row({ modes: '+v', args: ['tazzina'] }), row()] } },
+    });
+    expect(messages.map((message) => message.body)).toEqual([
+      'vjt ha impostato +v tazzina',
+      'vjt ha cambiato i mode',
+    ]);
+  });
 });
 
 describe('clockOf', () => {

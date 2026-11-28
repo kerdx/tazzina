@@ -22,11 +22,21 @@ interface Props {
   live: boolean;
   note: string;
   theme: Theme;
+  onSend: (body: string) => void;
   infoOpen: boolean;
   onToggleInfo: () => void;
 }
 
-export function ChatPane({ window, messages, live, note, theme, infoOpen, onToggleInfo }: Props) {
+export function ChatPane({
+  window,
+  messages,
+  live,
+  note,
+  theme,
+  onSend,
+  infoOpen,
+  onToggleInfo,
+}: Props) {
   const [draft, setDraft] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -40,6 +50,7 @@ export function ChatPane({ window, messages, live, note, theme, infoOpen, onTogg
 
   const send = () => {
     if (!live || draft.trim() === '') return;
+    onSend(draft.trim());
     setDraft('');
     setReply(null);
   };

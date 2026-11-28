@@ -261,6 +261,19 @@ impl Rest {
             .await
     }
 
+    /// `GET /networks/:slug/channels/:channel_id/members` —
+    /// `{"members": [{"nick": "tazzina", "modes": ["@"], "gender": null}]}`.
+    /// `modes` are the prefix sigils the network advertises in ISUPPORT
+    /// (`@%+` on a grappa default), which is why they are read, never assumed.
+    pub async fn members(&self, network: &str, channel: &str) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/channels/{}/members",
+            escape_path(network),
+            escape_path(channel)
+        );
+        self.get_value(&path).await
+    }
+
     /// `POST /networks/:slug/channels/:channel_id/read-cursor`.
     pub async fn read_cursor(
         &self,

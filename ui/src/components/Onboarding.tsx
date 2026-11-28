@@ -12,7 +12,12 @@ interface Props {
   theme: Theme;
   onTheme: (theme: Theme) => void;
   onDemo: () => void;
-  onConnected: (identity: Identity, conversation: Conversation | null, note: string) => void;
+  onConnected: (
+    identity: Identity,
+    conversation: Conversation | null,
+    note: string,
+    token: string,
+  ) => void;
 }
 
 type Credential = 'token' | 'password';
@@ -76,6 +81,7 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
           },
           conversation,
           note,
+          reply.token,
         );
         return;
       } catch {
@@ -85,6 +91,7 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
         { server: base, nick: identifier || 'tu', version: info.version, protocol: info.protocol },
         conversation,
         note,
+        reply.token,
       );
     } catch (problem) {
       setError(explain(problem));
