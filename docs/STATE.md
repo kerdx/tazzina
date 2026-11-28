@@ -186,6 +186,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     the message is drawn optimistically anyway (`thread.ts::optimisticRow` + `settle`), because a
     reader looking at the bottom of a thread is not waiting for a receipt that IRC never had.
 
+26. **A read cursor written on click is a cursor written for nothing.** Opening a window fired
+    `onRead`, which took `newestId(messages)` from a thread that was still empty — history had not
+    answered yet — got `null`, and wrote nothing. Every channel stayed unread forever, and the
+    fact that the click also cleared the badge locally made it look like the server had
+    forgotten. Fix: `onRead` only records *which* window is being read, and an effect over
+    `room.messages` writes `nextCursor` (once per new row, never backwards, never twice) for that
+    window; coming back to the app counts as reading it again, and a hidden window counts as
+    nothing at all.
+
 ## 6. What the tests protect
 
 | file | protects |

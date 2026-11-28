@@ -115,6 +115,20 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id]);
 
+  // Coming back to the app is reading the window that is open again: no badge
+  // was cleared and no cursor moved while it sat behind another window.
+  useEffect(() => {
+    const again = () => {
+      if (!document.hidden && active) onRead(active);
+    };
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('focus', again);
+    return () => {
+      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('focus', again);
+    };
+  }, [active?.id, onRead]);
+
   useEffect(() => {
     localStorage.setItem('tazzina.sidebar', String(sidebarW));
   }, [sidebarW]);

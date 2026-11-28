@@ -18,6 +18,7 @@ import {
   dropRow,
   markRead,
   newestId,
+  nextCursor,
   oldestId,
   optimisticRow,
   pageExhausted,
@@ -274,28 +275,65 @@ export function App() {
     [say],
   );
 
+  /** The window the reader is looking at: the one whose cursor we keep moving. */
+  const reading = useRef<GrappaWindow | null>(null);
+  /** The last cursor written per window, so a cursor is not sent twice. */
+  const cursors = useRef(new Map<string, number>());
+
   /**
-   * A window was opened: tell the server, and clear the badge locally.
+   * Write the read cursor for a window, once per row.
    *
-   * The cursor is written for the newest row we hold, which is what "I have read
-   * up to here" means. A window with no rows writes nothing — there is no id to
-   * point at, and a cursor of zero would claim the whole window unread.
+   * The cursor is `newestId`, i.e. "I have read up to here", and the guard keeps
+   * a re-render from posting the same id again. A refused write (a DM with no
+   * query window, §5l) forgets itself, so the next row tries again instead of
+   * leaving the window permanently unreadable.
+   */
+  const writeCursor = useCallback(
+    (window: GrappaWindow, newest: number | null) => {
+      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      const id = nextCursor(cursors.current, window.id, newest);
+      if (id === null) return;
+      cursors.current.set(window.id, id);
+      void readCursor(stage.identity.server, stage.token, window.network, window.name, id).catch(
+        () => {
+          cursors.current.delete(window.id);
+        },
+      );
+    },
+    [stage],
+  );
+
+  /**
+   * A window was opened: clear the badge, and remember it as the one being read.
+   *
+   * The cursor itself is not written here. At the instant a window opens its
+   * thread is still empty — history has not answered yet — and a client that
+   * wrote "read up to nothing" every time a channel was clicked is exactly how
+   * an unread count comes back from the dead. The write rides the messages
+   * instead, in the effect below.
    */
   const onRead = useCallback(
     (window: GrappaWindow) => {
       if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      reading.current = window;
+      // A window you cannot see is not being read: no badge is cleared and no
+      // cursor moves while the app sits behind another one.
+      if (document.hidden) return;
       setRoom((current) => ({ ...current, windows: markRead(current.windows, window.id) }));
-      const id = newestId(room.messages, window.id);
-      if (id === null) return;
-      void readCursor(stage.identity.server, stage.token, window.network, window.name, id).catch(
-        () => {
-          // A refused cursor (a DM with no query window, §5l) is not worth a row.
-        },
-      );
       setBadge((count) => Math.max(0, count - window.unread));
+      writeCursor(window, newestId(latest.current.messages, window.id));
     },
-    [room.messages, stage],
+    [stage, writeCursor],
   );
+
+  // Every row that arrives in the window being read moves its cursor: a window
+  // opened empty gets its write when history lands, and a channel that keeps
+  // talking keeps its count at zero without another click.
+  useEffect(() => {
+    const window = reading.current;
+    if (!window || document.hidden) return;
+    writeCursor(window, newestId(room.messages, window.id));
+  }, [room.messages, writeCursor]);
 
   /**
    * One page further back. The server answers newest first, so the page is

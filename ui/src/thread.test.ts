@@ -5,6 +5,7 @@ import {
   markRead,
   newestId,
   oldestId,
+  nextCursor,
   optimisticRow,
   realId,
   settle,
@@ -177,5 +178,30 @@ describe('the line you just typed', () => {
   it('takes a failed send back out of the thread', () => {
     const thread = [said('1'), mine('ciao'), said('3')];
     expect(dropRow(thread, 'local-1-a').map((row) => row.id)).toEqual(['1', '3']);
+  });
+});
+
+describe('the read cursor', () => {
+  it('is written the first time a window has nothing sent yet', () => {
+    expect(nextCursor(new Map(), 'azzurra/#tazzina', 42)).toBe(42);
+  });
+
+  it('is not written twice for the same row', () => {
+    const sent = new Map([['azzurra/#tazzina', 42]]);
+    expect(nextCursor(sent, 'azzurra/#tazzina', 42)).toBe(null);
+  });
+
+  it('never goes backwards: the server keeps the maximum anyway', () => {
+    const sent = new Map([['azzurra/#tazzina', 42]]);
+    expect(nextCursor(sent, 'azzurra/#tazzina', 40)).toBe(null);
+  });
+
+  it('moves when a newer row lands in the window being read', () => {
+    const sent = new Map([['azzurra/#tazzina', 42]]);
+    expect(nextCursor(sent, 'azzurra/#tazzina', 43)).toBe(43);
+  });
+
+  it('says nothing about a window with no server row', () => {
+    expect(nextCursor(new Map(), 'azzurra/#tazzina', null)).toBe(null);
   });
 });

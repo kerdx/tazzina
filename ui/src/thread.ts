@@ -29,6 +29,24 @@ export function newestId(messages: Message[], windowId: string): number | null {
   return null;
 }
 
+/**
+ * The cursor to write, if this window has moved past the one already sent.
+ *
+ * The server keeps the maximum, so a cursor that goes backwards is a wasted
+ * request — and one we already sent is wasted too. `null` means "nothing to
+ * say", which is the answer for a window the reader has not scrolled a row
+ * further into.
+ */
+export function nextCursor(
+  sent: Map<string, number>,
+  windowId: string,
+  newest: number | null,
+): number | null {
+  if (newest === null) return null;
+  const last = sent.get(windowId);
+  return last !== undefined && last >= newest ? null : newest;
+}
+
 /** The oldest row of a window — the anchor for paging further back. */
 export function oldestId(messages: Message[], windowId: string): number | null {
   for (const message of messages) {
