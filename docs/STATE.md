@@ -236,8 +236,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 
 9. ~~**Le lingue.**~~ **Done**: every visible string lives in `ui/src/locales/*` as an
    Italian/English pair (`i18n.ts`, `useT()` in components, `t()`/`tc()` elsewhere), the door
-   carries a two-word pill and the settings panel a «Lingua» block, the choice is stored under
-   `tazzina.locale` and sets `<html lang>`. *Proven in the browser*: `?lang=en` opened the door in
+   carries a two-word pill in its header, and the settings panel opens with the same pill next to its
+   title — above the fold at 640 px, because a reader who cannot read the panel must not have to
+   scroll to find the language. The choice is stored under `tazzina.locale` and sets `<html lang>`. *Proven in the browser*: `?lang=en` opened the door in
    English («Sign in to your bouncer»), the pill switched it back live, the settings block switched
    the shell to «protocol 68 · Message #menu-2 · Enter to send · Shift+Enter for a new line», and a
    reload kept English. *Left*: the system lines already sitting in a thread (`boot.ts`, `live.ts`)
@@ -259,9 +260,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 49 tests: 43 wire + 6 CLI
+cargo test                                   # 56 tests: 50 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 91 UI tests
+npm --prefix ui test                         # 115 UI tests, 11 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
@@ -298,8 +299,9 @@ Screenshots are rendered from the real build, never mocked:
 ```
 
 The URL accepts `?sidebar=`, `?rail=` (pinned widths, used by the screenshots), `?theme=` (`dark`,
-`light`, `irssi-dark`, `irssi-light`, `macos-dark`, `macos-light`) and
-the `#demo` hash.
+`light`, `irssi-dark`, `irssi-light`, `macos-dark`, `macos-light`), `?lang=` (`it`, `en`) and
+the `#demo` hash. `?lang=` is a dev affordance like `?theme=`: it wins over the stored choice, which
+lives in `localStorage['tazzina.locale']` and is what the language pill writes.
 
 ## 10. Conventions
 

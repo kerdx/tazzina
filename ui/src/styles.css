@@ -356,7 +356,8 @@ kbd {
 }
 
 .settings-head h2 {
-  margin: 0;
+  /* The language pill and Esc travel together on the right. */
+  margin: 0 auto 0 0;
   font-size: var(--font-15);
   font-weight: 600;
   color: var(--text-primary);
@@ -1595,9 +1596,9 @@ kbd {
   gap: var(--space-2);
 }
 
-/* Two words, one pill: the door is where a reader fixes a language they cannot
- * read, so it must not be hidden behind a menu. */
-.door-lang {
+/* Two words, one pill: the door and the settings header are where a reader fixes
+ * a language they cannot read, so it must not be hidden behind a menu. */
+.language-pill {
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -1606,7 +1607,7 @@ kbd {
   border: 1px solid var(--divider);
 }
 
-.door-lang button {
+.language-pill button {
   height: 26px;
   padding: 0 var(--space-3);
   border: 0;
@@ -1618,16 +1619,16 @@ kbd {
   cursor: pointer;
 }
 
-.door-lang button:hover {
+.language-pill button:hover {
   color: var(--text-primary);
 }
 
-.door-lang button.is-on {
+.language-pill button.is-on {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-.door-lang button:focus-visible {
+.language-pill button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

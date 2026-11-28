@@ -4,9 +4,10 @@ import type { Identity } from '../types';
 import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
-import { LOCALES, t, tc, useT } from '../i18n';
+import { t, tc, useT } from '../i18n';
 import type { Locale } from '../i18n';
 import { CheckIcon, InfoIcon, LockIcon } from './Icons';
+import { LanguagePicker } from './LanguagePicker';
 import { ThemePicker } from './ThemePicker';
 
 interface Props {
@@ -130,19 +131,7 @@ export function Onboarding({
   return (
     <main className="door">
       <div className="door-theme">
-        <div className="door-lang" role="group" aria-label={t('shell.language.title')}>
-          {LOCALES.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              className={locale === option.id ? 'is-on' : ''}
-              aria-pressed={locale === option.id}
-              onClick={() => onLocale(option.id)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <LanguagePicker locale={locale} onLocale={onLocale} />
         <ThemePicker theme={theme} onTheme={onTheme} />
       </div>
 

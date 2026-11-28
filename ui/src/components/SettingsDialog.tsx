@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { LAYOUT_COPY, ORDER_COPY, type Display, type Layout, type Order } from '../settings';
-import { LOCALES, useT } from '../i18n';
+import { useT } from '../i18n';
 import type { Locale } from '../i18n';
+import { LanguagePicker } from './LanguagePicker';
 
 interface Props {
   display: Display;
@@ -60,6 +61,7 @@ export function SettingsDialog({ display, onChange, locale, onLocale, onClose }:
       >
         <header className="settings-head">
           <h2 id="settings-title">{tr('shell.settings.title')}</h2>
+          <LanguagePicker locale={locale} onLocale={onLocale} />
           <button
             type="button"
             className="settings-close"
@@ -103,24 +105,6 @@ export function SettingsDialog({ display, onChange, locale, onLocale, onClose }:
               <span>
                 <strong>{tr(LAYOUT_COPY[layout].label)}</strong>
                 <em>{tr(LAYOUT_COPY[layout].hint)}</em>
-              </span>
-            </label>
-          ))}
-        </section>
-
-        <section className="settings-block">
-          <h3>{tr('shell.language.title')}</h3>
-          <p className="settings-note">{tr('shell.language.note')}</p>
-          {LOCALES.map((option) => (
-            <label key={option.id} className="settings-choice">
-              <input
-                type="radio"
-                name="locale"
-                checked={locale === option.id}
-                onChange={() => onLocale(option.id)}
-              />
-              <span>
-                <strong>{option.label}</strong>
               </span>
             </label>
           ))}
