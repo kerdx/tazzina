@@ -139,7 +139,12 @@ async fn run() -> Result<()> {
             password,
         } => {
             let login = rest.login(identifier, password).await.map_err(hint)?;
-            println!("subject          {}", login.subject);
+            let who = match &login.subject {
+                Some(tazzina_core::wire::Subject::User { name, .. }) => name.clone(),
+                Some(tazzina_core::wire::Subject::Visitor { id, .. }) => format!("visitor {id}"),
+                _ => "(soggetto sconosciuto)".to_string(),
+            };
+            println!("subject          {who}");
             match write_token(&login.token) {
                 Ok(path) => println!("token            stored in {} (0600)", path.display()),
                 Err(error) => println!("token            {}\n({error})", login.token),

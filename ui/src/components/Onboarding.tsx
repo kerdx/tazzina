@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import type { GrappaWindow, Identity } from '../types';
-import { boot, login, probe, windowsFromBoot } from '../api';
+import type { Identity } from '../types';
+import { boot, login, probe } from '../api';
+import { conversationsFromBoot } from '../boot';
+import type { Conversation } from '../boot';
 import { CheckIcon, InfoIcon, LockIcon } from './Icons';
 
 interface Props {
   initialServer: string;
   onDemo: () => void;
-  onConnected: (identity: Identity, windows: GrappaWindow[] | null, note: string) => void;
+  onConnected: (identity: Identity, conversation: Conversation | null, note: string) => void;
 }
 
 type Credential = 'token' | 'password';
@@ -55,19 +57,29 @@ export function Onboarding({ initialServer, onDemo, onConnected }: Props) {
       const base = normalise(server);
       const info = await probe(base);
       const reply = await login(base, credential === 'token' ? identifier || 'token' : identifier, secret);
-      let windows: GrappaWindow[] | null = null;
+      let conversation: Conversation | null = null;
       let note = `connesso a ${base}`;
       try {
-        windows = windowsFromBoot(await boot(base, reply.token));
-        if (!windows) {
-          note = 'Connesso: /boot risponde, ma la sua forma non è ancora quella che disegno.';
-        }
+        conversation = conversationsFromBoot(await boot(base, reply.token));
+        const subjectNick = reply.subject?.kind === 'user' ? reply.subject.name : undefined;
+        note = `${conversation.windows.length} conversazioni · ${conversation.messages.length} righe dallo scrollback`;
+        onConnected(
+          {
+            server: base,
+            nick: conversation.nick ?? subjectNick ?? 'tu',
+            version: info.version,
+            protocol: info.protocol,
+          },
+          conversation,
+          note,
+        );
+        return;
       } catch {
-        note = 'Connesso, ma /boot non ha risposto.';
+        note = 'Connesso, ma /boot non ha risposto: nessuna conversazione da mostrare.';
       }
       onConnected(
-        { server: base, nick: credential === 'token' ? identifier || 'token' : identifier, version: info.version, protocol: info.protocol },
-        windows,
+        { server: base, nick: identifier || 'tu', version: info.version, protocol: info.protocol },
+        conversation,
         note,
       );
     } catch (problem) {

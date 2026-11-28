@@ -14,4 +14,5 @@ pub mod event;
 pub mod phoenix;
 pub mod proto;
 pub mod rest;
+pub mod wire;
 pub mod ws;

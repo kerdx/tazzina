@@ -18,7 +18,7 @@ conversazioni.
 
 | pezzo | stato |
 |---|---|
-| `crates/tazzina-core` | codec Phoenix v2, eventi permissivi, REST, handshake WS — **26 test, verificato contro il live** |
+| `crates/tazzina-core` | codec Phoenix v2, eventi permissivi, REST, handshake WS, **modelli del wire tipizzati** — **32 test, verificato contro il live** |
 | `crates/tazzina` | binario di ispezione: `config`, `login`, `me`, `boot`, `tail` |
 | `crates/tazzina-serve` | shell di sviluppo: serve la UI e fa da stack di rete al browser (grappa non manda CORS) |
 | `ui/` | React 19 + Vite, design system proprio, due temi, nessun framework CSS |
@@ -92,6 +92,24 @@ Nel pacchetto i tre comandi sono `#[tauri::command]` in-process: la UI non fa re
 passa dal webview. In sviluppo li serve `tazzina-serve` con gli stessi nomi e la stessa forma JSON,
 quindi `ui/src/api.ts` non cambia una riga fra i due trasporti.
 
+## Le forme del wire non sono indovinate
+
+`crates/tazzina-core/src/wire.rs` implementa `Boot`, `Channel`, `Network`, `Row`,
+`MessageKind`, `MessageEvent`, `ReadCursorSet` e `Subject` leggendo i nomi dei campi da
+`cicchetto/src/lib/wireTypes.ts` del bouncer — un file **generato dal server** dai suoi moduli wire
+(`scripts/mix.sh grappa.gen_wire_types`), non documentazione scritta a mano. Da lì:
+
+- `networks` è dichiarato `Network | VisitorNetwork[]`, quindi il decoder accetta **sia l'oggetto
+  sia l'array** (c'è un test per entrambi);
+- un `kind` che questa build non conosce diventa `MessageKind::Other` invece di far fallire la
+  riga;
+- `meta` passa intatto, `body`/`dm_with` sono opzionali.
+
+Lato UI, `ui/src/boot.ts` mappa `/boot` nella lista conversazioni e nei thread: un canale
+dichiarato senza storia diventa una finestra con thread vuoto, una DM esiste perché ha storia, e
+le righe di membership diventano righe di sistema leggibili («Lucy è entrato»). Non inventa
+contatori: i non letti sono di `/me`, e finché `/me` non c'è il badge resta a zero.
+
 ## Contratto
 
 Il contratto è `docs/CLIENT_PROTOCOL.md` del bouncer. Le due regole che modellano il codice:
@@ -114,9 +132,13 @@ fold **solo ASCII**, stato delle finestre sul **topic utente**.
 
 ## Quello che manca, dichiarato
 
-- **Lo scrollback live non è mappato**: la forma delle righe di `message` è del server e non la
-  invento. Una connessione vera mostra le conversazioni da `/boot` e un thread vuoto che lo dice
-  a parole; la demo è vestita.
-- Il socket non è ancora nella UI (il core lo sa fare: `tazzina tail`).
+- **Il socket non è ancora nella UI**: oggi una connessione vera mostra le conversazioni e lo
+  scrollback iniziale da `/boot` (che è già "il nuovo per canale"), ma non riceve il vivo e non
+  invia. Il core il socket lo sa fare (`tazzina tail`): manca il relay e il composer collegato.
+- **`/me` non è collegato**: cursori di lettura, `unread_counts` e badge restano a zero finché non
+  lo è. È il prossimo pezzo, ed è anche quello che accende i numerini.
+- **Nessun test end-to-end contro un server vero**: serve un'istanza con un token. Il piano è
+  alzare `ghcr.io/vjt/grappa:latest` in Docker in locale, creare un utente di prova e prendere il
+  token da lì — così la prova non dipende da un server di qualcun altro.
 - Nessuna persistenza del token oltre `localStorage`, nessun keyring.
 - Niente video né E2E: arrivano dopo, con la pipeline `image`/`infer` e vodozemac.

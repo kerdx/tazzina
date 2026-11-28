@@ -17,6 +17,7 @@ use thiserror::Error;
 use url::Url;
 
 use crate::proto::ServerConfig;
+use crate::wire::{Boot, Subject};
 
 /// The header the server's `:api` pipeline reads on every request.
 pub const CLIENT_ID_HEADER: &str = "x-grappa-client-id";
@@ -86,7 +87,7 @@ impl std::fmt::Display for ApiError {
 pub struct Login {
     pub token: String,
     #[serde(default)]
-    pub subject: Value,
+    pub subject: Option<Subject>,
 }
 
 /// A logged-in-ish REST client: the base URL, an optional bearer, and the
@@ -231,8 +232,9 @@ impl Rest {
     }
 
     /// Networks + channels + the newest page of each, in one request.
-    pub async fn boot(&self) -> Result<Value, RestError> {
-        self.get_value("/boot").await
+    pub async fn boot(&self) -> Result<Boot, RestError> {
+        let value = self.get_value("/boot").await?;
+        Ok(serde_json::from_value(value)?)
     }
 }
 
@@ -313,10 +315,14 @@ mod tests {
 
     #[test]
     fn a_login_body_needs_a_token() {
-        let login: Login =
-            serde_json::from_value(serde_json::json!({"token": "t", "subject": {"nick": "vjt"}}))
-                .unwrap();
+        let login: Login = serde_json::from_value(serde_json::json!({
+            "token": "t",
+            "subject": {"kind": "user", "id": "u1", "name": "vjt"}
+        }))
+        .unwrap();
         assert_eq!(login.token, "t");
+        assert_eq!(login.subject, Some(Subject::User { id: "u1".into(), name: "vjt".into() }));
+        // A login reply without a token is not a login reply.
         assert!(serde_json::from_value::<Login>(serde_json::json!({"subject": {}})).is_err());
     }
 }

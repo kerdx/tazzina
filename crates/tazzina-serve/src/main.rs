@@ -23,6 +23,7 @@ use clap::Parser;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tazzina_core::rest::{Rest, RestError};
+use tazzina_core::wire::{Boot, Subject};
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use url::Url;
@@ -104,10 +105,22 @@ async fn login(Json(args): Json<LoginArgs>) -> Result<Json<Value>, Failure> {
         .login(&args.identifier, &args.password)
         .await
         .map_err(Failure::rest)?;
-    Ok(Json(json!({ "token": reply.token, "subject": reply.subject })))
+    // The subject is re-spelled here rather than serialised from the enum: a
+    // `#[serde(other)]` fallback has no JSON form worth inventing.
+    let subject = match &reply.subject {
+        Some(Subject::User { id, name }) => json!({"kind": "user", "id": id, "name": name}),
+        Some(Subject::Visitor { id, registered, incognito }) => json!({
+            "kind": "visitor",
+            "id": id,
+            "registered": registered,
+            "incognito": incognito,
+        }),
+        _ => Value::Null,
+    };
+    Ok(Json(json!({ "token": reply.token, "subject": subject })))
 }
 
-async fn boot(Json(args): Json<BootArgs>) -> Result<Json<Value>, Failure> {
+async fn boot(Json(args): Json<BootArgs>) -> Result<Json<Boot>, Failure> {
     let rest = client(&args.server)?.with_token(args.token);
     let payload = rest.boot().await.map_err(Failure::rest)?;
     Ok(Json(payload))

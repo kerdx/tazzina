@@ -8,6 +8,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use tazzina_core::rest::Rest;
+use tazzina_core::wire::Subject;
 use url::Url;
 
 #[derive(Serialize)]
@@ -49,16 +50,28 @@ async fn login(server: String, identifier: String, password: String) -> Result<L
         .login(&identifier, &password)
         .await
         .map_err(|error| error.to_string())?;
+    // Re-spelled, not serialised from the enum: the `unknown` fallback has no
+    // JSON form worth inventing.
+    let subject = match &reply.subject {
+        Some(Subject::User { id, name }) => serde_json::json!({"kind": "user", "id": id, "name": name}),
+        Some(Subject::Visitor { id, registered, incognito }) => serde_json::json!({
+            "kind": "visitor",
+            "id": id,
+            "registered": registered,
+            "incognito": incognito,
+        }),
+        _ => Value::Null,
+    };
     Ok(LoginReply {
         token: reply.token,
-        subject: reply.subject,
+        subject,
     })
 }
 
 /// Networks, channels and the newest page of each, in one request — the cold
 /// boot that must not fan out per channel.
 #[tauri::command]
-async fn boot(server: String, token: String) -> Result<Value, String> {
+async fn boot(server: String, token: String) -> Result<tazzina_core::wire::Boot, String> {
     let rest = client(&server)?.with_token(token);
     rest.boot().await.map_err(|error| error.to_string())
 }

@@ -54,16 +54,17 @@ export function App() {
     <Onboarding
       initialServer={server}
       onDemo={openDemo}
-      onConnected={(identity, windows, note) => {
+      onConnected={(identity, conversation, note) => {
         localStorage.setItem(SERVER_KEY, identity.server);
         setServer(identity.server);
         setStage({
           at: 'chat',
           identity,
-          windows: windows ?? demoWindows,
-          // A live connection has no scrollback yet: the row shape is the
-          // server's, and this client does not invent one.
-          messages: windows ? [] : demoMessages,
+          // A live session shows what the server said, including "nothing":
+          // falling back to the demo here would put invented channels on a
+          // real account.
+          windows: conversation?.windows ?? [],
+          messages: conversation?.messages ?? [],
           note,
           live: true,
         });
