@@ -11,13 +11,55 @@
 }
 
 .shell {
+  position: relative;
   display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w, var(--sidebar)) minmax(0, 1fr);
   min-height: 0;
 }
 
 .shell.has-rail {
-  grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--rail);
+  grid-template-columns: var(--sidebar-w, var(--sidebar)) minmax(0, 1fr) var(--rail-w, var(--rail));
+}
+
+/* A resize handle is a 7px strip of nothing on the seam: it must not paint
+ * furniture, only light up under the pointer and when focused. */
+.resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 6;
+}
+
+.resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: transparent;
+  transition: background var(--fast) var(--ease);
+}
+
+.resizer:hover::after,
+.resizer:focus-visible::after {
+  background: var(--accent-line);
+}
+
+.resizer.is-active::after {
+  left: 2px;
+  width: 3px;
+  background: var(--accent);
+}
+
+.resizer:focus-visible {
+  outline: none;
 }
 
 /* ---------------------------------------------------------------- top bar */
@@ -1563,7 +1605,7 @@ kbd {
 
 @media (max-width: 1180px) {
   .shell.has-rail {
-    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-w, var(--sidebar)) minmax(0, 1fr);
   }
   .profile-rail {
     display: none;
@@ -1573,7 +1615,7 @@ kbd {
 @media (max-width: 900px) {
   .shell,
   .shell.has-rail {
-    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-columns: min(280px, var(--sidebar-w, 280px)) minmax(0, 1fr);
   }
   .chat-head .back {
     display: grid;

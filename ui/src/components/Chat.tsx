@@ -1,9 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GrappaWindow, Identity, Message } from '../types';
+import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
+import type { Bounds } from '../layout';
 import { ChatPane } from './ChatPane';
 import { ProfileRail } from './ProfileRail';
+import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
+
+/** Below this width the stylesheet drops the rail, so the handle must go too. */
+const RAIL_BREAKPOINT = 1181;
+
+function readWidth(key: string, bounds: Bounds): number {
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = Number(params.get(key));
+  const stored = Number(localStorage.getItem(`tazzina.${key}`));
+  // A URL override is a dev affordance (and how the screenshots are pinned);
+  // the stored value is what a human dragged.
+  const candidate = Number.isFinite(fromUrl) && fromUrl > 0 ? fromUrl : stored;
+  return clampWidth(candidate || bounds.default, bounds);
+}
 
 interface Props {
   identity: Identity;
@@ -31,8 +47,14 @@ export function Chat({
   const [network, setNetwork] = useState('*');
   const [infoOpen, setInfoOpen] = useState(true);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const [sidebarW, setSidebarW] = useState(() => readWidth('sidebar', SIDEBAR));
+  const [railW, setRailW] = useState(() => readWidth('rail', RAIL));
+  const [viewport, setViewport] = useState(() => window.innerWidth);
 
   const active = windows.find((window) => window.id === activeId) ?? windows[0];
+  const railVisible = infoOpen && Boolean(active) && viewport >= RAIL_BREAKPOINT;
+  const sidebarMax = maxWidthFor(viewport, railVisible ? railW : 0, SIDEBAR);
+  const railMax = maxWidthFor(viewport, sidebarW, RAIL);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -48,6 +70,42 @@ export function Chat({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem('tazzina.sidebar', String(sidebarW));
+  }, [sidebarW]);
+
+  useEffect(() => {
+    localStorage.setItem('tazzina.rail', String(railW));
+  }, [railW]);
+
+  useEffect(() => {
+    const onResize = () => setViewport(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // A narrower window must not leave a pane wider than the screen can pay for.
+  useEffect(() => {
+    const visible = infoOpen && Boolean(active) && viewport >= RAIL_BREAKPOINT;
+    setSidebarW((width) =>
+      clampWidth(width, {
+        min: SIDEBAR.min,
+        default: SIDEBAR.default,
+        max: maxWidthFor(viewport, visible ? railW : 0, SIDEBAR),
+      }),
+    );
+    setRailW((width) =>
+      clampWidth(width, {
+        min: RAIL.min,
+        default: RAIL.default,
+        max: maxWidthFor(viewport, sidebarW, RAIL),
+      }),
+    );
+    // Only the viewport invalidates the widths: the panes are clamped against
+    // the values they had when it changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewport]);
 
   const lastSaid = useMemo(() => {
     const map = new Map<string, Message>();
@@ -68,7 +126,26 @@ export function Chat({
         onDisconnect={onDisconnect}
       />
 
-      <div className={`shell ${infoOpen && active ? 'has-rail' : ''} ${active ? '' : 'is-empty'}`}>
+      <div
+        className={`shell ${railVisible ? 'has-rail' : ''} ${active ? '' : 'is-empty'}`}
+        style={
+          {
+            '--sidebar-w': `${sidebarW}px`,
+            '--rail-w': `${railW}px`,
+          } as React.CSSProperties
+        }
+      >
+        <Resizer
+          edge="right"
+          className="resizer-sidebar"
+          label="Larghezza della lista"
+          value={sidebarW}
+          bounds={SIDEBAR}
+          max={sidebarMax}
+          onChange={setSidebarW}
+          onReset={() => setSidebarW(SIDEBAR.default)}
+          style={{ left: sidebarW - 3 }}
+        />
         <Sidebar
           windows={windows}
           activeId={active?.id ?? ''}
@@ -89,7 +166,7 @@ export function Chat({
             messages={messages.filter((message) => message.windowId === active.id)}
             live={live}
             note={note}
-            infoOpen={infoOpen}
+            infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}
           />
         ) : (
@@ -104,7 +181,22 @@ export function Chat({
           </section>
         )}
 
-        {infoOpen && active && <ProfileRail window={active} nick={identity.nick} />}
+        {railVisible && active && (
+          <>
+            <Resizer
+              edge="left"
+              className="resizer-rail"
+              label="Larghezza del pannello"
+              value={railW}
+              bounds={RAIL}
+              max={railMax}
+              onChange={setRailW}
+              onReset={() => setRailW(RAIL.default)}
+              style={{ right: railW - 3 }}
+            />
+            <ProfileRail window={active} nick={identity.nick} />
+          </>
+        )}
       </div>
     </div>
   );

@@ -54,6 +54,10 @@ token e non improvvisata caso per caso.
   sette test (`npm --prefix ui test`), non in un `sort` sparso nel JSX.
 - **Lista densa** — riga conversazione 60px con avatar 42px: la densità di una lista che si legge,
   non di una vetrina.
+- **Colonne ridimensionabili** — le maniglie stanno sulle cuciture: trascini, doppio click torna al
+  default, da tastiera le frecce (Shift per passi larghi) e `Home`. `role="separator"` con
+  `aria-valuenow`, larghezze persistite, e un limite che non lascia mai la conversazione sotto i
+  420px — anche quando la finestra si stringe (`ui/src/layout.ts`, sette test).
 
 Tema chiaro: `http://127.0.0.1:4173/?theme=light#demo`. Il tema scelto resta in `localStorage`.
 
