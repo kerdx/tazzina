@@ -102,3 +102,24 @@ describe('parseSlash', () => {
     });
   });
 });
+
+describe('window commands', () => {
+  it('joins a channel, with its key when one is given', () => {
+    expect(parseSlash('/join #prova', at)).toEqual({ kind: 'join', channel: '#prova' });
+    expect(parseSlash('/join #prova segreta', at)).toEqual({
+      kind: 'join',
+      channel: '#prova',
+      key: 'segreta',
+    });
+  });
+
+  it('refuses a join without a channel marker', () => {
+    expect(parseSlash('/join', at).kind).toBe('notice');
+    expect(parseSlash('/join prova', at).kind).toBe('notice');
+  });
+
+  it('parts the window you are typing in, reason and all', () => {
+    expect(parseSlash('/part', at)).toEqual({ kind: 'part' });
+    expect(parseSlash('/part vado a   dormire', at)).toEqual({ kind: 'part', reason: 'vado a   dormire' });
+  });
+});

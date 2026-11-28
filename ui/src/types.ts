@@ -1,5 +1,12 @@
 export type WindowKind = 'channel' | 'dm';
 
+/**
+ * What the user topic says about a window (§4). `pending` and `invited` are
+ * windows that exist and are not in; `failed` and `kicked` are windows that were
+ * in and are not; `joined` is the only state that carries traffic.
+ */
+export type WindowState = 'pending' | 'joined' | 'failed' | 'invited' | 'kicked' | 'left';
+
 export interface Member {
   nick: string;
   /** IRC mode prefix (`@`, `+`, `%`, `~`), or '' for a plain member. */
@@ -23,6 +30,8 @@ export interface GrappaWindow {
   lastActivity: string;
   /** The same instant as `lastActivity`, in ms: what the list sorts on. */
   lastAt?: number;
+  /** Absent for a window that came from `/boot` before any state event. */
+  state?: WindowState;
   members: Member[];
 }
 

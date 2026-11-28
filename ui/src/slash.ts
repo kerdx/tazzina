@@ -14,6 +14,9 @@
 export type Slash =
   | { kind: 'text'; body: string }
   | { kind: 'verb'; event: string; payload: Record<string, unknown> }
+  /** A window, not a verb: these two go over REST, never the socket. */
+  | { kind: 'join'; channel: string; key?: string }
+  | { kind: 'part'; reason?: string }
   | { kind: 'notice'; body: string };
 
 export interface SlashContext {
@@ -29,6 +32,7 @@ export interface SlashContext {
 export const GRANTS = ['op', 'deop', 'halfop', 'dehalfop', 'voice', 'devoice'] as const;
 
 export const HELP = [
+  '/join #canale [chiave] · /part [motivo]',
   '/op, /deop, /halfop, /dehalfop, /voice, /devoice [nick…] — senza nick: tu',
   '/kick nick [motivo] · /ban, /unban maschera (un nick diventa nick!*@*)',
   '/mode +i · /topic testo (senza testo: si cancella) · /help',
@@ -92,6 +96,17 @@ export function parseSlash(input: string, context: SlashContext): Slash {
         params: args.slice(1),
       });
     }
+    case 'join': {
+      const channel = args[0];
+      if (!channel) return { kind: 'notice', body: 'Serve un canale: /join #canale' };
+      if (!channel.startsWith('#') && !channel.startsWith('&')) {
+        return { kind: 'notice', body: `«${channel}» non è un canale: ci vuole il #` };
+      }
+      return { kind: 'join', channel, ...(args[1] ? { key: args[1] } : {}) };
+    }
+    case 'part':
+      // No channel argument: a PART is about the window you are typing in.
+      return { kind: 'part', ...(tail === '' ? {} : { reason: tail }) };
     case 'topic':
       // An empty tail clears it: `topic_clear` on the wire, not a message.
       return verb('topic', { channel: context.channel, text: tail === '' ? null : tail });

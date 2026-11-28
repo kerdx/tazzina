@@ -9,7 +9,7 @@
  */
 import { clockOf, rowToMessage } from './boot';
 import type { WireRow } from './boot';
-import type { GrappaWindow, Member, Message } from './types';
+import type { GrappaWindow, Member, Message, WindowState } from './types';
 
 export interface LiveLine {
   type: 'ready' | 'frame' | 'reply' | 'error';
@@ -42,9 +42,62 @@ export interface Applied {
   /** A row to append, when the frame was traffic rather than state. */
   row: Message | null;
   changed: boolean;
+  /** `/me`'s badge, when the server pushed a count instead of a row. */
+  badge?: number;
+  /** The bearer was severed (§6): the caller goes back to the door. */
+  severed?: boolean;
+  /** A refused verb, for the caller to show in the window it belongs to. */
+  error?: string;
+  /** A window that is new to the client: its topic is not subscribed yet. */
+  opened?: { network: string; window: string };
 }
 
 const untouched = (windows: GrappaWindow[]): Applied => ({ windows, row: null, changed: false });
+
+export interface Topic {
+  user: string;
+  network?: string;
+  window?: string;
+}
+
+/**
+ * `grappa:user:vjt/network:azzurra/channel:#tazzina` → its three names.
+ *
+ * The client needs it because two of the pushes it must act on do not name their
+ * window: `read_cursor_set` carries no `channel` at all, `window_counts` carries
+ * a `channel` but no `network`. The topic is where both facts are, so it is read
+ * rather than guessed. Mirrors `tazzina_core::event::parse_topic`.
+ */
+export function parseTopic(topic: string | undefined): Topic | null {
+  if (!topic?.startsWith('grappa:user:')) return null;
+  const rest = topic.slice('grappa:user:'.length);
+  const slash = rest.indexOf('/');
+  const user = slash === -1 ? rest : rest.slice(0, slash);
+  if (user === '') return null;
+  const parsed: Topic = { user };
+  for (const segment of slash === -1 ? [] : rest.slice(slash + 1).split('/')) {
+    if (segment.startsWith('network:')) parsed.network = segment.slice('network:'.length);
+    else if (segment.startsWith('channel:')) parsed.window = segment.slice('channel:'.length);
+  }
+  return parsed;
+}
+
+/** A window the client learns about from an event rather than from `/boot`. */
+function blankWindow(network: string, name: string): GrappaWindow {
+  return {
+    id: `${network}/${name}`,
+    name,
+    network,
+    kind: /^[#&]/.test(name) ? 'channel' : 'dm',
+    unread: 0,
+    mention: false,
+    muted: false,
+    e2e: false,
+    presence: null,
+    lastActivity: '',
+    members: [],
+  };
+}
 
 /**
  * One relayed JSON line → the windows it changes.
@@ -59,8 +112,28 @@ export function applyLive(
   nick: string | null,
 ): Applied {
   if (line.type === 'error') return untouched(windows);
+
+  if (line.type === 'reply') {
+    const reply = line.payload as { status?: string; response?: { error?: string } } | undefined;
+    const token = reply?.response?.error;
+    if (reply?.status === 'error' && token) {
+      return { ...untouched(windows), error: token };
+    }
+    return untouched(windows);
+  }
+
   const payload = line.payload as Record<string, unknown> | undefined;
-  if (!payload || payload.kind !== 'message') return untouched(windows);
+  if (!payload) return untouched(windows);
+  if (payload.kind === 'message') return applyRow(payload, windows, nick);
+  return applyEvent(line, payload, windows);
+}
+
+/** One `message` row → its window. The row's own `kind` is the axis that matters. */
+function applyRow(
+  payload: Record<string, unknown>,
+  windows: GrappaWindow[],
+  nick: string | null,
+): Applied {
 
   const row = payload.message as WireRow | undefined;
   if (!row?.channel) return untouched(windows);
@@ -87,7 +160,6 @@ export function applyLive(
       // The sortable stamp follows the printed clock: the list is ordered by
       // what a human just read, not by when the client happened to paint it.
       next.lastAt = row.server_time;
-      next.lastActivity = appended.time;
       next.lastActivity = clockOf(row.server_time ?? Date.now());
       changed = true;
       break;
@@ -105,6 +177,14 @@ export function applyLive(
       const who = meta.args?.[0] ?? row.sender;
       if (who && target.members.some((member) => member.nick === who)) {
         next.members = target.members.filter((member) => member.nick !== who);
+        changed = true;
+      }
+      // Your own PART: grappa drops the channel from `/boot.channels` and sends
+      // no user-topic event for it, so this row is the only signal that the
+      // window is one you are no longer in.
+      if (row.kind === 'part' && nick !== null && row.sender === nick) {
+        next.state = 'left';
+        next.members = [];
         changed = true;
       }
       break;
@@ -163,4 +243,123 @@ export function applyLive(
   const copy = windows.slice();
   copy[at] = next;
   return { windows: copy, row: appended, changed: true };
+}
+
+/**
+ * One push, other than a message row.
+ *
+ * Window state (`joined`, `join_failed`, `kicked`, `window_pending`,
+ * `window_invited`) arrives on the **user** topic; the counters, the seed and the
+ * cursor arrive per channel. Both are handled here because on the wire they are
+ * the same `"event"` frame — only the topic and the `kind` differ.
+ */
+function applyEvent(
+  line: LiveLine,
+  payload: Record<string, unknown>,
+  windows: GrappaWindow[],
+): Applied {
+  const kind = typeof payload.kind === 'string' ? payload.kind : '';
+  const topic = parseTopic(line.topic);
+  const network =
+    typeof payload.network === 'string' ? payload.network : (topic?.network ?? undefined);
+  const name =
+    typeof payload.channel === 'string' ? payload.channel : (topic?.window ?? undefined);
+
+  if (kind === 'web_session_severed') {
+    return { ...untouched(windows), severed: true };
+  }
+  if (!network || !name) return untouched(windows);
+
+  const at = windows.findIndex((window) => window.network === network && window.name === name);
+  const base = at >= 0 ? windows[at] : blankWindow(network, name);
+  const next = { ...base };
+  let changed = false;
+  let row: Message | null = null;
+  const say = (body: string) => {
+    row = {
+      id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      windowId: base.id,
+      author: '',
+      time: clockOf(Date.now()),
+      body,
+      kind: 'system',
+    };
+  };
+
+  switch (kind) {
+    // The five window states. They are the only way a channel that is not in
+    // `/boot` can appear: a join is asked for, then drawn when accepted.
+    case 'window_pending':
+    case 'window_invited':
+    case 'joined':
+    case 'join_failed':
+    case 'kicked': {
+      const state = typeof payload.state === 'string' ? payload.state : kind;
+      next.state = state as WindowState;
+      changed = true;
+      if (kind === 'join_failed') {
+        const reason = typeof payload.reason === 'string' ? payload.reason : 'rifiutato';
+        const numeric = payload.numeric === undefined ? '' : ` (${String(payload.numeric)})`;
+        say(`${name}: non sono entrato — ${reason}${numeric}`);
+      }
+      if (kind === 'kicked') {
+        const by = typeof payload.by === 'string' ? payload.by : 'qualcuno';
+        const reason = typeof payload.reason === 'string' && payload.reason ? `: ${payload.reason}` : '';
+        say(`${by} ti ha espulso da ${name}${reason}`);
+      }
+      if (kind === 'window_invited') {
+        const inviter = typeof payload.inviter === 'string' ? payload.inviter : 'qualcuno';
+        say(`${inviter} ti ha invitato in ${name}`);
+      }
+      break;
+    }
+    case 'members_seeded': {
+      const members = Array.isArray(payload.members) ? payload.members : [];
+      next.members = membersFrom(members as { nick: string; modes?: string[] }[]);
+      changed = true;
+      break;
+    }
+    case 'window_counts': {
+      next.unread = Number(payload.messages ?? 0);
+      next.mention = Number(payload.mentions ?? 0) > 0;
+      changed = true;
+      break;
+    }
+    case 'read_cursor_set': {
+      // Read somewhere (this device or another): the window is read up to that
+      // id, and the badge is the number the server just counted.
+      next.unread = 0;
+      next.mention = false;
+      changed = true;
+      break;
+    }
+    case 'topic_changed': {
+      const topicPayload = payload.topic as { text?: string } | undefined;
+      next.topic = topicPayload?.text ?? '';
+      changed = true;
+      break;
+    }
+    default:
+      return untouched(windows);
+  }
+
+  if (!changed) return untouched(windows);
+  const copy = windows.slice();
+  if (at >= 0) copy[at] = next;
+  else copy.push(next);
+  const badge =
+    kind === 'read_cursor_set' ? Number(payload.badge_count ?? 0) : undefined;
+  // A window the client had never seen: the relay joined its topics at connect
+  // time, so it has to be told about this one or it would never carry a line.
+  const opened =
+    at < 0 && (kind === 'window_pending' || kind === 'joined' || kind === 'window_invited')
+      ? { network, window: name }
+      : undefined;
+  return {
+    windows: copy,
+    row,
+    changed: true,
+    ...(badge === undefined ? {} : { badge }),
+    ...(opened === undefined ? {} : { opened }),
+  };
 }

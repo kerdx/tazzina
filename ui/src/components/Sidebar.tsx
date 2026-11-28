@@ -76,6 +76,7 @@ export function Sidebar({
         role="option"
         aria-selected={window.id === activeId}
         className={`chat-row ${window.id === activeId ? 'is-active' : ''}`}
+        data-state={window.state ?? undefined}
         onClick={() => onSelect(window.id)}
       >
         <Avatar name={window.name} size={42} presence={window.presence ?? null} />
@@ -86,7 +87,19 @@ export function Sidebar({
               {window.e2e && <LockIcon size={13} className="row-icon" />}
               {window.muted && <BellOffIcon size={13} className="row-icon" />}
             </span>
-            <span className="chat-row-time">{window.lastActivity}</span>
+            <span className="chat-row-time">
+              {window.state === 'pending'
+                ? 'in corso'
+                : window.state === 'invited'
+                  ? 'invito'
+                  : window.state === 'failed'
+                    ? 'fallito'
+                    : window.state === 'kicked'
+                      ? 'espulso'
+                      : window.state === 'left'
+                        ? 'fuori'
+                        : window.lastActivity}
+            </span>
           </span>
           <span className="chat-row-sub">
             <span className="chat-row-preview">

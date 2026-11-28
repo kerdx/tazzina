@@ -100,6 +100,24 @@ struct HistoryArgs {
 }
 
 #[derive(Deserialize)]
+struct JoinArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    key: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PartArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CursorArgs {
     server: String,
     token: String,
@@ -143,6 +161,8 @@ async fn main() -> Result<()> {
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
         .route("/dev/read_cursor", post(read_cursor))
+        .route("/dev/join", post(join))
+        .route("/dev/part", post(part))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());
@@ -224,6 +244,27 @@ async fn history(Json(args): Json<HistoryArgs>) -> Result<Json<Value>, Failure> 
         .await
         .map_err(Failure::rest)?;
     Ok(Json(json!(rows)))
+}
+
+/// `POST …/channels`: ask the bouncer to join. The answer is an acceptance; the
+/// window appears when `window_pending` and `joined` arrive on the user topic.
+async fn join(Json(args): Json<JoinArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .join_channel(&args.network, &args.channel, args.key.as_deref())
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
+}
+
+/// `DELETE …/channels/:id` — also drops the channel from autojoin.
+async fn part(Json(args): Json<PartArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .part_channel(&args.network, &args.channel, args.reason.as_deref())
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
 }
 
 /// `POST …/read-cursor`: the one write a scrollback needs.
@@ -367,6 +408,29 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                         // One control message: push an IRC verb on the user topic.
                         // The decoder is `tazzina-core`'s, so the shell and this
                         // relay cannot disagree about which verbs exist.
+                        // A window that was not in `/boot` — a join, an invite —
+                        // gets its topic subscribed on demand: the relay joined
+                        // the topics it knew at connect time, and a channel that
+                        // appears later would otherwise never carry a message.
+                        if value.get("type").and_then(Value::as_str) == Some("open") {
+                            if let (Some(slug), Some(window)) = (
+                                value.get("network").and_then(Value::as_str),
+                                value.get("window").and_then(Value::as_str),
+                            ) {
+                                let reference = next_ref.to_string();
+                                next_ref += 1;
+                                let _ = ws::send(
+                                    &mut upstream,
+                                    &Frame::join(
+                                        event::channel_topic(&args.user, slug, window),
+                                        json!({}),
+                                    )
+                                    .with_ref(reference),
+                                )
+                                .await;
+                            }
+                            continue;
+                        }
                         if value.get("type").and_then(Value::as_str) != Some("verb") {
                             continue;
                         }

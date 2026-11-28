@@ -196,5 +196,10 @@ one line of acceptance.
    is dropped, and the rename branch tests `row.kind === 'nick'` while `wire.rs` spells it
    `nick_change`. *Accept: a peer's rename updates their row, and a 366 re-seeds the list.*
 
-Two gaps recorded above were closed in the working tree while this file was written: paging
-back (`MessageList.tsx`'s "Carica i precedenti") and read state (`App.tsx::onRead`).
+**Status, same day.** All five are closed (STATE.md §7 items 1–5): window state on the user topic
+plus `/join`–`/part`, subscribing to what is drawn (and an `open` control line for a window learned
+after connect), refused verbs and `web_session_severed` reaching the UI, live
+`window_counts`/`read_cursor_set`, and `members_seeded`. The payload shapes came from grappa's
+`lib/grappa/session/wire.ex` and `channels_controller.ex`, and a capture on the local bouncer
+confirmed them before any code was written. Closed earlier: paging back and read state
+(`App.tsx::onRead`).

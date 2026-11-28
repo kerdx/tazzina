@@ -152,6 +152,17 @@ impl Rest {
         self.finish(request).await
     }
 
+    async fn delete_value(&self, path: &str) -> Result<Value, RestError> {
+        let mut request = self
+            .http
+            .delete(self.url(path)?)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        self.finish(request).await
+    }
+
     async fn post_value(&self, path: &str, body: Value) -> Result<Value, RestError> {
         let mut request = self
             .http
@@ -305,6 +316,44 @@ impl Rest {
         self.get_value(&path).await
     }
 
+    /// `POST /networks/:slug/channels` — `{"name": "#chan", "key": null}`, a
+    /// `202 {"ok": true}`.
+    ///
+    /// The join is **not** the window: the answer says the request was accepted,
+    /// and the window appears when `window_pending` then `joined` arrive on the
+    /// user topic. A client that draws the channel from this reply draws a
+    /// channel the ircd may refuse.
+    pub async fn join_channel(
+        &self,
+        network: &str,
+        channel: &str,
+        key: Option<&str>,
+    ) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/channels", escape_path(network));
+        self.post_value(&path, serde_json::json!({ "name": channel, "key": key }))
+            .await
+    }
+
+    /// `DELETE /networks/:slug/channels/:channel_id?reason=…` — the PART. It also
+    /// drops the channel from autojoin, which is why the reason is validated (and
+    /// defaulted) upstream.
+    pub async fn part_channel(
+        &self,
+        network: &str,
+        channel: &str,
+        reason: Option<&str>,
+    ) -> Result<Value, RestError> {
+        let mut path = format!(
+            "/networks/{}/channels/{}",
+            escape_path(network),
+            escape_path(channel)
+        );
+        if let Some(reason) = reason.filter(|text| !text.is_empty()) {
+            path.push_str(&format!("?reason={}", urlencode(reason)));
+        }
+        self.delete_value(&path).await
+    }
+
     /// `POST /networks/:slug/channels/:channel_id/read-cursor`.
     pub async fn read_cursor(
         &self,
@@ -362,6 +411,22 @@ impl Page {
 /// `%23it-opers` or the server sees a channel named "" and a fragment. Only
 /// the unreserved set survives unescaped, so `&`, `+` and `!` in a channel
 /// name travel intact too.
+/// A query value, percent-encoded. Same rule as a path segment: everything but
+/// the unreserved set travels escaped, so a reason with `&` or `#` cannot end the
+/// parameter early.
+fn urlencode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 fn escape_path(segment: &str) -> String {
     let mut out = String::with_capacity(segment.len());
     for byte in segment.bytes() {

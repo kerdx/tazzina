@@ -19,10 +19,10 @@ client that shows a bouncer's windows as conversations.
 
 | piece | state |
 |---|---|
-| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **49 tests, verified end-to-end against a local grappa** |
+| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **50 tests, verified end-to-end against a local grappa** |
 | `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
-| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, `/dev/me`, `/dev/history`, `/dev/read_cursor`, and `/dev/socket`, a relay that joins the user topic and every window the session draws |
-| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list with a member menu, a composer that sends text **and `/op`-style commands**, the badge and the read cursors from `/me`, paging back through the scrollback |
+| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, `/dev/me`, `/dev/history`, `/dev/read_cursor`, `/dev/join`, `/dev/part`, and `/dev/socket`, a relay that joins the user topic and every window the session draws, and takes an `open` control line for a window it did not know at connect time |
+| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list with a member menu, a composer that sends text **and `/op`-style commands**, the badge and the read cursors from `/me`, window state from the user topic (`/join`, `/part`, kick, invite), paging back through the scrollback |
 | `src-tauri/` | Tauri 2 shell, **it builds and launches**: eight commands (`probe`, `login`, `boot`, `send`, `members`, `socket_start`, `verb`, `socket_stop`) and a socket task that streams frames into a `tauri::ipc::Channel` |
 
 ## Where the wire shapes come from
@@ -207,11 +207,12 @@ window state and not one line of traffic.
   posted as the literal text `/me …`. The client says so instead of pretending.
 - **No `/raw` from the browser.** The relay executes eleven named verbs; anything else is the CLI's
   job, and the composer answers with the command that would do it.
-- **The window-state events are dropped.** `joined`, `join_failed`, `kicked`, `window_pending`
-  and `window_invited` arrive on the user topic and nothing listens: a channel that is joining
-  looks like one that is idle.
-- **No join and no part from the app.** `POST /channels` and `DELETE /channels/:id` exist; the
-  client never calls them, so a channel you are not in cannot be added from the UI.
+- **`/me`'s counters are only live for the window you are in.** `window_counts` and
+  `read_cursor_set` move the counters, but the badge is recomputed from the last frame rather
+  than from `/me` after a burst.
+- **`members_seeded` is applied, joins and parts are not re-read from `/names`.** A 366 re-seeds
+  the list; there is no `/names` refresh on demand.
+- **An invite opens a row you can only join by typing `/join`.** There is no button on the banner.
 - **No keyring**: the token lives in `localStorage` for now.
 - **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are
   planned, not written.

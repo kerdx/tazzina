@@ -114,6 +114,37 @@ async fn members(
         .map_err(|error| error.to_string())
 }
 
+/// `POST /networks/:slug/channels` — the join door. `202` means "asked", not
+/// "in": the window appears on the user topic.
+#[tauri::command]
+async fn join(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    key: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.join_channel(&network, &channel, key.as_deref())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// `DELETE /networks/:slug/channels/:id` — the PART, and off the autojoin list.
+#[tauri::command]
+async fn part(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    reason: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.part_channel(&network, &channel, reason.as_deref())
+        .await
+        .map_err(|error| error.to_string())
+}
+
 /// `GET /me`: the badge, the per-window counters and the read cursors.
 #[tauri::command]
 async fn me(server: String, token: String) -> Result<Value, String> {
@@ -165,8 +196,15 @@ async fn read_cursor(
 
 /// The session's socket, as seen by the webview: one at a time, because one
 /// webview is one account.
+/// What the webview can ask the socket to do: push a verb, or subscribe to a
+/// window it just learned about.
+enum Outgoing {
+    Verb(command::Command),
+    Open { network: String, window: String },
+}
+
 #[derive(Default)]
-struct Live(Mutex<Option<mpsc::Sender<command::Command>>>);
+struct Live(Mutex<Option<mpsc::Sender<Outgoing>>>);
 
 /// Open the socket and stream its frames to the webview through a
 /// `tauri::ipc::Channel`, one JSON line per frame — the same line shape the dev
@@ -191,7 +229,7 @@ async fn socket_start(
     .await
     .map_err(|error| format!("socket rifiutato: {error}"))?;
 
-    let (tx, rx) = mpsc::channel::<command::Command>(32);
+    let (tx, rx) = mpsc::channel::<Outgoing>(32);
     *live.0.lock().expect("the session lock was poisoned") = Some(tx);
 
     // The task owns the socket: a command pushes into `rx`, the socket's frames
@@ -207,7 +245,7 @@ async fn relay(
     boot: tazzina_core::wire::Boot,
     mut upstream: ws::Sink,
     mut frames: ws::Stream,
-    mut commands: mpsc::Receiver<command::Command>,
+    mut commands: mpsc::Receiver<Outgoing>,
     on_line: Channel<String>,
 ) {
     let _ = base; // the socket is already opened; the URL only built it
@@ -282,16 +320,36 @@ async fn relay(
                 let Some(command) = command else { break };
                 let reference = next_ref.to_string();
                 next_ref += 1;
-                if ws::send(&mut upstream, &command.frame(event::user_topic(&user), reference))
-                    .await
-                    .is_err()
-                {
+                let frame = match command {
+                    Outgoing::Verb(verb) => verb.frame(event::user_topic(&user), reference),
+                    Outgoing::Open { network, window } => Frame::join(
+                        event::channel_topic(&user, &network, &window),
+                        json!({}),
+                    )
+                    .with_ref(reference),
+                };
+                if ws::send(&mut upstream, &frame).await.is_err() {
                     break;
                 }
             }
         }
     }
     let _ = on_line.send(json!({"type": "closed"}).to_string());
+}
+
+/// Ask the socket to subscribe to a window that was not in `/boot` (a join, an
+/// invite). Without it a freshly joined channel never carries a message: the
+/// relay only joined the topics it knew at connect time.
+#[tauri::command]
+async fn open(network: String, window: String, live: State<'_, Live>) -> Result<(), String> {
+    let sender = live.0.lock().expect("the session lock was poisoned").clone();
+    let Some(sender) = sender else {
+        return Err("nessun socket aperto".into());
+    };
+    sender
+        .send(Outgoing::Open { network, window })
+        .await
+        .map_err(|_| "il socket si è chiuso".to_string())
 }
 
 /// One verb on the open socket. The effect arrives as a row on the channel
@@ -310,7 +368,7 @@ async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
         return Err("nessun socket aperto".into());
     };
     sender
-        .send(command)
+        .send(Outgoing::Verb(command))
         .await
         .map_err(|_| "il socket si è chiuso".to_string())
 }
@@ -333,6 +391,9 @@ pub fn run() {
             members,
             me,
             history,
+            join,
+            part,
+            open,
             read_cursor,
             socket_start,
             verb,

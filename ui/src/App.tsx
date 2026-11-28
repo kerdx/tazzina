@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Onboarding } from './components/Onboarding';
-import { history as fetchHistory, members as fetchMembers, me as fetchMe, readCursor, sendMessage } from './api';
+import {
+  history as fetchHistory,
+  join as joinChannel,
+  members as fetchMembers,
+  me as fetchMe,
+  part as partChannel,
+  readCursor,
+  sendMessage,
+} from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, membersFrom } from './live';
 import { openSocket } from './socket';
@@ -75,6 +83,20 @@ export function App() {
   const [noOlder, setNoOlder] = useState<Record<string, boolean>>({});
   /** The socket the composer writes verbs to; null between sessions. */
   const connection = useRef<Connection | null>(null);
+  /**
+   * The room as the socket handler must see it.
+   *
+   * A frame arrives outside React's render cycle, and the handler is bound once
+   * per session; reading `room` from the closure would apply every event to the
+   * windows as they were at connect time.
+   */
+  const latest = useRef<Room>({ windows: [], messages: [] });
+  /** The window the last verb was asked from, for a reply that names none. */
+  const lastVerb = useRef<GrappaWindow | null>(null);
+
+  useEffect(() => {
+    latest.current = room;
+  }, [room]);
 
   useEffect(() => {
     applyTheme(document.documentElement, theme);
@@ -155,14 +177,31 @@ export function App() {
       { server: stage.identity.server, token: stage.token, user: nick },
       {
         onLine: (line) => {
-          setRoom((current) => {
-            const applied = applyLive(line as Parameters<typeof applyLive>[0], current.windows, nick);
-            if (!applied.changed) return current;
-            return {
-              windows: applied.windows,
-              messages: applied.row ? [...current.messages, applied.row] : current.messages,
-            };
-          });
+          const applied = applyLive(
+            line as Parameters<typeof applyLive>[0],
+            latest.current.windows,
+            nick,
+          );
+          if (applied.severed) {
+            setStage({ at: 'door' });
+            return;
+          }
+          if (applied.badge !== undefined) setBadge(applied.badge);
+          if (applied.error) {
+            // A refused verb has no window of its own: it lands where it was
+            // asked for, which is the window the last verb was sent from.
+            const at = lastVerb.current;
+            if (at) say(at, `rifiutato: ${applied.error}`);
+          }
+          if (applied.opened) {
+            const { network, window } = applied.opened;
+            connection.current?.send(JSON.stringify({ type: 'open', network, window }));
+          }
+          if (!applied.changed) return;
+          setRoom((current) => ({
+            windows: applied.windows,
+            messages: applied.row ? [...current.messages, applied.row] : current.messages,
+          }));
         },
       },
     );
@@ -190,6 +229,7 @@ export function App() {
         say(window, `«${event}» non è partito: nessun id di rete per ${window.network}.`);
         return;
       }
+      lastVerb.current = window;
       const line = JSON.stringify({
         type: 'verb',
         event,
@@ -276,6 +316,36 @@ export function App() {
       }
       if (parsed.kind === 'verb') {
         onVerb(window, parsed.event, parsed.payload);
+        return;
+      }
+      if (parsed.kind === 'join') {
+        void joinChannel(
+          stage.identity.server,
+          stage.token,
+          window.network,
+          parsed.channel,
+          parsed.key,
+        )
+          .then(() => say(window, `ho chiesto di entrare in ${parsed.channel}`))
+          .catch((problem: unknown) => {
+            const text = problem instanceof Error ? problem.message : String(problem);
+            say(window, `${parsed.channel}: join rifiutato — ${text}`);
+          });
+        return;
+      }
+      if (parsed.kind === 'part') {
+        void partChannel(
+          stage.identity.server,
+          stage.token,
+          window.network,
+          window.name,
+          parsed.reason,
+        )
+          .then(() => say(window, `ho chiesto di uscire da ${window.name}`))
+          .catch((problem: unknown) => {
+            const text = problem instanceof Error ? problem.message : String(problem);
+            say(window, `${window.name}: part rifiutato — ${text}`);
+          });
         return;
       }
       if (parsed.body === '') return;

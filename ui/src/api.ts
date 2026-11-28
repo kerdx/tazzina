@@ -118,3 +118,25 @@ export const readCursor = (
   channel: string,
   messageId: number,
 ) => call<unknown>('read_cursor', { server, token, network, channel, message_id: messageId });
+
+/**
+ * `POST …/channels` — ask for a join. `202 {"ok":true}` means *asked*: the
+ * window is drawn when `window_pending` and `joined` arrive on the user topic.
+ */
+export const join = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  key?: string,
+) => call<{ ok?: boolean }>('join', { server, token, network, channel, ...(key ? { key } : {}) });
+
+/** `DELETE …/channels/:id` — the PART, which also takes the channel off autojoin. */
+export const part = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  reason?: string,
+) =>
+  call<unknown>('part', { server, token, network, channel, ...(reason ? { reason } : {}) });

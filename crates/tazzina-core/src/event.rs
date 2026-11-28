@@ -37,6 +37,42 @@ pub fn fold(window: &str) -> String {
     window.to_ascii_lowercase()
 }
 
+/// A topic, parsed back into the three things it names.
+///
+/// The client needs this because two of the pushes it must act on do not say
+/// which window they are about: `read_cursor_set` carries no `channel` at all,
+/// and `window_counts` carries a `channel` but no `network`. The topic is the
+/// only place both facts live, so it is read rather than guessed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedTopic {
+    pub user: String,
+    pub network: Option<String>,
+    pub window: Option<String>,
+}
+
+pub fn parse_topic(topic: &str) -> Option<ParsedTopic> {
+    let rest = topic.strip_prefix("grappa:user:")?;
+    let mut parts = rest.splitn(2, '/');
+    let user = parts.next()?;
+    if user.is_empty() {
+        return None;
+    }
+    let mut network: Option<String> = None;
+    let mut window: Option<String> = None;
+    for segment in parts.next().unwrap_or_default().split('/') {
+        if let Some(slug) = segment.strip_prefix("network:") {
+            network = Some(slug.to_string());
+        } else if let Some(name) = segment.strip_prefix("channel:") {
+            window = Some(name.to_string());
+        }
+    }
+    Some(ParsedTopic {
+        user: user.to_string(),
+        network,
+        window,
+    })
+}
+
 /// One pushed `"event"` frame, kept verbatim.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
@@ -111,6 +147,30 @@ impl Event {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_topic_names_its_user_its_network_and_its_window() {
+        let channel = parse_topic("grappa:user:vjt/network:azzurra/channel:#tazzina").unwrap();
+        assert_eq!(channel.user, "vjt");
+        assert_eq!(channel.network.as_deref(), Some("azzurra"));
+        assert_eq!(channel.window.as_deref(), Some("#tazzina"));
+
+        // The user topic is the same type with both tails absent.
+        let user = parse_topic("grappa:user:vjt").unwrap();
+        assert_eq!(user.network, None);
+        assert_eq!(user.window, None);
+
+        let network = parse_topic("grappa:user:vjt/network:libera").unwrap();
+        assert_eq!(network.network.as_deref(), Some("libera"));
+        assert_eq!(network.window, None);
+
+        // A DM's window segment is a nick and folds like one.
+        let dm = parse_topic("grappa:user:vjt/network:azzurra/channel:guest87449").unwrap();
+        assert_eq!(dm.window.as_deref(), Some("guest87449"));
+
+        assert_eq!(parse_topic("grappa:admin"), None);
+        assert_eq!(parse_topic("grappa:user:"), None);
+    }
 
     #[test]
     fn the_classified_events_are_spelled_the_way_the_server_pushes_them() {

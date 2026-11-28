@@ -164,3 +164,156 @@ describe('a rename', () => {
     expect(applied.windows[0].members.map((member) => member.nick)).toEqual(['paperino']);
   });
 });
+
+describe('window state from the user topic', () => {
+  const event = (topic: string, payload: Record<string, unknown>) => ({
+    type: 'frame',
+    event: 'event',
+    topic,
+    payload,
+  }) as unknown as LiveLine;
+  const channel = 'grappa:user:tazzina/network:azzurra/channel:#prova';
+
+  it('draws a channel the client was never told about, on pending then joined', () => {
+    const pending = applyLive(
+      event(channel, { kind: 'window_pending', network: 'azzurra', channel: '#prova', state: 'pending' }),
+      [],
+      'tazzina',
+    );
+    expect(pending.windows.map((window) => window.name)).toEqual(['#prova']);
+    expect(pending.windows[0].state).toBe('pending');
+
+    const joined = applyLive(
+      event(channel, { kind: 'joined', network: 'azzurra', channel: '#prova', state: 'joined' }),
+      pending.windows,
+      'tazzina',
+    );
+    expect(joined.windows[0].state).toBe('joined');
+    expect(joined.windows).toHaveLength(1);
+  });
+
+  it('says why a join failed, with the numeric', () => {
+    const applied = applyLive(
+      event(channel, {
+        kind: 'join_failed',
+        network: 'azzurra',
+        channel: '#prova',
+        state: 'failed',
+        reason: 'invite only',
+        numeric: 473,
+      }),
+      [],
+      'tazzina',
+    );
+    expect(applied.windows[0].state).toBe('failed');
+    expect(applied.row?.body).toContain('invite only');
+    expect(applied.row?.body).toContain('473');
+  });
+
+  it('re-seeds the member list on members_seeded', () => {
+    const start = room({ members: [{ nick: 'vecchio', mode: '' }] });
+    const applied = applyLive(
+      event(channel, {
+        kind: 'members_seeded',
+        network: 'azzurra',
+        channel: '#tazzina',
+        members: [
+          { nick: 'tazzina', modes: ['@'] },
+          { nick: 'pippo', modes: [] },
+        ],
+      }),
+      [start],
+      'tazzina',
+    );
+    expect(applied.windows[0].members.map((member) => `${member.mode}${member.nick}`)).toEqual([
+      '@tazzina',
+      'pippo',
+    ]);
+  });
+
+  it('moves the counters without a reload', () => {
+    const applied = applyLive(
+      event('grappa:user:tazzina/network:azzurra/channel:#tazzina', {
+        kind: 'window_counts',
+        channel: '#tazzina',
+        messages: 4,
+        events: 1,
+        mentions: 2,
+        severity: 'mention',
+      }),
+      [room()],
+      'tazzina',
+    );
+    expect(applied.windows[0].unread).toBe(4);
+    expect(applied.windows[0].mention).toBe(true);
+  });
+
+  it('clears a window and carries the badge when a cursor moves', () => {
+    // `read_cursor_set` names no channel at all: only the topic knows which
+    // window it is about, which is why the reducer parses it.
+    const applied = applyLive(
+      event('grappa:user:tazzina/network:azzurra/channel:#tazzina', {
+        kind: 'read_cursor_set',
+        last_read_message_id: 66,
+        badge_count: 7,
+      }),
+      [room({ unread: 5, mention: true })],
+      'tazzina',
+    );
+    expect(applied.windows[0].unread).toBe(0);
+    expect(applied.windows[0].mention).toBe(false);
+    expect(applied.badge).toBe(7);
+  });
+
+  it('surfaces a refused verb instead of dropping it', () => {
+    const applied = applyLive(
+      {
+        type: 'reply',
+        payload: { status: 'error', response: { error: 'forbidden' } },
+      } as unknown as LiveLine,
+      [],
+      'tazzina',
+    );
+    expect(applied.error).toBe('forbidden');
+    expect(applyLive({ type: 'reply', payload: { status: 'ok', response: {} } } as unknown as LiveLine, [], 'tazzina').error).toBeUndefined();
+  });
+
+  it('asks the caller to leave when the bearer is severed', () => {
+    const applied = applyLive(
+      event('grappa:user:tazzina', { kind: 'web_session_severed', code: 'rate_limit_flood' }),
+      [],
+      'tazzina',
+    );
+    expect(applied.severed).toBe(true);
+  });
+});
+
+describe('leaving a channel', () => {
+  it('marks the window out on your own part row, and forgets the members', () => {
+    // There is no user-topic event for a PART: grappa drops the channel from
+    // `/boot.channels`, and the row is the only signal on the wire.
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'message',
+        payload: {
+          kind: 'message',
+          message: {
+            id: 70,
+            network: 'azzurra',
+            channel: '#tazzina',
+            server_time: 1795000000,
+            kind: 'part',
+            sender: 'tazzina',
+            body: null,
+            meta: {},
+          },
+        },
+      } as unknown as LiveLine,
+      [room({ members: [{ nick: 'tazzina', mode: '@' }] })],
+      'tazzina',
+    );
+    expect(applied.windows[0].state).toBe('left');
+    expect(applied.windows[0].members).toEqual([]);
+  });
+});

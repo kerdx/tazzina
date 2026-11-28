@@ -474,6 +474,17 @@ kbd {
   margin-top: var(--space-2);
 }
 
+/* Fenestre che esistono e non sono dentro: in attesa, invitate, espulse. */
+.chat-row[data-state='pending'],
+.chat-row[data-state='invited'] {
+  opacity: 0.62;
+}
+
+.chat-row[data-state='failed'],
+.chat-row[data-state='kicked'] {
+  opacity: 0.72;
+}
+
 .list-label {
   padding: var(--space-2) var(--space-2) 3px;
   font-size: var(--font-11);

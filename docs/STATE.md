@@ -10,7 +10,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/tazzina` |
 | toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **55 Rust** (`cargo test`: 49 wire + 6 CLI), **80 UI** (`npm --prefix ui test`) |
+| tests | **56 Rust** (`cargo test`: 50 wire + 6 CLI), **91 UI** (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -156,7 +156,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 20. **An empty page is the answer "there is nothing older".** The first channel in a fresh
    deployment starts at id 41 and answers `[]` to `before=41`; a client that keeps offering
    «carica i precedenti» keeps asking a question already answered. Short page = exhausted.
-21. **A reason is a sentence, not a token.** `/kick nick basta   così` was split on whitespace and
+21. **A PART of your own has no user-topic event.** grappa drops the channel from
+   `/boot.channels` and sends nothing else: the only signal is your own `part` row on the channel
+   topic. A client that waits for a `window_*` event keeps a channel it has left.
+22. **A read cursor never goes backwards.** `POST …/read-cursor` with an older id answers `200`
+   and the *higher* `last_read_message_id` — the server keeps the maximum. Do not read that as
+   "the write worked": compare the id it returns with the one you sent.
+23. **A reason is a sentence, not a token.** `/kick nick basta   così` was split on whitespace and
    rejoined, so the reason lost its spacing. Fix: the reason is the raw tail after the nick —
    same lesson for `/topic`. Caught by `slash.test.ts`, not in the browser.
 
@@ -202,14 +208,22 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the thread pages back with `?before=` until a short page ends it. *Left*: the live
    `window_counts` / `read_cursor_set` pushes are not folded in yet, so a badge that moves
    while the socket is open still needs a reload.
-5. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
+5. ~~**Window state, join and part.**~~ **Done**: `window_pending`, `joined`, `join_failed`,
+   `kicked` and `window_invited` are folded in on the user topic, `/join` and `/part` go through
+   `POST`/`DELETE /channels`, a window learned that way gets its topic subscribed with an `open`
+   control line, and your own PART row marks the window «fuori» (there is no user-topic event for
+   it — grappa only drops the channel from `/boot.channels`). Live `window_counts`,
+   `read_cursor_set` and `members_seeded` are folded too, a refused verb leaves a row, and
+   `web_session_severed` returns to the door. *Left*: a button on an invite banner, `/names` on
+   demand.
+6. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
    cache with Range. *Done when*: pasting an image uploads it, posts the link, and the preview
    renders from local cache with no reload.
-6. **The shell, made an app.** Window state, tray, close-to-tray, notifications with a deep-link
+7. **The shell, made an app.** Window state, tray, close-to-tray, notifications with a deep-link
    to the message, and a signed bundle (`cargo tauri build`). *Done when*: closing the window
    leaves the tray, a mention raises a notification that focuses the right window, and the shell
    still never touches the network.
-7. **End-to-end encryption.** vodozemac, pairing, SAS, and the JSON conformance corpus from
+8. **End-to-end encryption.** vodozemac, pairing, SAS, and the JSON conformance corpus from
    `cicchetto/src/lib/e2e/vectors/`. *Done when*: the corpus is green and a DM with a second
    account decrypts.
 
@@ -230,7 +244,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 49 tests: 43 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 80 UI tests
+npm --prefix ui test                         # 91 UI tests
 npm --prefix ui run build                    # tsc --noEmit + vite
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
