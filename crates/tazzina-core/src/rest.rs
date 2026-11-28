@@ -1,0 +1,322 @@
+//! The REST half: resources are read (and written) over plain HTTPS.
+//!
+//! Two habits are baked in because the contract asks for them:
+//!
+//! - **`X-Grappa-Client-Id`, a UUID v4 per installation.** The server's `:api`
+//!   pipeline reads it on every request, login included, and derives a
+//!   per-(client, network) cap from it.
+//! - **Cold boot is two requests, flat in the size of the account**: `GET /boot`
+//!   for networks + channels + newest page per channel, `GET /me` for read
+//!   cursors, unread counts and the badge. Fanning out one request per channel
+//!   is how a reverse proxy answers 503 to a client that looked fine locally.
+
+use reqwest::{Client, RequestBuilder};
+use serde::Deserialize;
+use serde_json::Value;
+use thiserror::Error;
+use url::Url;
+
+use crate::proto::ServerConfig;
+
+/// The header the server's `:api` pipeline reads on every request.
+pub const CLIENT_ID_HEADER: &str = "x-grappa-client-id";
+
+#[derive(Debug, Error)]
+pub enum RestError {
+    #[error(transparent)]
+    Transport(#[from] reqwest::Error),
+    #[error(transparent)]
+    Url(#[from] url::ParseError),
+    #[error("{0}")]
+    Api(ApiError),
+}
+
+/// A non-2xx answer, kept in the shape the contract documents.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApiError {
+    pub status: u16,
+    /// The `error` token, when the body carries one (`invalid_credentials`,
+    /// `client_token_scope`, `upgrade_required`, …).
+    pub code: Option<String>,
+    pub body: Value,
+    /// `retry_after_ms` from the body, or `Retry-After` from the headers.
+    pub retry_after_ms: Option<u64>,
+}
+
+impl ApiError {
+    pub fn is(&self, code: &str) -> bool {
+        self.code.as_deref() == Some(code)
+    }
+
+    /// A bad credential: fix it, do not retry.
+    pub fn is_bad_credential(&self) -> bool {
+        self.status == 401 && self.is("invalid_credentials")
+    }
+
+    /// The credential is a per-client token and this surface needs a browser
+    /// session. Neither a 401 nor a transient failure; retrying cannot help.
+    pub fn is_client_token_scope(&self) -> bool {
+        self.status == 403 && self.is("client_token_scope")
+    }
+
+    /// The socket upgrade floor. Distinct from a 403: upgrade the client.
+    pub fn is_upgrade_required(&self) -> bool {
+        self.status == 426
+    }
+
+    /// The `(protocol_version, min_protocol_version)` a 426 body names.
+    pub fn protocol_floor(&self) -> Option<(u32, u32)> {
+        let version = self.body.get("protocol_version")?.as_u64()? as u32;
+        let floor = self.body.get("min_protocol_version")?.as_u64()? as u32;
+        Some((version, floor))
+    }
+}
+
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "http {} ", self.status)?;
+        if let Some(code) = &self.code {
+            write!(f, "`{code}` ")?;
+        }
+        write!(f, "{}", self.body)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Login {
+    pub token: String,
+    #[serde(default)]
+    pub subject: Value,
+}
+
+/// A logged-in-ish REST client: the base URL, an optional bearer, and the
+/// installation id it presents on every call.
+#[derive(Debug, Clone)]
+pub struct Rest {
+    http: Client,
+    base: Url,
+    token: Option<String>,
+    client_id: String,
+}
+
+impl Rest {
+    pub fn new(base: Url) -> Result<Self, RestError> {
+        Ok(Self {
+            http: Client::builder()
+                .user_agent(concat!("tazzina/", env!("CARGO_PKG_VERSION")))
+                .build()?,
+            base,
+            token: None,
+            client_id: uuid::Uuid::new_v4().to_string(),
+        })
+    }
+
+    pub fn with_token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(token.into());
+        self
+    }
+
+    /// Pin the installation id, so a restart does not look like a new client to
+    /// the server's per-client cap.
+    pub fn with_client_id(mut self, client_id: impl Into<String>) -> Self {
+        self.client_id = client_id.into();
+        self
+    }
+
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
+    }
+
+    fn url(&self, path: &str) -> Result<Url, RestError> {
+        Ok(self.base.join(path.trim_start_matches('/'))?)
+    }
+
+    fn request(&self, path: &str) -> Result<RequestBuilder, RestError> {
+        let mut request = self
+            .http
+            .get(self.url(path)?)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        Ok(request)
+    }
+
+    async fn get_value(&self, path: &str) -> Result<Value, RestError> {
+        let request = self.request(path)?;
+        self.finish(request).await
+    }
+
+    async fn post_value(&self, path: &str, body: Value) -> Result<Value, RestError> {
+        let mut request = self
+            .http
+            .post(self.url(path)?)
+            .json(&body)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        self.finish(request).await
+    }
+
+    async fn finish(&self, request: RequestBuilder) -> Result<Value, RestError> {
+        let response = request.send().await?;
+        let status = response.status();
+        let retry_after_header = response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok());
+        let body = response.bytes().await?;
+        let body: Value = if body.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&body)
+                .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()))
+        };
+        if status.is_success() {
+            return Ok(body);
+        }
+        Err(RestError::Api(ApiError {
+            status: status.as_u16(),
+            code: body
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            retry_after_ms: body
+                .get("retry_after_ms")
+                .and_then(Value::as_u64)
+                .or(retry_after_header),
+            body,
+        }))
+    }
+
+    /// Unauthenticated, public by design: identity, protocol floor, push
+    /// capability. The first call of any client.
+    pub async fn config(&self) -> Result<ServerConfig, RestError> {
+        let value = self.get_value("/api/config").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub async fn login(&self, identifier: &str, password: &str) -> Result<Login, RestError> {
+        let value = self
+            .post_value(
+                "/auth/login",
+                serde_json::json!({"identifier": identifier, "password": password}),
+            )
+            .await?;
+        if value.get("error").is_some() {
+            // 202 two_factor_required arrives as a success status with an
+            // error token; surface it as the refusal it is.
+            return Err(RestError::Api(ApiError {
+                status: 202,
+                code: value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                retry_after_ms: None,
+                body: value,
+            }));
+        }
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// Everything a cold boot needs for unread state, in one request.
+    pub async fn me(&self) -> Result<Value, RestError> {
+        self.get_value("/me").await
+    }
+
+    /// Networks + channels + the newest page of each, in one request.
+    pub async fn boot(&self) -> Result<Value, RestError> {
+        self.get_value("/boot").await
+    }
+}
+
+impl From<serde_json::Error> for RestError {
+    fn from(error: serde_json::Error) -> Self {
+        // A body that does not match the documented shape is the server's
+        // business, not the transport's: keep it as an API-shaped failure.
+        RestError::Api(ApiError {
+            status: 0,
+            code: Some("decode".to_string()),
+            body: Value::String(error.to_string()),
+            retry_after_ms: None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn api(status: u16, body: Value) -> ApiError {
+        let code = body
+            .get("error")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let retry_after_ms = body.get("retry_after_ms").and_then(Value::as_u64);
+        ApiError {
+            status,
+            code,
+            body,
+            retry_after_ms,
+        }
+    }
+
+    #[test]
+    fn documented_error_tokens_are_distinguishable() {
+        let bad = api(401, serde_json::json!({"error": "invalid_credentials"}));
+        assert!(bad.is_bad_credential());
+        assert!(!bad.is_client_token_scope());
+
+        let scoped = api(403, serde_json::json!({"error": "client_token_scope"}));
+        assert!(scoped.is_client_token_scope());
+        assert!(!scoped.is_bad_credential());
+
+        let flood = api(
+            429,
+            serde_json::json!({"error": "too_many_attempts", "retry_after_ms": 900000}),
+        );
+        assert_eq!(flood.retry_after_ms, Some(900_000));
+        assert!(!flood.is_bad_credential());
+    }
+
+    #[test]
+    fn a_426_names_the_floor_it_wants() {
+        let upgrade = api(
+            426,
+            serde_json::json!({
+                "error": "upgrade_required",
+                "protocol_version": 2,
+                "min_protocol_version": 2
+            }),
+        );
+        assert!(upgrade.is_upgrade_required());
+        assert_eq!(upgrade.protocol_floor(), Some((2, 2)));
+    }
+
+    #[test]
+    fn urls_join_onto_a_base_with_a_path() {
+        let rest = Rest::new(Url::parse("https://example.test/").unwrap())
+            .unwrap()
+            .with_client_id("11111111-1111-4111-8111-111111111111");
+        assert_eq!(
+            rest.url("/api/config").unwrap().as_str(),
+            "https://example.test/api/config"
+        );
+        assert_eq!(rest.client_id(), "11111111-1111-4111-8111-111111111111");
+    }
+
+    #[test]
+    fn a_login_body_needs_a_token() {
+        let login: Login =
+            serde_json::from_value(serde_json::json!({"token": "t", "subject": {"nick": "vjt"}}))
+                .unwrap();
+        assert_eq!(login.token, "t");
+        assert!(serde_json::from_value::<Login>(serde_json::json!({"subject": {}})).is_err());
+    }
+}

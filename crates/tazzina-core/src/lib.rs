@@ -1,0 +1,17 @@
+//! Wire-level core for `tazzina`, a desktop client of the grappa IRC bouncer.
+//!
+//! Nothing here knows about a GUI: the crate is the part that a Tauri shell (or
+//! a test, or a future CLI) drives. grappa's contract for third-party clients
+//! is `docs/CLIENT_PROTOCOL.md` in the bouncer's tree; the two rules that shape
+//! every type in this crate are:
+//!
+//! - the wire is **additive-only**, so decoding is permissive: an unknown
+//!   `kind` or an unknown field is data, never an error;
+//! - **REST for resources, Channels for events**, so reads are plain HTTP and
+//!   everything live arrives on a Phoenix socket.
+
+pub mod event;
+pub mod phoenix;
+pub mod proto;
+pub mod rest;
+pub mod ws;

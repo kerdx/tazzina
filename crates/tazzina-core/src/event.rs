@@ -1,0 +1,179 @@
+//! Topics and the permissive `"event"` frame.
+//!
+//! Two facts from grappa's contract drive this module:
+//!
+//! 1. **Topics are user-rooted** and the channel segment is ASCII-folded
+//!    server-side (`A-Z` only, so any casing lands on the same window, while
+//!    `#foo[1]` and `#foo{1}` stay distinct). Building the topic client-side
+//!    means folding too — otherwise a client that stores `#Foo` subscribes to a
+//!    topic nobody publishes to.
+//! 2. **Window state arrives on the USER topic**, not on the channel topic:
+//!    `joined`, `join_failed`, `kicked`, `window_pending`, `window_invited`.
+//!    A client that waits for a live `joined` on the channel topic waits
+//!    forever.
+
+use serde_json::{Map, Value};
+
+/// Topic for the account: the first join of every connection.
+pub fn user_topic(user: &str) -> String {
+    format!("grappa:user:{user}")
+}
+
+pub fn network_topic(user: &str, network_slug: &str) -> String {
+    format!("{}/network:{network_slug}", user_topic(user))
+}
+
+/// A window: a channel, or a DM whose segment is the peer's nick. Both fold.
+pub fn channel_topic(user: &str, network_slug: &str, window: &str) -> String {
+    format!(
+        "{}/channel:{}",
+        network_topic(user, network_slug),
+        fold(window)
+    )
+}
+
+/// grappa's identifier fold: ASCII `A-Z` only, never Unicode case folding.
+pub fn fold(window: &str) -> String {
+    window.to_ascii_lowercase()
+}
+
+/// One pushed `"event"` frame, kept verbatim.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    pub kind: String,
+    pub data: Map<String, Value>,
+}
+
+/// The kinds this crate acts on today. Everything else is still delivered to
+/// the caller as an `Event`, so a new server kind is visible without a rebuild
+/// — it is simply not classified.
+pub const HANDLED: &[&str] = &[
+    // window state, on the user topic
+    "joined",
+    "join_failed",
+    "kicked",
+    "window_pending",
+    "window_invited",
+    // per-channel traffic
+    "message",
+    "topic_changed",
+    "channel_created",
+    "channel_modes_changed",
+    "window_counts",
+    "read_cursor",
+    // membership and identity
+    "nick_change",
+    "session_identity_changed",
+    // the rest of what this client will grow into
+    "whois_avatar_ready",
+    "dcc_offer",
+    "e2e_message",
+    "archive_changed",
+];
+
+impl Event {
+    /// `None` only when the payload is not an object with a string `kind`:
+    /// unknown kinds are data, a payload without a kind is not an event.
+    pub fn decode(payload: &Value) -> Option<Self> {
+        let data = payload.as_object()?;
+        let kind = data.get("kind")?.as_str()?.to_string();
+        Some(Self {
+            kind,
+            data: data.clone(),
+        })
+    }
+
+    pub fn is_handled(&self) -> bool {
+        HANDLED.contains(&self.kind.as_str())
+    }
+
+    pub fn str(&self, key: &str) -> Option<&str> {
+        self.data.get(key).and_then(Value::as_str)
+    }
+
+    pub fn i64(&self, key: &str) -> Option<i64> {
+        self.data.get(key).and_then(Value::as_i64)
+    }
+
+    pub fn bool(&self, key: &str) -> Option<bool> {
+        self.data.get(key).and_then(Value::as_bool)
+    }
+
+    /// True when the key is present and explicitly `null` — grappa's way of
+    /// saying "this DM has no channel" or "this account exposes no name".
+    pub fn is_null(&self, key: &str) -> bool {
+        matches!(self.data.get(key), Some(Value::Null))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn topics_are_user_rooted_and_fold_the_channel_segment() {
+        assert_eq!(user_topic("vjt"), "grappa:user:vjt");
+        assert_eq!(
+            network_topic("vjt", "azzurra"),
+            "grappa:user:vjt/network:azzurra"
+        );
+        assert_eq!(
+            channel_topic("vjt", "azzurra", "#It-Opers"),
+            "grappa:user:vjt/network:azzurra/channel:#it-opers"
+        );
+        // A DM window's segment is the peer nick, and folds the same way.
+        assert_eq!(
+            channel_topic("vjt", "azzurra", "Guest87449"),
+            "grappa:user:vjt/network:azzurra/channel:guest87449"
+        );
+    }
+
+    #[test]
+    fn the_fold_is_ascii_only() {
+        // #CAFÉ and #café are DIFFERENT windows on grappa: no Unicode folding.
+        assert_ne!(fold("#CAFÉ"), fold("#café"));
+        assert_eq!(fold("#CAFÉ"), "#cafÉ");
+    }
+
+    #[test]
+    fn a_known_kind_is_classified_and_its_fields_are_typed() {
+        let event = Event::decode(&json!({
+            "kind": "session_identity_changed",
+            "network_id": 3,
+            "identified": true,
+            "account": null,
+        }))
+        .unwrap();
+        assert!(event.is_handled());
+        assert_eq!(event.i64("network_id"), Some(3));
+        assert_eq!(event.bool("identified"), Some(true));
+        assert!(event.is_null("account"));
+    }
+
+    #[test]
+    fn an_unknown_kind_is_data_not_an_error() {
+        let event = Event::decode(&json!({"kind": "brand_new_thing", "x": [1, 2]})).unwrap();
+        assert_eq!(event.kind, "brand_new_thing");
+        assert!(!event.is_handled());
+    }
+
+    #[test]
+    fn unknown_fields_never_break_a_known_kind() {
+        let event = Event::decode(&json!({
+            "kind": "message",
+            "id": 4711,
+            "field_from_a_newer_server": {"nested": true},
+        }))
+        .unwrap();
+        assert!(event.is_handled());
+        assert_eq!(event.i64("id"), Some(4711));
+    }
+
+    #[test]
+    fn a_payload_without_a_kind_is_not_an_event() {
+        assert!(Event::decode(&json!({"id": 1})).is_none());
+        assert!(Event::decode(&json!({"kind": 4})).is_none());
+        assert!(Event::decode(&json!("nope")).is_none());
+    }
+}
