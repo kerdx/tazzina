@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { appendRow, markRead, newestId, oldestId, realId, threadPage, withUnread } from './thread';
+import {
+  appendRow,
+  dropRow,
+  markRead,
+  newestId,
+  oldestId,
+  optimisticRow,
+  realId,
+  settle,
+  threadPage,
+  withUnread,
+} from './thread';
 import type { GrappaWindow, Message } from './types';
 
 const said = (id: string, windowId = 'azzurra/#tazzina'): Message => ({
@@ -109,5 +120,62 @@ describe('the echo of your own message', () => {
 
   it('appends nothing when the server answered 202 with no row', () => {
     expect(appendRow([said('1')], null)).toHaveLength(1);
+  });
+});
+
+describe('the line you just typed', () => {
+  const mine = (body: string, id = 'local-1-a'): Message => ({
+    ...said(id),
+    id,
+    author: 'tazzina',
+    body,
+    own: true,
+    kind: 'message',
+  });
+
+  it('is drawn with a local id, before any server row', () => {
+    const drawn = optimisticRow('azzurra/#tazzina', 'tazzina', 'ciao', '15:39');
+    expect(drawn.id.startsWith('local-')).toBe(true);
+    expect(drawn.own).toBe(true);
+    expect(drawn.kind).toBe('message');
+    expect(drawn.body).toBe('ciao');
+  });
+
+  it('is replaced in place by the server row, not appended twice', () => {
+    // `202` leaves the optimistic row alone; the socket echo is the row that
+    // confirms it, and it must land where the reader is already looking.
+    const thread = [said('1'), mine('ciao'), said('3')];
+    const confirmed = { ...said('42'), author: 'Tazzina', body: 'ciao ' };
+    const next = settle(thread, confirmed);
+    expect(next.map((row) => row.id)).toEqual(['1', '42', '3']);
+    expect(next[1].body).toBe('ciao ');
+  });
+
+  it('leaves the thread alone when no row came back', () => {
+    const thread = [mine('ciao')];
+    expect(settle(thread, null)).toBe(thread);
+  });
+
+  it('drops the server row when the same id is already there', () => {
+    const thread = [said('7')];
+    const again = settle(thread, { ...said('7'), body: 'altro' });
+    expect(again).toBe(thread);
+  });
+
+  it('appends a row that nobody drew optimistically', () => {
+    const thread = [said('1')];
+    const next = settle(thread, { ...said('2'), author: 'Sonic' });
+    expect(next.map((row) => row.id)).toEqual(['1', '2']);
+  });
+
+  it('never mistakes a system line for the message the reader sent', () => {
+    const system: Message = { ...mine('ciao'), id: 'local-9-z', kind: 'system' };
+    const next = settle([system], { ...said('42'), author: 'tazzina', body: 'ciao' });
+    expect(next.map((row) => row.id)).toEqual(['local-9-z', '42']);
+  });
+
+  it('takes a failed send back out of the thread', () => {
+    const thread = [said('1'), mine('ciao'), said('3')];
+    expect(dropRow(thread, 'local-1-a').map((row) => row.id)).toEqual(['1', '3']);
   });
 });

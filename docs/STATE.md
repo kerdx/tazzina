@@ -92,6 +92,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    leaves the bubble skins byte-identical and gives the log skin its `<nick>` on every line.
 11. **A popover is opaque.** `--popover` is a fifth surface, defined per palette exactly because the
    other four are translucent in the macOS skins. See bug 7.
+12. **The door opens on nick and password.** Every account has one; a per-client token is created by
+   hand from a browser and cannot administer. The token is still one click away, and `?lang=`/the
+   language pill sit on the same screen for the same reason: the first screen is where a reader who
+   cannot use the app fixes that.
 
 ## 5. Bugs already paid for — do not re-introduce them
 
@@ -174,6 +178,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     `tazzina_desktop::run()` and only when the environment has no value of its own — `=0` stays a
     way out. Proven by `/proc/<WebKitWebProcess>/environ`, which shows the variable that the parent
     set after exec.
+
+25. **Two transports, one shape — or the UI lies.** The Tauri `send` command returned grappa's row
+    bare, while the dev shell's `/dev/send` wraps it as `{"row": …}`. The UI read `reply.row`, found
+    nothing, and printed «202 accettato: il server non ha restituito la riga» after every message —
+    a send that had worked. Fix: the command answers the same `{"row": …}` (null on a `202`), and
+    the message is drawn optimistically anyway (`thread.ts::optimisticRow` + `settle`), because a
+    reader looking at the bottom of a thread is not waiting for a receipt that IRC never had.
 
 ## 6. What the tests protect
 

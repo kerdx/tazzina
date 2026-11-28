@@ -46,7 +46,9 @@ export function Onboarding({
 }: Props) {
   const tr = useT();
   const [server, setServer] = useState(initialServer);
-  const [credential, setCredential] = useState<Credential>('token');
+  // Nick and password first: the token is the rarer door, created by hand from
+  // a browser, while every account has a nick and a password.
+  const [credential, setCredential] = useState<Credential>('password');
   const [identifier, setIdentifier] = useState('');
   const [secret, setSecret] = useState('');
   const [probeResult, setProbeResult] = useState<string | null>(null);

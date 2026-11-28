@@ -14,7 +14,17 @@ import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, membersFrom } from './live';
 import { rowToMessage } from './boot';
 import { openSocket } from './socket';
-import { appendRow, markRead, newestId, oldestId, pageExhausted, threadPage, withUnread } from './thread';
+import {
+  dropRow,
+  markRead,
+  newestId,
+  oldestId,
+  optimisticRow,
+  pageExhausted,
+  settle,
+  threadPage,
+  withUnread,
+} from './thread';
 import type { Connection } from './socket';
 import { DISPLAY_KEY, readDisplay, serialiseDisplay } from './settings';
 import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
@@ -221,7 +231,7 @@ export function App() {
           if (!applied.changed) return;
           setRoom((current) => ({
             windows: applied.windows,
-            messages: appendRow(current.messages, applied.row),
+            messages: settle(current.messages, applied.row),
           }));
         },
       },
@@ -371,23 +381,32 @@ export function App() {
       }
       if (parsed.body === '') return;
 
+      // The line is drawn before the server says anything about it: IRC has no
+      // receipt, grappa answers `201` with the echo row or `202` with nothing at
+      // all, and either way the reader who just pressed Enter is looking at the
+      // bottom of the thread. `settle` swaps the confirmed row in when it comes,
+      // and drops the server's second copy if both doors answer.
+      const drawn = optimisticRow(window.id, stage.identity.nick, parsed.body, clock());
+      setRoom((current) => ({
+        windows: current.windows.map((candidate) =>
+          candidate.id === window.id
+            ? { ...candidate, lastActivity: drawn.time, lastAt: Date.now() }
+            : candidate,
+        ),
+        messages: [...current.messages, drawn],
+      }));
+
       void sendMessage(stage.identity.server, stage.token, window.network, window.name, parsed.body)
         .then((reply) => {
-          // The `201` carries the row grappa stored, id and all: draw it now.
-          // The same line will also arrive on the channel topic; `appendRow`
-          // drops that copy instead of showing the message twice.
-          if (!reply?.row) {
-            say(window, t('app.echoNoRow'));
-            return;
-          }
-          const echoed = rowToMessage(reply.row, window.id, stage.identity.nick);
-          setRoom((current) => ({
-            ...current,
-            messages: appendRow(current.messages, echoed),
-          }));
+          const echoed = reply?.row
+            ? rowToMessage(reply.row, window.id, stage.identity.nick)
+            : null;
+          setRoom((current) => ({ ...current, messages: settle(current.messages, echoed) }));
         })
         .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
+          // A line that never left must not stay on screen as if it had.
+          setRoom((current) => ({ ...current, messages: dropRow(current.messages, drawn.id) }));
           say(window, t('app.sendFailed', { text }));
         });
     },

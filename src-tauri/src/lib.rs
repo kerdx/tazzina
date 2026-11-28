@@ -94,9 +94,14 @@ async fn send(
     body: String,
 ) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
-    rest.send_message(&network, &channel, &body)
+    let row = rest
+        .send_message(&network, &channel, &body)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    // Wrapped in `row`, exactly as the dev shell's `/dev/send` answers: the UI
+    // reads one shape for both transports, and a bare row here was read as "the
+    // server sent nothing", which turned every message into a warning line.
+    Ok(json!({ "row": row }))
 }
 
 /// `GET …/members`: `{members: [{nick, modes: ["@"]}]}`, seeded into the list the

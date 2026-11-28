@@ -109,6 +109,76 @@ export function pageExhausted(rows: unknown[], limit: number): boolean {
  * the event then finds it already there and is dropped. Without this the socket
  * copy would double every message the client sent.
  */
+/**
+ * A row the client draws before the server has confirmed it.
+ *
+ * IRC has no receipt: grappa answers `201` with the echo row, `202` with no row
+ * at all, and the reader's own eye is faster than either. The line appears when
+ * it is sent, under a local id, and `settle` swaps in the server's row if one
+ * arrives.
+ */
+export function optimisticRow(
+  windowId: string,
+  author: string,
+  body: string,
+  time: string,
+): Message {
+  return {
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    windowId,
+    author,
+    time,
+    body,
+    own: true,
+    kind: 'message',
+  };
+}
+
+/** A row this client drew, as opposed to one the server gave us an id for. */
+export function isLocalRow(message: Message): boolean {
+  return message.id.startsWith('local-');
+}
+
+function sameSpokenLine(message: Message, row: Message): boolean {
+  return (
+    isLocalRow(message) &&
+    message.kind === 'message' &&
+    message.windowId === row.windowId &&
+    message.body.trim() === row.body.trim() &&
+    message.author.toLowerCase() === row.author.toLowerCase()
+  );
+}
+
+/**
+ * Fold a confirmed row into a thread that may already hold its optimistic twin.
+ *
+ * The twin is replaced in place rather than removed and appended: a line that
+ * jumps position under the reader's eyes is worse than a line that arrives a
+ * moment late. A row whose id is already in the thread changes nothing, which is
+ * what keeps the REST echo and the socket echo from drawing the same message
+ * twice.
+ */
+export function settle(messages: Message[], row: Message | null): Message[] {
+  if (!row) return messages;
+  if (messages.some((message) => message.windowId === row.windowId && message.id === row.id)) {
+    return messages;
+  }
+  const twin = messages.findIndex(
+    (message) => message.windowId === row.windowId && sameSpokenLine(message, row),
+  );
+  if (twin >= 0) {
+    const next = [...messages];
+    next[twin] = row;
+    return next;
+  }
+  return [...messages, row];
+}
+
+/** Forget one row by id — the optimistic one, when the send never left. */
+export function dropRow(messages: Message[], id: string): Message[] {
+  return messages.filter((message) => message.id !== id);
+}
+
 export function appendRow(messages: Message[], row: Message | null): Message[] {
   if (!row) return messages;
   const seen = messages.some(
