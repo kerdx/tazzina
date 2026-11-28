@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Theme } from '../theme';
 import type { GrappaWindow, Identity, Message } from '../types';
 import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
 import type { Bounds } from '../layout';
@@ -27,8 +28,8 @@ interface Props {
   messages: Message[];
   note: string;
   live: boolean;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  theme: Theme;
+  onTheme: (theme: Theme) => void;
   onDisconnect: () => void;
 }
 
@@ -39,7 +40,7 @@ export function Chat({
   note,
   live,
   theme,
-  onToggleTheme,
+  onTheme,
   onDisconnect,
 }: Props) {
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -122,7 +123,7 @@ export function Chat({
         identity={identity}
         live={live}
         theme={theme}
-        onToggleTheme={onToggleTheme}
+        onTheme={onTheme}
         onDisconnect={onDisconnect}
       />
 
@@ -166,6 +167,7 @@ export function Chat({
             messages={messages.filter((message) => message.windowId === active.id)}
             live={live}
             note={note}
+            theme={theme}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}
           />

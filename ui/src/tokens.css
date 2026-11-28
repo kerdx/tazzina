@@ -1,11 +1,19 @@
 /* Design tokens.
  *
- * Palette and shapes come from Telegram Desktop's own grammar rather than from
- * taste-of-the-day: the "Night" theme's navy surfaces (#17212b sidebar,
- * #0e1621 canvas, #182533 incoming, #2b5278 outgoing, #5288c1 accent) and the
- * "Classic" light theme's white sidebar with the #eeffde outgoing bubble.
+ * Two axes, four palettes. `data-scheme` decides light or dark; `data-skin`
+ * decides the grammar — `classic` is the flat, Telegram-shaped one, `macos` the
+ * vibrant one with materials, hairlines and glass. The same palette block serves
+ * both roles, so the picker's swatches can be real: a `<span data-theme="x">`
+ * resolves every token below exactly as `<html>` does.
+ *
+ * Classic is Telegram Desktop's own grammar: Night's navy surfaces (#17212b
+ * sidebar, #0e1621 canvas, #182533 incoming, #2b5278 outgoing, #5288c1 accent)
+ * and Classic's white sidebar with the #eeffde outgoing bubble. The macOS pair
+ * takes Apple's system colours (#0a84ff, #30d158, #ff453a, #ff9f0a) and the
+ * translucent grays it uses for materials.
+ *
  * Everything below is a role, never a raw colour: components may not invent
- * hexes, and switching theme is one attribute on <html>.
+ * hexes, and switching theme is three attributes on <html> (see src/theme.ts).
  */
 
 :root,
@@ -14,9 +22,12 @@
     Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Code', monospace;
 
+  color-scheme: dark;
+
   --surface: #17212b;
   --surface-raised: #1c2733;
   --surface-sunken: #0e1621;
+  --popover: #1b2733;
   --surface-hover: rgba(255, 255, 255, 0.045);
   --surface-active: rgba(255, 255, 255, 0.075);
 
@@ -64,12 +75,21 @@
     rgba(255, 255, 255, 0.09),
     rgba(255, 255, 255, 0.04)
   );
+
+  /* Ink and scrim for text that rides a photograph. */
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(255, 255, 255, 0.2);
 }
 
 [data-theme='light'] {
+  color-scheme: light;
+
   --surface: #ffffff;
   --surface-raised: #f5f7fa;
   --surface-sunken: #e9edf2;
+  --popover: #ffffff;
   --surface-hover: rgba(16, 24, 40, 0.045);
   --surface-active: rgba(16, 24, 40, 0.08);
 
@@ -117,6 +137,273 @@
     rgba(16, 24, 40, 0.1),
     rgba(16, 24, 40, 0.05)
   );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  /* White steam is invisible on paper: the cup breathes in graphite instead. */
+  --steam: rgba(46, 58, 72, 0.22);
+}
+
+/* irssi, dark. A terminal: no shadows, no radii, no gradients. The accent is
+ * irssi's cyan for topics and nick highlights, the greys are a 256-colour
+ * palette's, and `--bubble-in` is deliberately transparent — in this skin the
+ * bubble is not painted at all (see theme.css), it is only a line of log. */
+[data-theme='irssi-dark'] {
+  --font-ui: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Code', monospace;
+
+  color-scheme: dark;
+
+  --surface: #161616;
+  --popover: #1c1c1c;
+  --surface-raised: #202020;
+  --surface-sunken: #0e0e0e;
+  --surface-hover: rgba(255, 255, 255, 0.05);
+  --surface-active: rgba(255, 255, 255, 0.09);
+
+  --canvas: #0b0b0b;
+  --canvas-glow: none;
+
+  --bubble-in: transparent;
+  --bubble-out: transparent;
+
+  --text-primary: #cfcfcf;
+  --text-secondary: #8f8f8f;
+  --text-tertiary: #6b6b6b;
+  /* The accent is light in this skin, so ink on it has to be dark. */
+  --text-on-accent: #0b0b0b;
+  --text-on-outgoing: #f0f0f0;
+  --own-link: #8fd3ff;
+  --own-meta: #7a7a7a;
+  --own-quote-author: #8fd3ff;
+  --own-quote-text: #8f8f8f;
+
+  --accent: #7ec8e3;
+  --accent-hover: #a2dcef;
+  --accent-soft: rgba(126, 200, 227, 0.14);
+  --accent-line: rgba(126, 200, 227, 0.4);
+
+  --danger: #e06c75;
+  --danger-soft: rgba(224, 108, 117, 0.14);
+  --success: #8bd450;
+  --warning: #e5c07b;
+
+  --divider: #262626;
+  --divider-strong: #343434;
+  --quote-bar: #7ec8e3;
+  --scrollbar: #333333;
+  --scrollbar-hover: #4a4a4a;
+
+  --shadow-1: none;
+  --shadow-2: none;
+  --shadow-3: none;
+
+  --bubble-shadow: none;
+  --avatar-ring: transparent;
+  --skeleton: linear-gradient(90deg, #1a1a1a, #232323, #1a1a1a);
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(0, 0, 0, 0.55);
+  --media-scrim-strong: rgba(0, 0, 0, 0.8);
+  --steam: rgba(255, 255, 255, 0.18);
+}
+
+/* irssi, light: a white terminal, which is what a terminal is on paper. The
+ * accent darkens to keep AA contrast on white — and the nick colours, which come
+ * from the avatar palette inline in JSX, are darkened by a filter in theme.css. */
+[data-theme='irssi-light'] {
+  --font-ui: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Code', monospace;
+
+  color-scheme: light;
+
+  --surface: #f1f1ee;
+  --popover: #fbfbf8;
+  --surface-raised: #e6e6e1;
+  --surface-sunken: #dcdcd7;
+  --surface-hover: rgba(0, 0, 0, 0.045);
+  --surface-active: rgba(0, 0, 0, 0.08);
+
+  --canvas: #ffffff;
+  --canvas-glow: none;
+
+  --bubble-in: transparent;
+  --bubble-out: transparent;
+
+  --text-primary: #24292e;
+  --text-secondary: #5f6a72;
+  --text-tertiary: #8a949b;
+  --text-on-accent: #ffffff;
+  --text-on-outgoing: #24292e;
+  --own-link: #1f6f9f;
+  --own-meta: #6f7a81;
+  --own-quote-author: #1f6f9f;
+  --own-quote-text: #5f6a72;
+
+  --accent: #1f6f9f;
+  --accent-hover: #185a82;
+  --accent-soft: rgba(31, 111, 159, 0.1);
+  --accent-line: rgba(31, 111, 159, 0.32);
+
+  --danger: #b3322f;
+  --danger-soft: rgba(179, 50, 47, 0.09);
+  --success: #2f7d32;
+  --warning: #8a6d1f;
+
+  --divider: #dcdcd6;
+  --divider-strong: #c8c8c1;
+  --quote-bar: #1f6f9f;
+  --scrollbar: #c4c4bd;
+  --scrollbar-hover: #a9a9a2;
+
+  --shadow-1: none;
+  --shadow-2: none;
+  --shadow-3: none;
+
+  --bubble-shadow: none;
+  --avatar-ring: transparent;
+  --skeleton: linear-gradient(90deg, #ecece8, #dededa, #ecece8);
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(0, 0, 0, 0.55);
+  --media-scrim-strong: rgba(0, 0, 0, 0.8);
+  --steam: rgba(40, 52, 66, 0.2);
+}
+
+/* macOS, dark. Apple's system colours, and surfaces written as translucent
+ * grays on purpose: the skin paints a desktop gradient behind them and lets
+ * `backdrop-filter` do the vibrancy, which is the only way glass reads as glass
+ * without a real compositor behind the window. */
+[data-theme='macos-dark'] {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Inter',
+    ui-sans-serif, system-ui, sans-serif;
+
+  color-scheme: dark;
+
+  --desktop: radial-gradient(140% 112% at 6% -12%, #3d5985 0%, #21304a 32%, #0b0f15 100%);
+
+  --surface: rgba(20, 26, 35, 0.52);
+  --surface-raised: rgba(255, 255, 255, 0.075);
+  --surface-sunken: rgba(0, 0, 0, 0.24);
+  --popover: #1d242e;
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-active: rgba(255, 255, 255, 0.11);
+
+  --canvas: #12171d;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(10, 132, 255, 0.1), transparent 70%);
+
+  --bubble-in: #23282f;
+  --bubble-out: linear-gradient(180deg, #3396ff 0%, #0a7cff 100%);
+
+  --text-primary: #f5f5f7;
+  --text-secondary: #a3a3ac;
+  --text-tertiary: #797982;
+  --text-on-accent: #ffffff;
+  --text-on-outgoing: #ffffff;
+  --own-link: #eaf3ff;
+  --own-meta: rgba(255, 255, 255, 0.75);
+  --own-quote-author: #eaf3ff;
+  --own-quote-text: rgba(255, 255, 255, 0.8);
+
+  --accent: #0a84ff;
+  --accent-hover: #3f9dff;
+  --accent-soft: rgba(10, 132, 255, 0.18);
+  --accent-line: rgba(10, 132, 255, 0.44);
+
+  --danger: #ff453a;
+  --danger-soft: rgba(255, 69, 58, 0.15);
+  --success: #30d158;
+  --warning: #ff9f0a;
+
+  --divider: rgba(255, 255, 255, 0.09);
+  --divider-strong: rgba(255, 255, 255, 0.16);
+  --quote-bar: #0a84ff;
+  --scrollbar: rgba(255, 255, 255, 0.16);
+  --scrollbar-hover: rgba(255, 255, 255, 0.28);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.42);
+  --shadow-2: 0 16px 40px rgba(0, 0, 0, 0.52);
+  --shadow-3: 0 30px 70px rgba(0, 0, 0, 0.6);
+
+  /* iMessage has no bubble shadow: depth comes from the gradient alone. */
+  --bubble-shadow: none;
+  --avatar-ring: rgba(255, 255, 255, 0.12);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.045),
+    rgba(255, 255, 255, 0.1),
+    rgba(255, 255, 255, 0.045)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(0, 0, 0, 0.5);
+  --media-scrim-strong: rgba(0, 0, 0, 0.76);
+  --steam: rgba(255, 255, 255, 0.22);
+}
+
+[data-theme='macos-light'] {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Inter',
+    ui-sans-serif, system-ui, sans-serif;
+
+  color-scheme: light;
+
+  --desktop: radial-gradient(140% 112% at 6% -12%, #c9d9f1 0%, #e8edf6 34%, #c8d1e0 100%);
+
+  --surface: rgba(250, 250, 252, 0.55);
+  --surface-raised: rgba(120, 120, 128, 0.09);
+  --surface-sunken: rgba(120, 120, 128, 0.15);
+  --popover: #f6f7f9;
+  --surface-hover: rgba(120, 120, 128, 0.1);
+  --surface-active: rgba(120, 120, 128, 0.17);
+
+  --canvas: #ffffff;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(0, 122, 255, 0.07), transparent 70%);
+
+  --bubble-in: #f0f0f2;
+  --bubble-out: linear-gradient(180deg, #3a9bff 0%, #0a7cff 100%);
+
+  --text-primary: #1d1d1f;
+  --text-secondary: #6e6e73;
+  --text-tertiary: #8a8a90;
+  --text-on-accent: #ffffff;
+  --text-on-outgoing: #ffffff;
+  --own-link: #eaf3ff;
+  --own-meta: rgba(255, 255, 255, 0.78);
+  --own-quote-author: #eaf3ff;
+  --own-quote-text: rgba(255, 255, 255, 0.82);
+
+  --accent: #007aff;
+  --accent-hover: #0069e0;
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  --accent-line: rgba(0, 122, 255, 0.36);
+
+  --danger: #d70015;
+  --danger-soft: rgba(215, 0, 21, 0.09);
+  --success: #248a3d;
+  --warning: #b25000;
+
+  --divider: rgba(0, 0, 0, 0.09);
+  --divider-strong: rgba(0, 0, 0, 0.16);
+  --quote-bar: #007aff;
+  --scrollbar: rgba(0, 0, 0, 0.18);
+  --scrollbar-hover: rgba(0, 0, 0, 0.3);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.07);
+  --shadow-2: 0 16px 40px rgba(0, 0, 0, 0.15);
+  --shadow-3: 0 30px 70px rgba(0, 0, 0, 0.2);
+
+  --bubble-shadow: none;
+  --avatar-ring: rgba(0, 0, 0, 0.08);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.05),
+    rgba(0, 0, 0, 0.09),
+    rgba(0, 0, 0, 0.05)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(0, 0, 0, 0.5);
+  --media-scrim-strong: rgba(0, 0, 0, 0.76);
+  --steam: rgba(40, 52, 66, 0.2);
 }
 
 :root {

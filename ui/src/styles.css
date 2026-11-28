@@ -666,8 +666,8 @@ kbd {
   margin: 0;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  color: #fff;
-  background: rgba(6, 10, 16, 0.42);
+  color: var(--on-media);
+  background: var(--media-scrim);
   backdrop-filter: blur(3px);
 }
 
@@ -685,11 +685,18 @@ kbd {
 }
 
 .bubble-author {
-  display: block;
+  display: none;
   margin-bottom: 2px;
   font-size: var(--font-13);
   font-weight: 600;
   letter-spacing: -0.005em;
+}
+
+/* A bubble-shaped skin names the first line of a run; a log-shaped one names
+ * every line (see the irssi skin), so the row always carries it and this rule
+ * decides who shows it. */
+.row-line:not(.is-grouped):not(.is-own) .bubble-author {
+  display: block;
 }
 
 .bubble-text {
@@ -836,8 +843,8 @@ kbd {
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-5) var(--space-3) 9px;
-  background: linear-gradient(transparent, rgba(6, 10, 16, 0.72));
-  color: #fff;
+  background: linear-gradient(transparent, var(--media-scrim-strong));
+  color: var(--on-media);
   font-size: var(--font-11);
 }
 
@@ -1274,8 +1281,8 @@ kbd {
   display: grid;
   grid-template-columns: 1.05fr 0.95fr;
   background:
-    radial-gradient(760px 520px at 14% 8%, rgba(82, 136, 193, 0.16), transparent 62%),
-    radial-gradient(620px 460px at 88% 104%, rgba(82, 136, 193, 0.1), transparent 60%),
+    radial-gradient(760px 520px at 14% 8%, var(--accent-soft), transparent 62%),
+    radial-gradient(620px 460px at 88% 104%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
     var(--canvas);
 }
 
@@ -1366,7 +1373,7 @@ kbd {
   width: 6px;
   height: 50px;
   border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), transparent);
+  background: linear-gradient(180deg, var(--steam), transparent);
   filter: blur(3px);
   animation: drift 5.5s var(--ease) infinite;
 }

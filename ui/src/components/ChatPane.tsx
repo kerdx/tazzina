@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Theme } from '../theme';
 import type { GrappaWindow, Message } from '../types';
 import { Avatar } from './Avatar';
 import {
@@ -20,11 +21,12 @@ interface Props {
   messages: Message[];
   live: boolean;
   note: string;
+  theme: Theme;
   infoOpen: boolean;
   onToggleInfo: () => void;
 }
 
-export function ChatPane({ window, messages, live, note, infoOpen, onToggleInfo }: Props) {
+export function ChatPane({ window, messages, live, note, theme, infoOpen, onToggleInfo }: Props) {
   const [draft, setDraft] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -81,7 +83,13 @@ export function ChatPane({ window, messages, live, note, infoOpen, onToggleInfo 
         </button>
       </header>
 
-      <MessageList messages={messages} unread={window.unread} note={note} onReply={setReply} />
+      <MessageList
+        messages={messages}
+        unread={window.unread}
+        note={note}
+        theme={theme}
+        onReply={setReply}
+      />
 
       <footer className="composer-area">
         {reply && (

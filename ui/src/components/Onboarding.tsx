@@ -1,12 +1,16 @@
 import { useState } from 'react';
+import type { Theme } from '../theme';
 import type { Identity } from '../types';
 import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
 import { CheckIcon, InfoIcon, LockIcon } from './Icons';
+import { ThemePicker } from './ThemePicker';
 
 interface Props {
   initialServer: string;
+  theme: Theme;
+  onTheme: (theme: Theme) => void;
   onDemo: () => void;
   onConnected: (identity: Identity, conversation: Conversation | null, note: string) => void;
 }
@@ -18,7 +22,7 @@ type Credential = 'token' | 'password';
  * lives wherever its operator put it — a LAN box, a VPS, localhost — and this
  * client assumes nothing about that.
  */
-export function Onboarding({ initialServer, onDemo, onConnected }: Props) {
+export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected }: Props) {
   const [server, setServer] = useState(initialServer);
   const [credential, setCredential] = useState<Credential>('token');
   const [identifier, setIdentifier] = useState('');
@@ -91,6 +95,10 @@ export function Onboarding({ initialServer, onDemo, onConnected }: Props) {
 
   return (
     <main className="door">
+      <div className="door-theme">
+        <ThemePicker theme={theme} onTheme={onTheme} />
+      </div>
+
       <section className="door-art" aria-hidden="true">
         <div className="cup">
           <span className="cup-handle" />

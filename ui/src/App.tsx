@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Onboarding } from './components/Onboarding';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
+import { THEME_KEY, applyTheme, initialTheme } from './theme';
+import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message } from './types';
 
 const SERVER_KEY = 'tazzina.server';
-const THEME_KEY = 'tazzina.theme';
-
-type Theme = 'dark' | 'light';
 
 type Stage =
   | { at: 'door' }
@@ -21,18 +20,20 @@ type Stage =
     };
 
 export function App() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const fromUrl = new URLSearchParams(window.location.search).get('theme');
-    if (fromUrl === 'light' || fromUrl === 'dark') return fromUrl;
-    return (localStorage.getItem(THEME_KEY) as Theme | null) ?? 'dark';
-  });
+  const [theme, setTheme] = useState<Theme>(() =>
+    initialTheme({
+      fromUrl: new URLSearchParams(window.location.search).get('theme'),
+      stored: localStorage.getItem(THEME_KEY),
+      prefersDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
+    }),
+  );
   const [server, setServer] = useState(
     () => localStorage.getItem(SERVER_KEY) ?? 'http://192.168.1.40:4000',
   );
   const [stage, setStage] = useState<Stage>({ at: 'door' });
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    applyTheme(document.documentElement, theme);
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
 
@@ -53,6 +54,8 @@ export function App() {
   return stage.at === 'door' ? (
     <Onboarding
       initialServer={server}
+      theme={theme}
+      onTheme={setTheme}
       onDemo={openDemo}
       onConnected={(identity, conversation, note) => {
         localStorage.setItem(SERVER_KEY, identity.server);
@@ -78,7 +81,7 @@ export function App() {
       note={stage.note}
       live={stage.live}
       theme={theme}
-      onToggleTheme={() => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))}
+      onTheme={setTheme}
       onDisconnect={() => setStage({ at: 'door' })}
     />
   );

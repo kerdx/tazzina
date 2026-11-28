@@ -167,6 +167,16 @@ export const MoonIcon = (p: Props) => (
   </Frame>
 );
 
+/** Four themes is a menu, not a toggle: the trigger is a palette, not a sun. */
+export const PaletteIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M12 3.2a8.8 8.8 0 1 0 0 17.6h1.4a1.9 1.9 0 0 0 .3-3.8 1.9 1.9 0 0 1 .3-3.7h3.1a4 4 0 0 0 4-4c0-3.4-4.1-6.1-9.1-6.1Z" />
+    <circle cx="8.1" cy="9.2" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="7.4" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="7.7" cy="13.2" r="1.05" fill="currentColor" stroke="none" />
+  </Frame>
+);
+
 export const BackIcon = (p: Props) => (
   <Frame {...p}>
     <path d="M14.5 5 7.5 12l7 7" />

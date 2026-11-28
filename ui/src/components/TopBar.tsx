@@ -1,15 +1,17 @@
+import type { Theme } from '../theme';
 import type { Identity } from '../types';
-import { LogoutIcon, MoonIcon, SlidersIcon, SunIcon } from './Icons';
+import { LogoutIcon, SlidersIcon } from './Icons';
+import { ThemePicker } from './ThemePicker';
 
 interface Props {
   identity: Identity;
   live: boolean;
-  theme: 'dark' | 'light';
-  onToggleTheme: () => void;
+  theme: Theme;
+  onTheme: (theme: Theme) => void;
   onDisconnect: () => void;
 }
 
-export function TopBar({ identity, live, theme, onToggleTheme, onDisconnect }: Props) {
+export function TopBar({ identity, live, theme, onTheme, onDisconnect }: Props) {
   return (
     <header className="top-bar" data-tauri-drag-region>
       <span className="wordmark">
@@ -25,14 +27,7 @@ export function TopBar({ identity, live, theme, onToggleTheme, onDisconnect }: P
 
       <span className="top-spacer" />
 
-      <button
-        className="icon-button"
-        onClick={onToggleTheme}
-        aria-label={theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}
-        title="Tema"
-      >
-        {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
-      </button>
+      <ThemePicker theme={theme} onTheme={onTheme} />
       <button className="icon-button" aria-label="Impostazioni" title="Impostazioni">
         <SlidersIcon size={18} />
       </button>

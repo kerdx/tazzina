@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Theme } from '../theme';
 import type { Message } from '../types';
 import { Avatar, authorColor } from './Avatar';
 import { ArrowDownIcon, CopyIcon, FileIcon, LockIcon, ReplyIcon } from './Icons';
@@ -8,6 +9,7 @@ interface Props {
   messages: Message[];
   unread: number;
   note: string;
+  theme: Theme;
   onReply: (message: Message) => void;
 }
 
@@ -15,7 +17,7 @@ function clockKey(message: Message) {
   return message.kind === 'system' ? `sys-${message.id}` : `${message.author}-${message.id}`;
 }
 
-export function MessageList({ messages, unread, note, onReply }: Props) {
+export function MessageList({ messages, unread, note, theme, onReply }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
 
@@ -39,6 +41,26 @@ export function MessageList({ messages, unread, note, onReply }: Props) {
       window.clearTimeout(timer);
     };
   }, [messages.length]);
+
+  // A theme switch changes bubble metrics, and the browser's scroll anchoring then
+  // leaves the thread a few dozen pixels short of where it was — close enough to
+  // read as "the last message is under the composer". A reader who was at the
+  // bottom asked for the newest line, so put them back on it; a reader who was up
+  // in the scrollback keeps the rows they were reading. No smooth scroll here:
+  // nobody asked for an animation, the skin just changed.
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!node || !atBottom) return;
+    // The attribute is written by `App`'s own effect, i.e. after this commit, so the
+    // new metrics only exist one frame later: anchor then, not now.
+    const frame = requestAnimationFrame(() => {
+      node.scrollTop = node.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+    // `atBottom` is deliberately not a dependency: the question is whether the
+    // reader was at the bottom *before* the new palette changed the layout.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theme]);
 
   const dividerAt = unread > 0 ? Math.max(messages.length - unread, 0) : -1;
 
@@ -133,11 +155,9 @@ function Row({
           message.mention ? 'is-mention' : ''
         } ${message.attachment && !message.body ? 'is-media' : ''}`}
       >
-        {!message.own && !grouped && (
-          <span className="bubble-author" style={{ color: authorColor(message.author) }}>
-            {message.author}
-          </span>
-        )}
+        <span className="bubble-author" style={{ color: authorColor(message.author) }}>
+          {message.author}
+        </span>
 
         {message.replyTo && (
           <div className="bubble-quote">
