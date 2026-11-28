@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- tazzina: a cup on its saucer, steam rising, on the palette's canvas. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a3a"/>
+      <stop offset="1" stop-color="#0e1621"/>
+    </linearGradient>
+    <linearGradient id="cup" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#d7e3ef"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#5288c1" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#5288c1" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <circle cx="512" cy="470" r="380" fill="url(#glow)"/>
+
+  <!-- saucer -->
+  <ellipse cx="512" cy="760" rx="300" ry="54" fill="#5288c1" opacity="0.35"/>
+  <ellipse cx="512" cy="742" rx="286" ry="46" fill="#e8f0f7"/>
+
+  <!-- handle -->
+  <path d="M700 452 h56 a86 86 0 0 1 0 172 h-56 v-46 h52 a40 40 0 0 0 0 -80 h-52 z" fill="#e8f0f7"/>
+
+  <!-- body -->
+  <path d="M304 420 h400 v96 a200 200 0 0 1 -200 200 a200 200 0 0 1 -200 -200 z" fill="url(#cup)"/>
+  <ellipse cx="504" cy="420" rx="200" ry="46" fill="#ffffff"/>
+  <ellipse cx="504" cy="420" rx="168" ry="34" fill="#2b5278"/>
+  <ellipse cx="504" cy="416" rx="150" ry="26" fill="#3d6a93"/>
+
+  <!-- steam -->
+  <path d="M432 330 c-34 -46 34 -70 0 -118" fill="none" stroke="#8fb6d8" stroke-width="26" stroke-linecap="round" opacity="0.9"/>
+  <path d="M520 300 c-38 -52 38 -78 0 -132" fill="none" stroke="#cfe4ff" stroke-width="28" stroke-linecap="round" opacity="0.95"/>
+  <path d="M608 330 c-34 -46 34 -70 0 -118" fill="none" stroke="#8fb6d8" stroke-width="26" stroke-linecap="round" opacity="0.9"/>
+</svg>
