@@ -2,9 +2,13 @@
 //!
 //! Two signals ride the upgrade request, and both are deliberate:
 //!
-//! - the **bearer in `Sec-WebSocket-Protocol`**, as `base64url.bearer.phx.<token>`
+//! - the **bearer in `Sec-WebSocket-Protocol`**, as `base64url.bearer.phx.<b64>`
 //!   alongside `phoenix` — never in the URL, so the credential stays out of
-//!   access logs;
+//!   access logs. The `<b64>` part is the token **base64-encoded without
+//!   padding**: Phoenix's transport runs `Base.decode64!(token, padding: false)`
+//!   on it, so sending the raw token crashes the upgrade with an
+//!   `ArgumentError` on the first `-` (a UUID has five). The prefix says
+//!   "base64url" but the alphabet Phoenix decodes is the standard one.
 //! - the **client protocol version in `client_proto`** on the query string.
 //!   Omitting it is legal and means "treat me as current"; declaring a version
 //!   below the server's floor is refused with **426**, which is a different
@@ -24,6 +28,15 @@ use crate::phoenix::{Frame, FrameError, VSN};
 
 /// The bearer subprotocol prefix, as `GrappaWeb.UserSocket` expects it.
 pub const BEARER_PREFIX: &str = "base64url.bearer.phx.";
+
+/// `base64url.bearer.phx.<b64>, phoenix`, with `<b64>` the standard base64 of
+/// the token, unpadded — the exact inverse of Phoenix's
+/// `Base.decode64!(encoded_token, padding: false)`.
+pub fn bearer_subprotocol(token: &str) -> String {
+    use base64::Engine;
+    let encoded = base64::engine::general_purpose::STANDARD_NO_PAD.encode(token.as_bytes());
+    format!("{BEARER_PREFIX}{encoded}, phoenix")
+}
 pub const SUBPROTOCOL_HEADER: &str = "sec-websocket-protocol";
 
 pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -69,7 +82,7 @@ pub struct Connect<'a> {
 
 impl Connect<'_> {
     fn subprotocols(&self) -> String {
-        format!("{BEARER_PREFIX}{}, phoenix", self.token)
+        bearer_subprotocol(self.token)
     }
 }
 
@@ -194,15 +207,33 @@ mod tests {
     }
 
     #[test]
-    fn the_bearer_rides_the_subprotocol_alongside_phoenix() {
+    fn the_bearer_is_base64_encoded_and_unpadded() {
+        // A UUID token is the case that used to crash the upgrade: its five
+        // hyphens are not in the standard base64 alphabet Phoenix decodes.
+        let token = "e57ff757-d7ee-494e-99fe-625d11c616e5";
+        let header = bearer_subprotocol(token);
+        let encoded = header
+            .strip_prefix(BEARER_PREFIX)
+            .and_then(|rest| rest.strip_suffix(", phoenix"))
+            .expect("the header carries the prefix and the transport's subprotocol");
+
+        assert!(!encoded.contains('-'), "standard base64 has no hyphen");
+        assert!(!encoded.ends_with('='), "Phoenix decodes with padding: false");
+
+        use base64::Engine;
+        let decoded = base64::engine::general_purpose::STANDARD_NO_PAD
+            .decode(encoded)
+            .unwrap();
+        assert_eq!(String::from_utf8(decoded).unwrap(), token);
+    }
+
+    #[test]
+    fn the_transport_subprotocol_is_kept_beside_the_bearer() {
         let params = Connect {
             base: &base("https://example.test"),
             token: "abc.def.ghi",
             client_proto: None,
         };
-        assert_eq!(
-            params.subprotocols(),
-            "base64url.bearer.phx.abc.def.ghi, phoenix"
-        );
+        assert!(params.subprotocols().ends_with(", phoenix"));
     }
 }

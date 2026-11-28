@@ -216,6 +216,24 @@ async fn tail(cli: &Cli, user: Option<&str>, as_json: bool, messages_only: bool)
     )
     .await?;
 
+    // Messages do not arrive on the user topic: they arrive on each channel's
+    // own topic. A client that joins only the user topic sees window state and
+    // never a line of traffic, which is the mistake this avoids.
+    let boot = rest.boot().await.map_err(hint)?;
+    let mut next_ref = 2;
+    for (network, channels) in &boot.channels {
+        for channel in channels {
+            let channel_topic = event::channel_topic(&user, network, &channel.name);
+            eprintln!("joining          {channel_topic}");
+            ws::send(
+                &mut sink,
+                &Frame::join(channel_topic, json!({})).with_ref(next_ref.to_string()),
+            )
+            .await?;
+            next_ref += 1;
+        }
+    }
+
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let shutdown = tokio::signal::ctrl_c();
@@ -288,6 +306,14 @@ fn handle(frame: &Frame, as_json: bool, messages_only: bool) {
 /// Best-effort one-liner. Field names here are guesses until a real sample
 /// lands: `--json` is the honest view, this is the readable one.
 fn summary(event: &Event) -> String {
+    // A `message` frame nests the row: `{"kind": "message", "message": {…}}`.
+    // Reading only the top level would print an empty line for every message.
+    if let Some(row) = event.data.get("message").and_then(serde_json::Value::as_object) {
+        let read = |key: &str| row.get(key).and_then(serde_json::Value::as_str).unwrap_or("");
+        let body: String = read("body").chars().take(80).collect();
+        return format!("{} {} {}", read("channel"), read("sender"), body);
+    }
+
     let window = event
         .str("channel")
         .or_else(|| event.str("target"))
@@ -364,9 +390,9 @@ fn hint_ws(error: ws::WsError) -> anyhow::Error {
              protocol version declared"
         ),
         Some(status) if (500..600).contains(&status) => anyhow::anyhow!(
-            "the socket answered {status} on the upgrade. The contract says 403 for a bad bearer, \
-             so the server is refusing in a shape it does not document: check the token first, then \
-             report it — an invalid credential should never be a {status}"
+            "the socket answered {status} on the upgrade. A 5xx here is a server exception, and the \
+             likeliest cause is a malformed upgrade request rather than a bad credential: check the \
+             bearer once (it must be base64 in the subprotocol) before blaming the server"
         ),
         Some(status) => anyhow::anyhow!("the socket upgrade failed with {status}"),
         None => anyhow::anyhow!("{error}"),

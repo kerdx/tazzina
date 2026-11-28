@@ -18,7 +18,7 @@ conversazioni.
 
 | pezzo | stato |
 |---|---|
-| `crates/tazzina-core` | codec Phoenix v2, eventi permissivi, REST, handshake WS, **modelli del wire tipizzati** — **32 test, verificato contro il live** |
+| `crates/tazzina-core` | codec Phoenix v2, eventi permissivi, REST, handshake WS, **modelli del wire tipizzati** — **33 test, verificato end-to-end contro un grappa locale** |
 | `crates/tazzina` | binario di ispezione: `config`, `login`, `me`, `boot`, `tail` |
 | `crates/tazzina-serve` | shell di sviluppo: serve la UI e fa da stack di rete al browser (grappa non manda CORS) |
 | `ui/` | React 19 + Vite, design system proprio, due temi, nessun framework CSS |
@@ -127,18 +127,42 @@ fold **solo ASCII**, stato delle finestre sul **topic utente**.
 
 - `GET /api/config` → `1.7.0`, `protocol_version 68`, `min_protocol_version 1`, tutto ok;
 - upgrade senza bearer → **403** (da contratto);
-- upgrade con bearer finto → **500**, dove il contratto dice 403: il client lo riporta come tale
-  invece di fingersi un errore di rete. Da segnalare a monte.
+- upgrade con bearer finto → **403** (da contratto), una volta corretto il client.
+
+**Correzione a una nota precedente.** Avevo scritto che un bearer invalido produceva un `500` e che
+fosse un difetto del server. Era **il mio**: il token va mandato al trasporto Phoenix
+**codificato in base64** (`Base.decode64!(token, padding: false)` nel trasporto), e mandando l'UUID
+grezzo i suoi `-` facevano esplodere il decode. Il difetto è mio, la correzione è in
+`ws::bearer_subprotocol/1` con due test, e sul server vero ora si vede il 403 che il contratto
+promette.
+
+## End-to-end, in locale
+
+`scripts/local-grappa.sh up` alza un grappa **tuo** su `http://localhost:4000` con un ircd (Ergo)
+sull'altra estremità di una rete docker privata, crea l'account `tazzina` e la rete `azzurra` con
+`#tazzina` in autojoin. Nessun server di terzi, nessuna credenziale condivisa.
+
+Contro quello, il giro è chiuso e verificato:
+
+| passo | esito |
+|---|---|
+| `POST /auth/login` | token, `subject` tipizzato (`Subject::User { name: "tazzina" }`) |
+| `GET /boot` | parsato dai modelli di `wire.rs`: 1 network, `#tazzina` autojoin, riga `join` reale |
+| `GET /me` | `home_data`, `badge_count`, `unread_counts`, `read_cursors` |
+| `POST /networks/azzurra/channels/#tazzina/messages` | **201** con la riga `privmsg` di ritorno |
+| socket | join del topic utente (`{"protocol_version":68}`) **e** del topic del canale, che risponde `{"read_cursor":45,"window_counts":{…}}` |
+| eventi | `joined`, `channel_modes_changed`, `message`, `read_cursor_set`, `window_counts`, più il resto inoltrato come «nuovo» |
+
+Due cose misurate sul campo, non dedotte: **`server_time` è in millisecondi** (1795864159495), e i
+messaggi arrivano **solo** sul topic del canale — un client che joinsse solo il topic utente non
+vedrebbe una riga di traffico.
 
 ## Quello che manca, dichiarato
 
-- **Il socket non è ancora nella UI**: oggi una connessione vera mostra le conversazioni e lo
-  scrollback iniziale da `/boot` (che è già "il nuovo per canale"), ma non riceve il vivo e non
-  invia. Il core il socket lo sa fare (`tazzina tail`): manca il relay e il composer collegato.
+- **Il socket non è ancora nella UI**: il core lo sa fare e lo fa (`tazzina tail`, verificato
+  contro il grappa locale), ma la UI riceve solo `/boot`. Manca il relay verso il webview e il
+  composer collegato; è il prossimo pezzo, insieme a `/me` per i numerini.
 - **`/me` non è collegato**: cursori di lettura, `unread_counts` e badge restano a zero finché non
   lo è. È il prossimo pezzo, ed è anche quello che accende i numerini.
-- **Nessun test end-to-end contro un server vero**: serve un'istanza con un token. Il piano è
-  alzare `ghcr.io/vjt/grappa:latest` in Docker in locale, creare un utente di prova e prendere il
-  token da lì — così la prova non dipende da un server di qualcun altro.
 - Nessuna persistenza del token oltre `localStorage`, nessun keyring.
 - Niente video né E2E: arrivano dopo, con la pipeline `image`/`infer` e vodozemac.
