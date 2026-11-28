@@ -1,16 +1,18 @@
 # tazzina
 
-Il client desktop di [grappa](https://grappa.chat), in stile chat moderna: bolle, conversazioni,
-media — lo stesso bouncer che hai già.
+Il client desktop di [grappa](https://grappa.chat), in stile chat moderna: conversazioni, bolle,
+media — sullo stesso bouncer che hai già.
 
-Nome e posizione nella famiglia: `grappa` è il distillato (il bouncer), `cicchetto` il bicchiere
-al banco (web/PWA), `shottino` il colpo al terminale, `bicchierino` la facciata IRC, `Resentin`
-l'Android, `Cordiale` il desktop nativo in Slint. **`tazzina` è la tazza che tieni davanti al
-tavolo**: il client desktop a conversazioni.
+`grappa` è il distillato (il bouncer), `cicchetto` il bicchiere al banco (web/PWA), `shottino` il
+colpo al terminale, `bicchierino` la facciata IRC, `Resentin` l'Android, `Cordiale` il desktop
+nativo in Slint. **`tazzina` è la tazza che tieni davanti al tavolo**: il client desktop a
+conversazioni.
 
 ![la porta](docs/screenshots/door.png)
 
-![la chat](docs/screenshots/chat.png)
+![la chat, tema scuro](docs/screenshots/chat-dark.png)
+
+![la chat, tema chiaro](docs/screenshots/chat-light.png)
 
 ## Cosa c'è
 
@@ -19,8 +21,35 @@ tavolo**: il client desktop a conversazioni.
 | `crates/tazzina-core` | codec Phoenix v2, eventi permissivi, REST, handshake WS — **26 test, verificato contro il live** |
 | `crates/tazzina` | binario di ispezione: `config`, `login`, `me`, `boot`, `tail` |
 | `crates/tazzina-serve` | shell di sviluppo: serve la UI e fa da stack di rete al browser (grappa non manda CORS) |
-| `ui/` | React 19 + Vite, senza framework CSS: onboarding con scelta del server, sidebar conversazioni, thread a bolle, rail membri |
+| `ui/` | React 19 + Vite, design system proprio, due temi, nessun framework CSS |
 | `src-tauri/` | shell Tauri 2 con i tre comandi (`probe`, `login`, `boot`) — **da compilare**, vedi prerequisiti |
+
+## Design
+
+Non è "scuro con gli angoli tondi": la grammatica è quella di Telegram Desktop, dichiarata in
+token e non improvvisata caso per caso.
+
+- **Palette** — le superfici del tema *Night* (`#17212b` sidebar, `#0e1621` canvas, `#182533`
+  bolle in arrivo, `#2b5278` in uscita, accento `#5288c1`) e quelle del tema *Classic* chiaro
+  (sidebar bianca, bolla in uscita `#eeffde`, accento `#3390ec`). Cambiano solo i token: un
+  attributo su `<html>` e i componenti non sanno nemmeno che tema stanno vestendo.
+- **Tipografia** — Inter Variable, self-hosted nel bundle (nessuna richiesta di rete a runtime),
+  scala 11/12/13/14/15/20/28, `line-height` 1.45 sul testo dei messaggi.
+- **Spazio** — griglia da 4px (`--space-1…8`), riga conversazione 72px, avatar 54px, sidebar
+  400px, rail 340px: proporzioni di Telegram, non numeri scelti a occhio.
+- **Icone** — un set SVG disegnato su griglia 24px con stroke 1.6, `currentColor`. Zero emoji
+  usate come icone.
+- **Avatar** — otto coppie di gradienti curate (non un hash su 360° di tinta, che produce olive
+  e neon), squadrata per le finestre, tonda per le persone, con pallino di presenza.
+- **Stati, non decorazioni** — hover, `is-active`, `is-on`, `:focus-visible` con anello
+  sull'accento, `aria-selected`/`aria-pressed`, ruoli `listbox`/`log`/`tab`, rispetto di
+  `prefers-reduced-motion`.
+- **Dettagli che contano** — raggruppamento dei messaggi consecutivi dello stesso autore (avatar
+  solo sul primo), nomi colorati come il proprio avatar, separatore «N messaggi non letti»,
+  quote, allegati edge-to-edge con orario sopra l'immagine, azioni a comparsa su hover,
+  scorciatoia `⌘K`, pulsante "vai ai più recenti" quando si è scrollati su.
+
+Tema chiaro: `http://127.0.0.1:4173/?theme=light#demo`. Il tema scelto resta in `localStorage`.
 
 ## Come vederla adesso, senza WebKit
 
@@ -30,10 +59,8 @@ npm --prefix ui run build
 cargo run -p tazzina-serve          # http://127.0.0.1:4173
 ```
 
-Poi, nel browser:
-
-- `http://127.0.0.1:4173/` — la porta: metti **l'indirizzo del tuo server** (anche `http://IP:PORTA`
-  in LAN), verifica, e connettiti con un per-client token o nick e password;
+- `http://127.0.0.1:4173/` — la porta: metti **l'indirizzo del tuo server** (anche
+  `http://IP:PORTA` in LAN), verifica, e connettiti con un per-client token o nick e password;
 - `http://127.0.0.1:4173/#demo` — la demo, senza credenziali.
 
 La porta è loopback e senza autenticazione propria: serve a guardare, non a esporre.
@@ -77,8 +104,8 @@ fold **solo ASCII**, stato delle finestre sul **topic utente**.
 ## Quello che manca, dichiarato
 
 - **Lo scrollback live non è mappato**: la forma delle righe di `message` è del server e non la
-  invento. Finché non c'è un campione reale, una connessione vera mostra le conversazioni da
-  `/boot` e un thread vuoto con la spiegazione; la demo è vestita.
+  invento. Una connessione vera mostra le conversazioni da `/boot` e un thread vuoto che lo dice
+  a parole; la demo è vestita.
 - Il socket non è ancora nella UI (il core lo sa fare: `tazzina tail`).
 - Nessuna persistenza del token oltre `localStorage`, nessun keyring.
-- I video non ci sono ancora (pipeline `image`/`infer` + player di sistema), e niente E2E.
+- Niente video né E2E: arrivano dopo, con la pipeline `image`/`infer` e vodozemac.

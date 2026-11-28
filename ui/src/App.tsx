@@ -5,6 +5,9 @@ import { demoIdentity, demoMessages, demoWindows } from './demo';
 import type { GrappaWindow, Identity, Message } from './types';
 
 const SERVER_KEY = 'tazzina.server';
+const THEME_KEY = 'tazzina.theme';
+
+type Theme = 'dark' | 'light';
 
 type Stage =
   | { at: 'door' }
@@ -18,10 +21,20 @@ type Stage =
     };
 
 export function App() {
+  const [theme, setTheme] = useState<Theme>(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('theme');
+    if (fromUrl === 'light' || fromUrl === 'dark') return fromUrl;
+    return (localStorage.getItem(THEME_KEY) as Theme | null) ?? 'dark';
+  });
   const [server, setServer] = useState(
     () => localStorage.getItem(SERVER_KEY) ?? 'http://192.168.1.40:4000',
   );
   const [stage, setStage] = useState<Stage>({ at: 'door' });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(THEME_KEY, theme);
+  }, [theme]);
 
   const openDemo = () =>
     setStage({
@@ -34,40 +47,37 @@ export function App() {
     });
 
   useEffect(() => {
-    // The design without a credential: open the built app with #demo.
     if (window.location.hash === '#demo') openDemo();
   }, []);
 
-  if (stage.at === 'door') {
-    return (
-      <Onboarding
-        initialServer={server}
-        onDemo={openDemo}
-        onConnected={(identity, windows, note) => {
-          localStorage.setItem(SERVER_KEY, identity.server);
-          setServer(identity.server);
-          setStage({
-            at: 'chat',
-            identity,
-            windows: windows ?? demoWindows,
-            // A live connection has no scrollback yet: the row shape is the
-            // server's, and this client does not invent one.
-            messages: windows ? [] : demoMessages,
-            note,
-            live: true,
-          });
-        }}
-      />
-    );
-  }
-
-  return (
+  return stage.at === 'door' ? (
+    <Onboarding
+      initialServer={server}
+      onDemo={openDemo}
+      onConnected={(identity, windows, note) => {
+        localStorage.setItem(SERVER_KEY, identity.server);
+        setServer(identity.server);
+        setStage({
+          at: 'chat',
+          identity,
+          windows: windows ?? demoWindows,
+          // A live connection has no scrollback yet: the row shape is the
+          // server's, and this client does not invent one.
+          messages: windows ? [] : demoMessages,
+          note,
+          live: true,
+        });
+      }}
+    />
+  ) : (
     <Chat
       identity={stage.identity}
       windows={stage.windows}
       messages={stage.messages}
       note={stage.note}
       live={stage.live}
+      theme={theme}
+      onToggleTheme={() => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))}
       onDisconnect={() => setStage({ at: 'door' })}
     />
   );

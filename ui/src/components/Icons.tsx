@@ -1,0 +1,187 @@
+/**
+ * One icon set, drawn on a 24px grid with a 1.6 stroke — no emoji standing in
+ * for glyphs. Every icon inherits `currentColor`, so a theme switch needs no
+ * icon work.
+ */
+import type { ReactNode } from 'react';
+
+interface Props {
+  size?: number;
+  className?: string;
+}
+
+function Frame({ children, size = 20, className }: Props & { children: ReactNode }) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export const SearchIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m16.6 16.6 4.4 4.4" />
+  </Frame>
+);
+
+export const SlidersIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+    <circle cx="15" cy="7" r="2.2" />
+    <circle cx="9" cy="17" r="2.2" />
+  </Frame>
+);
+
+export const LogoutIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+    <path d="M10 8l-4 4 4 4M6 12h9" />
+  </Frame>
+);
+
+export const MenuIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </Frame>
+);
+
+export const InfoIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 11v5.5M12 8.2v.1" />
+  </Frame>
+);
+
+export const UsersIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="9.5" cy="9" r="3.3" />
+    <path d="M3.5 19c.5-3 3-4.6 6-4.6s5.5 1.6 6 4.6" />
+    <path d="M16 6.4a3.2 3.2 0 0 1 0 6.2M17.5 14.9c2 .5 3.3 1.9 3.6 4.1" />
+  </Frame>
+);
+
+export const PaperclipIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l8-8a3 3 0 0 1 4.3 4.3l-7.8 7.8a1.5 1.5 0 0 1-2.1-2.1l7-7" />
+  </Frame>
+);
+
+export const SmileIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M8.8 14.2a4 4 0 0 0 6.4 0" />
+    <path d="M9.3 9.6v.1M14.7 9.6v.1" />
+  </Frame>
+);
+
+export const SendIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M20.5 3.5 3.8 10.2l6.2 2.4 2.4 6.2 7.1-15.3Z" />
+    <path d="M20.5 3.5 10 13.9" />
+  </Frame>
+);
+
+export const LockIcon = (p: Props) => (
+  <Frame {...p}>
+    <rect x="5.5" y="10.5" width="13" height="9.5" rx="2.4" />
+    <path d="M8.7 10.5V8.2a3.3 3.3 0 0 1 6.6 0v2.3" />
+  </Frame>
+);
+
+export const BellOffIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M9.4 5.6A5.4 5.4 0 0 1 17.4 10v3.2l1.4 2.3H8" />
+    <path d="M5.2 15.5 6.6 13V10a5.4 5.4 0 0 1 .7-2.6" />
+    <path d="M10.2 19.4a1.9 1.9 0 0 0 3.6 0M4 4l16 16" />
+  </Frame>
+);
+
+export const PinIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M9 4h6l-1 5 3.2 3.2H6.8L10 9 9 4Z" />
+    <path d="M12 12.2V20" />
+  </Frame>
+);
+
+export const ReplyIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M9.5 15.5 4 10l5.5-5.5" />
+    <path d="M4 10h8.5a7 7 0 0 1 7 7v2" />
+  </Frame>
+);
+
+export const CopyIcon = (p: Props) => (
+  <Frame {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2.2" />
+    <path d="M15 6.2V5.4A1.4 1.4 0 0 0 13.6 4H5.4A1.4 1.4 0 0 0 4 5.4v8.2A1.4 1.4 0 0 0 5.4 15h.8" />
+  </Frame>
+);
+
+export const ChevronDownIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="m6 9.5 6 6 6-6" />
+  </Frame>
+);
+
+export const CheckIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="m5 12.5 4.5 4.5L19 7" />
+  </Frame>
+);
+
+export const CloseIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Frame>
+);
+
+export const PlusIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </Frame>
+);
+
+export const SunIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="12" cy="12" r="4.2" />
+    <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" />
+  </Frame>
+);
+
+export const MoonIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M20 14.5A8.2 8.2 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />
+  </Frame>
+);
+
+export const BackIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M14.5 5 7.5 12l7 7" />
+  </Frame>
+);
+
+export const ArrowDownIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M12 5v14M6 13l6 6 6-6" />
+  </Frame>
+);
+
+export const FileIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M13.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9l-5.5-5.5Z" />
+    <path d="M13.5 3.5V9H19" />
+  </Frame>
+);

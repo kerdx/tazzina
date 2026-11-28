@@ -1,31 +1,32 @@
 import { useState } from 'react';
-import type { Identity } from '../types';
+import type { GrappaWindow, Identity } from '../types';
 import { boot, login, probe, windowsFromBoot } from '../api';
-import type { GrappaWindow } from '../types';
+import { CheckIcon, InfoIcon, LockIcon } from './Icons';
 
 interface Props {
-  onConnected: (identity: Identity, windows: GrappaWindow[] | null, note: string) => void;
-  onDemo: () => void;
   initialServer: string;
+  onDemo: () => void;
+  onConnected: (identity: Identity, windows: GrappaWindow[] | null, note: string) => void;
 }
 
 type Credential = 'token' | 'password';
 
 /**
- * The door. The server URL is a first-class field because a grappa instance is
- * usually wherever its operator put it — a LAN box, a VPS, localhost — and
- * nothing about this client assumes otherwise.
+ * The door. The server address is a first-class field because a grappa instance
+ * lives wherever its operator put it — a LAN box, a VPS, localhost — and this
+ * client assumes nothing about that.
  */
-export function Onboarding({ onConnected, onDemo, initialServer }: Props) {
+export function Onboarding({ initialServer, onDemo, onConnected }: Props) {
   const [server, setServer] = useState(initialServer);
   const [credential, setCredential] = useState<Credential>('token');
   const [identifier, setIdentifier] = useState('');
   const [secret, setSecret] = useState('');
   const [probeResult, setProbeResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'probe' | 'login' | null>(null);
+  const [busy, setBusy] = useState<'probe' | 'connect' | null>(null);
 
   const normalise = (value: string) => value.trim().replace(/\/+$/, '');
+  const ready = normalise(server).length > 0 && secret.length > 0;
 
   async function onProbe() {
     setBusy('probe');
@@ -34,8 +35,8 @@ export function Onboarding({ onConnected, onDemo, initialServer }: Props) {
     try {
       const info = await probe(normalise(server));
       setProbeResult(
-        `grappa ${info.version} · protocollo ${info.protocol} (floor ${info.floor})${
-          info.push ? ` · push ${info.push}` : ' · push assente'
+        `grappa ${info.version} · protocollo ${info.protocol} · floor ${info.floor}${
+          info.push ? ` · push ${info.push}` : ''
         }`,
       );
     } catch (problem) {
@@ -47,31 +48,25 @@ export function Onboarding({ onConnected, onDemo, initialServer }: Props) {
 
   async function onConnect(event: React.FormEvent) {
     event.preventDefault();
-    setBusy('login');
+    if (!ready) return;
+    setBusy('connect');
     setError(null);
     try {
       const base = normalise(server);
       const info = await probe(base);
-      const who = credential === 'token' ? (identifier || 'token') : identifier;
-      const reply = await login(base, who, secret);
+      const reply = await login(base, credential === 'token' ? identifier || 'token' : identifier, secret);
       let windows: GrappaWindow[] | null = null;
       let note = `connesso a ${base}`;
       try {
         windows = windowsFromBoot(await boot(base, reply.token));
         if (!windows) {
-          note =
-            'connesso: questo server risponde, ma la forma di /boot non è ancora quella che disegno — sotto vedi la demo';
+          note = 'Connesso: /boot risponde, ma la sua forma non è ancora quella che disegno.';
         }
       } catch {
-        note = 'connesso, ma /boot non ha risposto: sotto vedi la demo';
+        note = 'Connesso, ma /boot non ha risposto.';
       }
       onConnected(
-        {
-          server: base,
-          nick: who,
-          version: info.version,
-          protocol: info.protocol,
-        },
+        { server: base, nick: credential === 'token' ? identifier || 'token' : identifier, version: info.version, protocol: info.protocol },
         windows,
         note,
       );
@@ -83,65 +78,85 @@ export function Onboarding({ onConnected, onDemo, initialServer }: Props) {
   }
 
   return (
-    <div className="onboarding">
-      <div className="onboarding-art" aria-hidden="true">
+    <main className="door">
+      <section className="door-art" aria-hidden="true">
         <div className="cup">
           <span className="cup-handle" />
           <span className="cup-body" />
           <span className="cup-saucer" />
-          <span className="steam s1" />
-          <span className="steam s2" />
-          <span className="steam s3" />
+          <span className="steam steam-1" />
+          <span className="steam steam-2" />
+          <span className="steam steam-3" />
         </div>
-      </div>
+        <div className="door-art-caption">
+          <span className="wordmark-xl">
+            tazzina<span className="dot">.</span>
+          </span>
+          <p>IRC a bolle, sempre connesso.</p>
+        </div>
+      </section>
 
-      <div className="onboarding-card">
-        <h1 className="wordmark">
-          tazzina<span className="dot">.</span>
-        </h1>
-        <p className="tagline">
-          IRC a bolle, sempre connesso. Il tuo bouncer <em>grappa</em>, sul desktop.
-        </p>
+      <section className="door-card">
+        <header className="door-head">
+          <h1>
+            Accedi al tuo bouncer<span className="dot">.</span>
+          </h1>
+          <p>
+            Un <em>grappa</em> self-hosted, dove l'hai messo tu. Nessun server di terzi in mezzo.
+          </p>
+        </header>
 
-        <form onSubmit={onConnect} className="form">
+        <form className="door-form" onSubmit={onConnect}>
           <label className="field">
-            <span>Indirizzo del server</span>
-            <input
-              value={server}
-              onChange={(event) => setServer(event.target.value)}
-              placeholder="https://irc.example.org — oppure http://192.168.1.40:4000"
-              spellCheck={false}
-              autoComplete="off"
-            />
+            <span className="field-label">Indirizzo del server</span>
+            <div className="input-shell">
+              <InfoIcon size={17} className="input-icon" />
+              <input
+                value={server}
+                onChange={(event) => setServer(event.target.value)}
+                placeholder="https://irc.example.org"
+                spellCheck={false}
+                autoComplete="off"
+                inputMode="url"
+              />
+            </div>
             <small>
-              Il tuo, dove l'hai messo: LAN, VPS, localhost. <code>http</code> va bene in casa.
+              In LAN va bene <code>http://IP:PORTA</code> — è il tuo, e il TLS lo decide la tua rete.
             </small>
           </label>
 
-          <button
-            type="button"
-            className="ghost"
-            onClick={onProbe}
-            disabled={busy !== null || server.trim().length === 0}
-          >
-            {busy === 'probe' ? 'Verifico…' : 'Verifica server'}
-          </button>
-
-          {probeResult && <div className="probe">{probeResult}</div>}
-
-          <div className="segmented" role="tablist">
+          <div className="door-row">
             <button
               type="button"
+              className="btn btn-quiet"
+              onClick={onProbe}
+              disabled={busy !== null || normalise(server).length === 0}
+            >
+              {busy === 'probe' ? 'Verifico…' : 'Verifica server'}
+            </button>
+            {probeResult && (
+              <span className="probe-chip">
+                <CheckIcon size={14} />
+                {probeResult}
+              </span>
+            )}
+          </div>
+
+          <div className="segmented" role="tablist" aria-label="Tipo di credenziale">
+            <button
+              type="button"
+              role="tab"
               aria-selected={credential === 'token'}
-              className={credential === 'token' ? 'on' : ''}
+              className={credential === 'token' ? 'is-on' : ''}
               onClick={() => setCredential('token')}
             >
               Token per-client
             </button>
             <button
               type="button"
+              role="tab"
               aria-selected={credential === 'password'}
-              className={credential === 'password' ? 'on' : ''}
+              className={credential === 'password' ? 'is-on' : ''}
               onClick={() => setCredential('password')}
             >
               Nick e password
@@ -150,60 +165,71 @@ export function Onboarding({ onConnected, onDemo, initialServer }: Props) {
 
           {credential === 'password' && (
             <label className="field">
-              <span>Nick o email</span>
-              <input
-                value={identifier}
-                onChange={(event) => setIdentifier(event.target.value)}
-                placeholder="kerd"
-                spellCheck={false}
-                autoComplete="username"
-              />
+              <span className="field-label">Nick o email</span>
+              <div className="input-shell">
+                <input
+                  value={identifier}
+                  onChange={(event) => setIdentifier(event.target.value)}
+                  placeholder="kerd"
+                  autoComplete="username"
+                  spellCheck={false}
+                />
+              </div>
             </label>
           )}
 
           <label className="field">
-            <span>{credential === 'token' ? 'Token (da /me/client-tokens)' : 'Password'}</span>
-            <input
-              type="password"
-              value={secret}
-              onChange={(event) => setSecret(event.target.value)}
-              placeholder={credential === 'token' ? 'incolla il token' : '••••••••'}
-              autoComplete="current-password"
-            />
+            <span className="field-label">
+              {credential === 'token' ? 'Token' : 'Password'}
+            </span>
+            <div className="input-shell">
+              <LockIcon size={17} className="input-icon" />
+              <input
+                type="password"
+                value={secret}
+                onChange={(event) => setSecret(event.target.value)}
+                placeholder={credential === 'token' ? 'incolla il token' : '••••••••••'}
+                autoComplete="current-password"
+              />
+            </div>
             {credential === 'token' && (
               <small>
-                Si crea dal browser: <code>POST /me/client-tokens</code>. Non scade da fermo, e
+                Si crea dal browser con <code>POST /me/client-tokens</code>. Non scade da fermo e
                 non può amministrare.
               </small>
             )}
           </label>
 
-          {error && <div className="error">{error}</div>}
+          {error && (
+            <div className="alert" role="alert">
+              {error}
+            </div>
+          )}
 
-          <div className="actions">
-            <button type="submit" className="primary" disabled={busy !== null}>
-              {busy === 'login' ? 'Connetto…' : 'Connetti'}
+          <div className="door-actions">
+            <button type="submit" className="btn btn-primary" disabled={!ready || busy !== null}>
+              {busy === 'connect' ? 'Connetto…' : 'Connetti'}
             </button>
-            <button type="button" className="link" onClick={onDemo}>
+            <button type="button" className="btn btn-link" onClick={onDemo}>
               Guarda la demo
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
 
 function explain(problem: unknown): string {
   const text = problem instanceof Error ? problem.message : String(problem);
-  if (/failed to fetch|networkerror|load failed/i.test(text)) {
-    return `non riesco a raggiungere il server. Controlla l'indirizzo: da qui deve essere raggiungibile, e in LAN serve http://IP:PORTA. (${text})`;
+  if (/failed to fetch|networkerror|load failed|error sending request/i.test(text)) {
+    return `Non raggiungo il server. Controlla l'indirizzo: da qui dev'essere raggiungibile, e in LAN serve http://IP:PORTA. (${text})`;
   }
   if (/\b401\b|invalid_credentials/.test(text)) {
-    return `credenziale rifiutata: il token è stato revocato, oppure non è un token per-client. (${text})`;
+    return `Credenziale rifiutata: il token è stato revocato, o non è un token per-client. (${text})`;
   }
   if (/\b403\b|client_token_scope/.test(text)) {
-    return `questa operazione richiede una sessione browser: un token per-client non amministra. (${text})`;
+    return `Questa operazione richiede una sessione browser: un token per-client non amministra. (${text})`;
   }
   return text;
 }

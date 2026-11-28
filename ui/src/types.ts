@@ -2,7 +2,7 @@ export type WindowKind = 'channel' | 'dm';
 
 export interface Member {
   nick: string;
-  /** IRC-ish mode prefix, or '' for a plain member. */
+  /** IRC mode prefix (`@`, `+`, `%`, `~`), or '' for a plain member. */
   mode: string;
 }
 
@@ -16,16 +16,20 @@ export interface GrappaWindow {
   mention: boolean;
   muted: boolean;
   e2e: boolean;
+  pinned?: boolean;
+  presence?: 'online' | 'offline' | null;
   lastActivity: string;
   members: Member[];
 }
 
-export type MessageKind = 'message' | 'system' | 'notice';
+export type MessageKind = 'message' | 'system';
 
 export interface Attachment {
   kind: 'image' | 'file' | 'audio';
   name: string;
   meta: string;
+  /** Rendered aspect ratio for an inline preview, e.g. 16 / 10. */
+  ratio?: number;
 }
 
 export interface Message {
@@ -37,7 +41,7 @@ export interface Message {
   own?: boolean;
   kind?: MessageKind;
   e2e?: boolean;
-  edited?: boolean;
+  mention?: boolean;
   replyTo?: { author: string; body: string };
   attachment?: Attachment;
 }
