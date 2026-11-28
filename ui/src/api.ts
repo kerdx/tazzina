@@ -54,7 +54,7 @@ export const boot = (server: string, token: string) =>
 
 /** `POST …/messages`. The echo comes back here *and* on the channel topic. */
 export const sendMessage = (server: string, token: string, network: string, channel: string, body: string) =>
-  call<{ row: { id?: number; channel?: string } | null }>('send', {
+  call<{ row: WireRow | null }>('send', {
     server,
     token,
     network,

@@ -99,3 +99,20 @@ export function markRead(windows: GrappaWindow[], windowId: string): GrappaWindo
 export function pageExhausted(rows: unknown[], limit: number): boolean {
   return rows.length < limit;
 }
+
+/**
+ * Append a row unless the thread already holds that id.
+ *
+ * Two roads lead to the same line: the REST echo (`201` answers with the row it
+ * stored) and the `message` event on the channel topic. The echo arrives first —
+ * a few milliseconds after the click — so the human sees their own line at once;
+ * the event then finds it already there and is dropped. Without this the socket
+ * copy would double every message the client sent.
+ */
+export function appendRow(messages: Message[], row: Message | null): Message[] {
+  if (!row) return messages;
+  const seen = messages.some(
+    (message) => message.windowId === row.windowId && message.id === row.id,
+  );
+  return seen ? messages : [...messages, row];
+}

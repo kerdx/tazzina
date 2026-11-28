@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markRead, newestId, oldestId, realId, threadPage, withUnread } from './thread';
+import { appendRow, markRead, newestId, oldestId, realId, threadPage, withUnread } from './thread';
 import type { GrappaWindow, Message } from './types';
 
 const said = (id: string, windowId = 'azzurra/#tazzina'): Message => ({
@@ -89,5 +89,25 @@ describe('unread state', () => {
     expect(read[0].unread).toBe(0);
     expect(read[0].mention).toBe(false);
     expect(read[1].unread).toBe(4);
+  });
+});
+
+describe('the echo of your own message', () => {
+  it('appends it once, and drops the copy the socket sends later', () => {
+    const echo = said('70');
+    const afterEcho = appendRow([said('69')], echo);
+    expect(afterEcho.map((message) => message.id)).toEqual(['69', '70']);
+
+    // Same row, second time: the channel topic's copy of what the 201 said.
+    expect(appendRow(afterEcho, said('70'))).toHaveLength(2);
+  });
+
+  it('keys the duplicate on the window too: two windows may carry the same id', () => {
+    const held = [said('70', 'azzurra/#a')];
+    expect(appendRow(held, said('70', 'azzurra/#b'))).toHaveLength(2);
+  });
+
+  it('appends nothing when the server answered 202 with no row', () => {
+    expect(appendRow([said('1')], null)).toHaveLength(1);
   });
 });

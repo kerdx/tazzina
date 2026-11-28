@@ -12,8 +12,9 @@ import {
 } from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, membersFrom } from './live';
+import { rowToMessage } from './boot';
 import { openSocket } from './socket';
-import { markRead, newestId, oldestId, pageExhausted, threadPage, withUnread } from './thread';
+import { appendRow, markRead, newestId, oldestId, pageExhausted, threadPage, withUnread } from './thread';
 import type { Connection } from './socket';
 import { DISPLAY_KEY, readDisplay, serialiseDisplay } from './settings';
 import type { Display } from './settings';
@@ -200,7 +201,7 @@ export function App() {
           if (!applied.changed) return;
           setRoom((current) => ({
             windows: applied.windows,
-            messages: applied.row ? [...current.messages, applied.row] : current.messages,
+            messages: appendRow(current.messages, applied.row),
           }));
         },
       },
@@ -350,12 +351,25 @@ export function App() {
       }
       if (parsed.body === '') return;
 
-      void sendMessage(stage.identity.server, stage.token, window.network, window.name, parsed.body).catch(
-        (problem: unknown) => {
+      void sendMessage(stage.identity.server, stage.token, window.network, window.name, parsed.body)
+        .then((reply) => {
+          // The `201` carries the row grappa stored, id and all: draw it now.
+          // The same line will also arrive on the channel topic; `appendRow`
+          // drops that copy instead of showing the message twice.
+          if (!reply?.row) {
+            say(window, '202 accettato: il server non ha restituito la riga');
+            return;
+          }
+          const echoed = rowToMessage(reply.row, window.id, stage.identity.nick);
+          setRoom((current) => ({
+            ...current,
+            messages: appendRow(current.messages, echoed),
+          }));
+        })
+        .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
           say(window, `non è partito: ${text}`);
-        },
-      );
+        });
     },
     [onVerb, say, stage],
   );
