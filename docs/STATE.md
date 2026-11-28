@@ -92,7 +92,12 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    leaves the bubble skins byte-identical and gives the log skin its `<nick>` on every line.
 11. **A popover is opaque.** `--popover` is a fifth surface, defined per palette exactly because the
    other four are translucent in the macOS skins. See bug 7.
-12. **The door opens on nick and password.** Every account has one; a per-client token is created by
+12. **A WHOIS is a row, not a panel.** The answer is drawn in the thread where the question was
+   asked, as a card the scrollback keeps: a whois is something you scroll back to, and a panel
+   that closes has to be asked again. The same answer is where the host for `banhost`/`kickban`
+   comes from, which is why those rows are grey until one has arrived — the reference client
+   resolves a USERHOST on click, we take what the screen already knows.
+13. **The door opens on nick and password.** Every account has one; a per-client token is created by
    hand from a browser and cannot administer. The token is still one click away, and `?lang=`/the
    language pill sit on the same screen for the same reason: the first screen is where a reader who
    cannot use the app fixes that.
@@ -234,6 +239,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    back inside, Enter put the focus on «Dai operatore», and «Dai voice» produced
    `tazzina ha impostato +v tazzina`. *Left*: Ban host, Kickban, WHOIS, CTCP and Query wait on a
    USERHOST/WHOIS push and a query window (PARITY.md §4).
+2b. ~~**The nick menu, complete.**~~ **Done**: op/deop/halfop/voice/kick/ban, the two host rows
+   and WHOIS, all in one fixed list (`members.ts`), with the WHOIS card the host rows feed on.
+   *Left*: Query and the CTCP group (see PARITY §4).
+
 3. ~~**The Tauri shell.**~~ **Compiles, launches and draws.** Fourteen commands, the socket as a
    Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts`
    picks one). The window was black on Linux — the DMABUF bug in §5.24 — and now starts painted

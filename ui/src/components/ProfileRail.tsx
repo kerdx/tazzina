@@ -7,6 +7,7 @@ import type { Key } from '../i18n';
 import { actionsFor, groupMembers } from '../members';
 import type { MemberAction } from '../members';
 import { MemberMenu } from './MemberMenu';
+import { hostKey } from '../whois';
 
 interface Props {
   window: GrappaWindow;
@@ -14,6 +15,8 @@ interface Props {
   nick: string;
   /** A verb needs a socket: the demo shows the menu read-only, i.e. not at all. */
   live?: boolean;
+  /** Hosts a WHOIS has answered for, keyed `network/nick`. */
+  hosts?: Record<string, string>;
   onAction?: (event: string, payload: Record<string, unknown>) => void;
 }
 
@@ -28,7 +31,7 @@ const MODE_LABEL: Record<string, Key> = {
   '+': 'rail.mode.voice',
 };
 
-export function ProfileRail({ window, nick, live = false, onAction }: Props) {
+export function ProfileRail({ window, nick, live = false, hosts = {}, onAction }: Props) {
   const tr = useT();
   const [tab, setTab] = useState<Tab>(window.kind === 'channel' ? 'members' : 'info');
   const [filter, setFilter] = useState('');
@@ -152,7 +155,9 @@ export function ProfileRail({ window, nick, live = false, onAction }: Props) {
               </h4>
               <ul className="members">
                 {group.members.map((member) => {
-                  const actions = live ? actionsFor(member, myMode, window.name) : [];
+                  const actions = live
+                    ? actionsFor(member, myMode, window.name, hosts[hostKey(window.network, member.nick)] ?? null)
+                    : [];
                   const open = menu?.nick === member.nick;
                   // Ask for a place to open the menu, or do nothing at all when
                   // there is no socket to carry the verb.

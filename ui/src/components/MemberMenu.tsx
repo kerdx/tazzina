@@ -96,6 +96,7 @@ export function MemberMenu({ nick, actions, at, autofocus = false, onPick, onClo
           type="button"
           role="menuitem"
           disabled={!action.enabled}
+          title={action.hint}
           className={`member-menu-item ${action.danger ? 'is-danger' : ''}`}
           onClick={() => {
             if (!action.enabled) return;

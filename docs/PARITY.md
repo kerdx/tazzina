@@ -223,9 +223,9 @@ channel oper can do by opening the menu.
 | Voice, Devoice | `pushChannelVoice`/`Devoice`, own `@` gates them | same, and a half-op may use them |
 | Kick | bare `KICK`, empty reason — a menu has nowhere to type one | same |
 | Ban nick | `buildBanMask("nick")` → `nick!*@*` | `nick!*@*`, the same mask |
-| Ban host | `resolveUserhost` then `*!*@host`; a cache miss is `not_cached`, surfaced as "run /whois first" | **missing**: `command.rs` has no USERHOST push |
-| Kickban | resolves the host at click time, bans in the subject's ban type, then kicks | **missing**: same USERHOST gap |
-| WHOIS | `pushWhois(network_id, nick, null)`, always enabled; the reply paints a `WhoisCard` | **missing**: no `whois` command, and `whois_bundle` is not folded |
+| Ban host | `resolveUserhost` then `*!*@host`; a cache miss is `not_cached`, surfaced as "run /whois first" | **done, from the other door**: the host comes from the WHOIS answer already on screen, and the row is grey (with the reason in its title) until that answer exists |
+| Kickban | resolves the host at click time, bans in the subject's ban type, then kicks | **done**: `ban` then `kick`, in that order, from the same WHOIS host |
+| WHOIS | `pushWhois(network_id, nick, null)`, always enabled; the reply paints a `WhoisCard` | **done**: `Command::Whois` (`{network_id, nick, server: null, source: "user"}`), `whois_bundle` folded by `live.ts`, answered as a `WhoisCard` in the thread where the question was asked |
 | CTCP ▸ VERSION, TIME, PING, CLIENTINFO, USERINFO, SOURCE | `sendCtcpQuery` per verb, in a submenu | **missing** |
 | Encrypted query | opens the encrypted window; disabled on your own nick | out of scope until STATE §7 item 8 |
 | Query | opens the DM window, canonicalises the nick case-insensitively, focuses it | **missing**: the UI has no query window yet |

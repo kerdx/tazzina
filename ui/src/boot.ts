@@ -1,5 +1,6 @@
 import type { GrappaWindow, Message } from './types';
-import { currentLocale, t } from './i18n';
+import { currentLocale } from './i18n';
+import { systemLine } from './systemLine';
 
 /**
  * The `/boot` payload, spelled as the server's generated types spell it
@@ -49,27 +50,6 @@ export interface Conversation {
 /** Rows a human wrote. Everything else is a membership or state change. */
 const SPEECH = new Set(['privmsg', 'notice', 'action']);
 
-/** Kinds rendered as a centred system line, with the sentence they produce. */
-type Meta = Record<string, unknown>;
-
-const SYSTEM_LINE: Record<string, (sender: string, meta: Meta) => string> = {
-  join: (sender) => t('rows.join', { sender }),
-  part: (sender) => t('rows.part', { sender }),
-  quit: (sender) => t('rows.quit', { sender }),
-  nick_change: (sender) => t('rows.nickChange', { sender }),
-  kick: (sender) => t('rows.kick', { sender }),
-  // The letters and their arguments are the only content a mode row has; a row
-  // that says merely "changed modes" makes `+v` indistinguishable from `+b`.
-  mode: (sender, meta) => {
-    const modes = typeof meta.modes === 'string' ? meta.modes.trim() : '';
-    const args = Array.isArray(meta.args) ? meta.args.map(String).filter(Boolean) : [];
-    const said = [modes, ...args].filter(Boolean).join(' ');
-    return said ? t('rows.modeSet', { sender, said }) : t('rows.modeChanged', { sender });
-  },
-  topic: (sender) => t('rows.topicChanged', { sender }),
-  server_event: (sender) => (sender ? `${sender}` : t('rows.serverEvent')),
-};
-
 const isWindowName = (name: string) => /^[#&]/.test(name);
 
 /** Unix seconds today; some deployments stamp milliseconds. Both work. */
@@ -95,8 +75,9 @@ export function rowToMessage(row: WireRow, windowId: string, nick: string | null
   const sender = row.sender ?? '';
   const kind = row.kind ?? '';
   const own = nick !== null && sender === nick;
-  const line = SYSTEM_LINE[kind];
-  const isSystem = line !== undefined || (!SPEECH.has(kind) && (row.body ?? '').trim() === '');
+  const meta = (row.meta ?? {}) as Record<string, unknown>;
+  const line = systemLine(kind, sender, meta);
+  const isSystem = line !== null || (!SPEECH.has(kind) && (row.body ?? '').trim() === '');
 
   if (isSystem) {
     return {
@@ -104,8 +85,12 @@ export function rowToMessage(row: WireRow, windowId: string, nick: string | null
       windowId,
       author: '',
       time: clockOf(row.server_time),
-      body: line ? line(sender, row.meta ?? {}) : sender,
+      body: line ?? sender,
       kind: 'system',
+      // The sentence above is a snapshot in the language of this moment. The
+      // event it came from is what `MessageList` re-reads when the reader
+      // switches language; a bare sender has nothing to re-read.
+      ...(line !== null ? { event: { kind, sender, meta } } : {}),
     };
   }
 

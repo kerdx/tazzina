@@ -91,12 +91,20 @@ export interface MemberAction {
   /** False means drawn but not clickable. */
   enabled: boolean;
   danger?: boolean;
+  /** Why a grey row is grey, as a `title` a mouse can read. */
+  hint?: string;
 }
 
 const STAFF = 2;
 const HALFOP = 3;
 
-export function actionsFor(target: Member, myMode: string, channel: string): MemberAction[] {
+export function actionsFor(
+  target: Member,
+  myMode: string,
+  channel: string,
+  /** The nick's host, when a WHOIS has told us: the two ban rows need it. */
+  host: string | null = null,
+): MemberAction[] {
   const mine = myMode === '' ? PLAIN : rankOf(myMode);
   const theirs = rankOf(target.mode);
   // A row that cannot succeed is a lie the ircd would tell us about a second
@@ -127,14 +135,48 @@ export function actionsFor(target: Member, myMode: string, channel: string): Mem
       danger: true,
     },
     {
-      // The nick mask, which is what a right-click can build without a host:
-      // resolving the host is a USERHOST round trip, and a ban that bans
-      // `nick!*@*` is honest about being the weak one.
+      // The nick mask, which is what a right-click can build without a host: a
+      // ban that bans `nick!*@*` is honest about being the weak one, and the
+      // rows below are the strong ones.
       event: 'ban',
       label: t('rail.action.ban'),
       payload: { channel, mask: `${target.nick}!*@*` },
       enabled: asHalfop,
       danger: true,
+    },
+    {
+      // A host ban survives the flapper who reconnects under a fresh nick: the
+      // mask names the machine, not the name. It needs a WHOIS, because a host
+      // is not part of the member list.
+      event: 'banhost',
+      label: t('rail.action.banHost'),
+      payload: { channel, mask: host === null ? '' : `*!*@${host}` },
+      enabled: asHalfop && host !== null,
+      danger: true,
+      ...(host === null ? { hint: t('rail.action.banHostHint') } : {}),
+    },
+    {
+      // Both halves of the ruling that removed the bare "Ban": ban the machine,
+      // then remove whoever holds the nick now.
+      event: 'kickban',
+      label: t('rail.action.kickban'),
+      payload: {
+        channel,
+        nick: target.nick,
+        reason: '',
+        mask: host === null ? '' : `*!*@${host}`,
+      },
+      enabled: asHalfop && host !== null,
+      danger: true,
+      ...(host === null ? { hint: t('rail.action.kickbanHint') } : {}),
+    },
+    {
+      // Always available, like the reference client's: asking a server about a
+      // person needs no channel privilege.
+      event: 'whois',
+      label: t('rail.action.whois'),
+      payload: { nick: target.nick },
+      enabled: true,
     },
   ];
 }

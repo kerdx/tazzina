@@ -1489,6 +1489,62 @@ kbd {
 /* Placed by `menuPosition` in viewport coordinates, so it is fixed and its
  * left/top come from the style attribute: the row it belongs to cannot scroll
  * it away, and every theme gets the same box. */
+/* The answer to a /WHOIS, drawn in the thread where the question was asked. */
+.whois-card {
+  margin: var(--space-2) 0;
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+  border: 1px solid var(--divider-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--font-13);
+}
+
+.whois-card.is-empty {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.whois-head {
+  margin: 0;
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.whois-identity {
+  font-family: var(--font-mono);
+  font-size: var(--font-12);
+  color: var(--text-secondary);
+}
+
+.whois-realname {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.whois-facts {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: 2px;
+  color: var(--text-secondary);
+}
+
+.whois-channels {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.whois-host {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-11);
+  color: var(--text-tertiary);
+}
+
 .member-menu {
   position: fixed;
   z-index: 60;

@@ -70,12 +70,14 @@ describe('groupMembers', () => {
 describe('member actions', () => {
   const events = (target: Member, myMode: string) =>
     actionsFor(target, myMode, '#tazzina').map((action) => action.event);
+  const withHost = (host: string | null) =>
+    actionsFor(member('pippo'), '@', '#tazzina', host).filter((action) => action.enabled);
   const usable = (target: Member, myMode: string) =>
     actionsFor(target, myMode, '#tazzina')
       .filter((action) => action.enabled)
       .map((action) => action.event);
 
-  it('lists the same eight rows for everybody, in the same order', () => {
+  it('lists the same eleven rows for everybody, in the same order', () => {
     // Fixed shape is the point: the menu cannot grow or lose rows under the
     // pointer because of a rank.
     const rows = events(member('pippo'), '@');
@@ -88,22 +90,63 @@ describe('member actions', () => {
       'devoice',
       'kick',
       'ban',
+      'banhost',
+      'kickban',
+      'whois',
     ]);
     expect(events(member('capo', '~'), '')).toEqual(rows);
   });
 
-  it('lets an oper use all eight on a plain member', () => {
-    expect(usable(member('pippo'), '@')).toEqual(events(member('pippo'), '@'));
+  it('lets an oper use everything but the two host rows, which wait for a whois', () => {
+    expect(usable(member('pippo'), '@')).toEqual([
+      'op',
+      'deop',
+      'halfop',
+      'dehalfop',
+      'voice',
+      'devoice',
+      'kick',
+      'ban',
+      'whois',
+    ]);
   });
 
-  it('stops a halfop at voice, kick and ban', () => {
-    expect(usable(member('pippo'), '%')).toEqual(['voice', 'devoice', 'kick', 'ban']);
+  it('stops a halfop at voice, kick, ban and whois', () => {
+    expect(usable(member('pippo'), '%')).toEqual(['voice', 'devoice', 'kick', 'ban', 'whois']);
   });
 
-  it('greys everything out for a plain member, and for anyone above their rung', () => {
-    expect(usable(member('pippo'), '')).toEqual([]);
+  it('leaves a plain member only with the whois, which needs no privilege', () => {
+    expect(usable(member('pippo'), '')).toEqual(['whois']);
     // A halfop cannot reach an oper: the rows are there, the verbs are not.
-    expect(usable(member('capo', '@'), '%')).toEqual([]);
+    expect(usable(member('capo', '@'), '%')).toEqual(['whois']);
+  });
+
+  it('keeps the two host rows for a whois, and says why they are grey', () => {
+    const withoutHost = withHost(null).map((action) => action.event);
+    expect(withoutHost).not.toContain('banhost');
+    expect(withoutHost).not.toContain('kickban');
+    const rows = actionsFor(member('pippo'), '@', '#tazzina', null);
+    const grey = rows.find((action) => action.event === 'banhost');
+    expect(grey?.enabled).toBe(false);
+    expect(grey?.hint).toBeDefined();
+
+    const known = withHost('host.example');
+    expect(known.map((action) => action.event)).toContain('banhost');
+    const mask = known.find((action) => action.event === 'banhost')?.payload.mask;
+    expect(mask).toBe('*!*@host.example');
+    const kickban = known.find((action) => action.event === 'kickban');
+    expect(kickban?.payload).toEqual({
+      channel: '#tazzina',
+      nick: 'pippo',
+      reason: '',
+      mask: '*!*@host.example',
+    });
+  });
+
+  it('always offers a whois, whatever your rank', () => {
+    expect(actionsFor(member('pippo'), '', '#tazzina').find((a) => a.event === 'whois')?.enabled).toBe(
+      true,
+    );
   });
 
   it('carries the payload the relay reads, including the ban mask', () => {

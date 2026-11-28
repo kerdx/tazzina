@@ -32,6 +32,7 @@ import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
 import type { Locale } from './i18n';
 import type { Display } from './settings';
 import { parseSlash } from './slash';
+import { hostKey, whoisHost, whoisSummary } from './whois';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message } from './types';
@@ -119,6 +120,12 @@ export function App() {
   const latest = useRef<Room>({ windows: [], messages: [] });
   /** The window the last verb was asked from, for a reply that names none. */
   const lastVerb = useRef<GrappaWindow | null>(null);
+  /**
+   * The host of every nick a WHOIS has answered for, keyed `network/nick`.
+   * A ban mask needs it, and a member list never carries it: `banhost` and
+   * `kickban` are grey until this map knows the machine.
+   */
+  const [hosts, setHosts] = useState<Record<string, string>>({});
 
   useEffect(() => {
     latest.current = room;
@@ -219,6 +226,28 @@ export function App() {
             return;
           }
           if (applied.badge !== undefined) setBadge(applied.badge);
+          if (applied.whois) {
+            const { target, bundle } = applied.whois;
+            const at = lastVerb.current;
+            const host = whoisHost(bundle);
+            if (host !== null && at) {
+              setHosts((current) => ({ ...current, [hostKey(at.network, target)]: host }));
+            }
+            if (at) {
+              // The answer lands where the question was asked, as a card the
+              // thread scrolls with: a whois is a row you scroll back to.
+              const card: Message = {
+                id: `local-${Date.now()}-whois`,
+                windowId: at.id,
+                author: '',
+                time: clock(),
+                body: whoisSummary(target, bundle),
+                kind: 'system',
+                event: { kind: 'whois', sender: target, meta: bundle },
+              };
+              setRoom((current) => ({ ...current, messages: [...current.messages, card] }));
+            }
+          }
           if (applied.error) {
             // A refused verb has no window of its own: it lands where it was
             // asked for, which is the window the last verb was sent from.
@@ -257,19 +286,40 @@ export function App() {
    */
   const onVerb = useCallback(
     (window: GrappaWindow, event: string, payload: Record<string, unknown>) => {
+      // `kickban` is the menu's word, not the protocol's: it is a ban and a kick
+      // asked in that order, and the ban must leave first so the kick cannot
+      // race it.
+      if (event === 'kickban') {
+        const mask = String(payload.mask ?? '');
+        if (mask === '') return;
+        const line = (name: string, body: Record<string, unknown>) =>
+          JSON.stringify({
+            type: 'verb',
+            event: name,
+            network: window.networkId,
+            payload: { channel: payload.channel, ...body },
+          });
+        connection.current?.send(line('ban', { mask }));
+        connection.current?.send(
+          line('kick', { nick: payload.nick, reason: payload.reason ?? '' }),
+        );
+        return;
+      }
+      // `banhost` is the same story with one half: the mask is already built.
+      const wire = event === 'banhost' ? 'ban' : event;
       if (window.networkId === undefined) {
-        say(window, t('app.verbNoNetwork', { event, network: window.network }));
+        say(window, t('app.verbNoNetwork', { event: wire, network: window.network }));
         return;
       }
       lastVerb.current = window;
       const line = JSON.stringify({
         type: 'verb',
-        event,
+        event: wire,
         network: window.networkId,
         payload,
       });
       if (!connection.current?.send(line)) {
-        say(window, t('app.verbNoSocket', { event }));
+        say(window, t('app.verbNoSocket', { event: wire }));
       }
     },
     [say],
@@ -481,6 +531,7 @@ export function App() {
       live={stage.live}
       theme={theme}
       onTheme={setTheme}
+      hosts={hosts}
       locale={locale}
       onLocale={setLocaleState}
       badge={badge}

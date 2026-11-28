@@ -40,6 +40,20 @@ export const it = {
   'rail.action.kick': 'Espelli',
   'rail.action.ban': 'Banna il nick',
   'rail.menu.label': 'Azioni su {nick}',
+  'rail.action.banHost': 'Banna host',
+  'rail.action.kickban': 'Banna e espelli',
+  'rail.action.whois': 'WHOIS',
+  'rail.action.banHostHint': 'Prima WHOIS: senza host non so chi bannare.',
+  'rail.action.kickbanHint': 'Prima WHOIS: senza host non so chi bannare.',
+  'rail.whois.title': 'WHOIS di {nick}',
+  'rail.whois.empty': '{nick}: nessuna informazione (forse non c\'è più).',
+  'rail.whois.on': 'su {server}',
+  'rail.whois.operator': 'operatore',
+  'rail.whois.registered': 'registrato',
+  'rail.whois.secure': 'connessione sicura',
+  'rail.whois.away': 'assente: {message}',
+  'rail.whois.idle': 'inattivo da {seconds}s',
+  'rail.whois.channels': 'canali',
 } as const;
 
 export const en: Record<keyof typeof it, string> = {
@@ -83,6 +97,20 @@ export const en: Record<keyof typeof it, string> = {
   'rail.action.kick': 'Kick',
   'rail.action.ban': 'Ban the nick',
   'rail.menu.label': 'Actions on {nick}',
+  'rail.action.banHost': 'Ban host',
+  'rail.action.kickban': 'Ban and kick',
+  'rail.action.whois': 'WHOIS',
+  'rail.action.banHostHint': 'WHOIS first: without the host I do not know whom to ban.',
+  'rail.action.kickbanHint': 'WHOIS first: without the host I do not know whom to ban.',
+  'rail.whois.title': 'WHOIS of {nick}',
+  'rail.whois.empty': '{nick}: no information (maybe they are gone).',
+  'rail.whois.on': 'on {server}',
+  'rail.whois.operator': 'operator',
+  'rail.whois.registered': 'registered',
+  'rail.whois.secure': 'secure connection',
+  'rail.whois.away': 'away: {message}',
+  'rail.whois.idle': 'idle for {seconds}s',
+  'rail.whois.channels': 'channels',
 };
 
 export const rail = { it, en };

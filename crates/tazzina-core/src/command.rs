@@ -124,6 +124,13 @@ pub enum Command {
         channel: String,
         nick: String,
     },
+    /// `/WHOIS nick` — an answer, not an effect: it comes back as one
+    /// `whois_bundle` event on the user topic, which is why the payload carries
+    /// no channel and no source window.
+    Whois {
+        network: i64,
+        nick: String,
+    },
     /// The escape hatch: one line of IRC, handed to the server verbatim.
     Raw { network: i64, line: String },
 }
@@ -140,6 +147,7 @@ impl Command {
             Command::Topic { text: Some(_), .. } => "topic_set",
             Command::Topic { text: None, .. } => "topic_clear",
             Command::Invite { .. } => "invite",
+            Command::Whois { .. } => "whois",
             Command::Raw { .. } => "raw",
         }
     }
@@ -211,6 +219,15 @@ impl Command {
                 "channel": channel,
                 "text": text.clone().unwrap_or_default(),
             }),
+            Command::Whois { network, nick } => json!({
+                "network_id": network,
+                "nick": nick,
+                // The other two fields the protocol asks for, with the values a
+                // click in the member list means: ask this network's server, on
+                // behalf of the person reading.
+                "server": null,
+                "source": "user",
+            }),
             Command::Invite {
                 network,
                 channel,
@@ -237,6 +254,7 @@ impl Command {
             | Command::Mode { network, .. }
             | Command::Topic { network, .. }
             | Command::Invite { network, .. }
+            | Command::Whois { network, .. }
             | Command::Raw { network, .. } => *network,
         }
     }
@@ -252,7 +270,9 @@ impl Command {
             | Command::Invite { channel, .. }
             | Command::Kick { channel, .. } => Some(channel),
             Command::Mode { target, .. } => Some(target),
-            Command::Raw { .. } => None,
+            // A whois names a person, not a window: the answer lands where the
+            // question was asked, which the caller knows and this does not.
+            Command::Whois { .. } | Command::Raw { .. } => None,
         }
     }
 
@@ -325,6 +345,10 @@ pub fn from_json(value: &Value) -> Option<Command> {
             modes: text("modes")?,
             params: list(),
         },
+        "whois" => Command::Whois {
+            network,
+            nick: text("nick")?,
+        },
         "topic" => Command::Topic {
             network,
             channel: text("channel")?,
@@ -375,6 +399,21 @@ pub fn retry_after_ms(payload: &Value) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whois_is_a_verb_with_no_channel_and_the_protocol_fields() {
+        let line = json!({"type": "verb", "event": "whois", "network": 3,
+                          "payload": {"nick": "alice"}});
+        let command = from_json(&line).expect("whois is a verb");
+        assert_eq!(command.event(), "whois");
+        assert_eq!(
+            command.payload(),
+            json!({"network_id": 3, "nick": "alice", "server": null, "source": "user"})
+        );
+        // A whois with no nick has nothing to ask about.
+        let empty = json!({"type": "verb", "event": "whois", "network": 3, "payload": {}});
+        assert_eq!(from_json(&empty), None);
+    }
 
     fn op() -> Command {
         Command::Grant {

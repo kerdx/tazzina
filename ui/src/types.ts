@@ -45,6 +45,19 @@ export interface Attachment {
   ratio?: number;
 }
 
+/**
+ * The event a system line was drawn from.
+ *
+ * The text in `Message.body` is a snapshot: it is written in the language that
+ * was active when the row arrived. Keeping the event lets a thread re-read its
+ * own system lines in the language the reader speaks now.
+ */
+export interface MessageEvent {
+  kind: string;
+  sender: string;
+  meta?: Record<string, unknown>;
+}
+
 export interface Message {
   id: string;
   windowId: string;
@@ -56,6 +69,8 @@ export interface Message {
   e2e?: boolean;
   mention?: boolean;
   replyTo?: { author: string; body: string };
+  /** Present on a system row that came from the wire, never on a local notice. */
+  event?: MessageEvent;
   attachment?: Attachment;
 }
 

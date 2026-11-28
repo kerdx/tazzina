@@ -51,6 +51,8 @@ export interface Applied {
   error?: string;
   /** A window that is new to the client: its topic is not subscribed yet. */
   opened?: { network: string; window: string };
+  /** A `/WHOIS` answer: the caller draws it where the question was asked. */
+  whois?: { target: string; bundle: Record<string, unknown> };
 }
 
 const untouched = (windows: GrappaWindow[]): Applied => ({ windows, row: null, changed: false });
@@ -268,6 +270,13 @@ function applyEvent(
 
   if (kind === 'web_session_severed') {
     return { ...untouched(windows), severed: true };
+  }
+  if (kind === 'whois_bundle') {
+    // No window of its own: the answer names a person, and the caller knows
+    // which window asked. `target` is the nick asked about, RAW.
+    const target = typeof payload.target === 'string' ? payload.target : '';
+    if (target === '') return untouched(windows);
+    return { ...untouched(windows), whois: { target, bundle: payload } };
   }
   if (!network || !name) return untouched(windows);
 

@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Message } from '../types';
 import { useT } from '../i18n';
+import { systemLine } from '../systemLine';
+import { WhoisCard } from './WhoisCard';
 import { Avatar, authorColor } from './Avatar';
 import { ArrowDownIcon, CopyIcon, FileIcon, LockIcon, ReplyIcon } from './Icons';
 import { RichText } from './RichText';
@@ -17,6 +19,17 @@ interface Props {
   hasOlder?: boolean;
   onLoadOlder?: () => void;
   onReply: (message: Message) => void;
+}
+
+/**
+ * A system line is re-read from the event it came from, not from the string
+ * `boot.ts` stored next to it: that snapshot is in the language of the moment
+ * the row arrived, and a reader who switches language should not be left with a
+ * half-translated thread.
+ */
+function systemText(message: Message): string {
+  if (!message.event) return message.body;
+  return systemLine(message.event.kind, message.event.sender, message.event.meta) ?? message.body;
 }
 
 function clockKey(message: Message) {
@@ -127,9 +140,11 @@ export function MessageList({
                     <span>{unreadLabel}</span>
                   </div>
                 )}
-                {message.kind === 'system' ? (
+                {message.event?.kind === 'whois' ? (
+                  <WhoisCard target={message.event.sender} bundle={message.event.meta ?? {}} />
+                ) : message.kind === 'system' ? (
                   <div className="system-line">
-                    <span>{message.body}</span>
+                    <span>{systemText(message)}</span>
                   </div>
                 ) : (
                   <Row

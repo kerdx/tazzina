@@ -35,6 +35,8 @@ interface Props {
   theme: Theme;
   onTheme: (theme: Theme) => void;
   badge: number;
+  /** Hosts learned from a WHOIS, keyed `network/nick`: a ban mask needs one. */
+  hosts: Record<string, string>;
   /** The list's order and shape, chosen in the settings panel. */
   display: Display;
   onDisplay: (display: Display) => void;
@@ -62,6 +64,7 @@ export function Chat({
   onTheme,
   badge,
   display,
+  hosts,
   onDisplay,
   locale,
   onLocale,
@@ -262,6 +265,7 @@ export function Chat({
               window={active}
               nick={identity.nick}
               live={live}
+              hosts={hosts}
               onAction={(event, payload) => onVerb(active, event, payload)}
             />
           </>
