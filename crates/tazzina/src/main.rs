@@ -12,9 +12,11 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::json;
+use tazzina_core::command::{self, Command as Irc, Grant};
 use tazzina_core::event::{self, Event};
 use tazzina_core::phoenix::{Frame, Reply};
 use tazzina_core::rest::{Rest, RestError};
+use tazzina_core::wire::{Network, Subject};
 use tazzina_core::ws::{self, Connect};
 use url::Url;
 
@@ -46,6 +48,15 @@ struct Cli {
     /// Declare a client protocol version on the socket (omit = "treat me as current").
     #[arg(long, env = "TAZZINA_CLIENT_PROTO", global = true)]
     client_proto: Option<u32>,
+
+    /// Network slug for a verb. Optional when the account has exactly one.
+    #[arg(long, env = "TAZZINA_NETWORK", global = true)]
+    network: Option<String>,
+
+    /// How long to listen for what the ircd answers after a verb, in ms.
+    /// The reply only says "accepted"; the effect arrives as an event.
+    #[arg(long, default_value_t = 1200, global = true)]
+    watch: u64,
 
     #[command(subcommand)]
     command: Command,
@@ -79,6 +90,51 @@ enum Command {
         #[arg(long)]
         messages_only: bool,
     },
+    /// Send a PRIVMSG through the REST send door and print the echo row.
+    Send {
+        /// Channel, with its `#`: `#tazzina`.
+        channel: String,
+        /// The message body.
+        text: String,
+    },
+    /// /op — MODE #chan +o <nicks…>.
+    Op { channel: String, nicks: Vec<String> },
+    /// /deop — MODE #chan -o <nicks…>.
+    Deop { channel: String, nicks: Vec<String> },
+    /// /halfop — half-op has no verb of its own: this is MODE #chan +h.
+    Halfop { channel: String, nicks: Vec<String> },
+    /// /dehalfop — MODE #chan -h <nicks…>.
+    Dehalfop { channel: String, nicks: Vec<String> },
+    /// /voice — MODE #chan +v <nicks…>.
+    Voice { channel: String, nicks: Vec<String> },
+    /// /devoice — MODE #chan -v <nicks…>.
+    Devoice { channel: String, nicks: Vec<String> },
+    /// /kick — KICK #chan nick :reason.
+    Kick {
+        channel: String,
+        nick: String,
+        #[arg(default_value = "")]
+        reason: String,
+    },
+    /// /ban — MODE #chan +b <mask>. A bare nick is expanded to a mask server-side.
+    Ban { channel: String, mask: String },
+    /// /unban — MODE #chan -b <mask>.
+    Unban { channel: String, mask: String },
+    /// /mode — MODE <target> <modes> [params…].
+    Mode {
+        target: String,
+        modes: String,
+        params: Vec<String>,
+    },
+    /// /topic — TOPIC #chan :text. With no text, clears it (irssi's /topic -delete).
+    Topic {
+        channel: String,
+        text: Option<String>,
+    },
+    /// /invite — INVITE nick #chan.
+    Invite { channel: String, nick: String },
+    /// One raw IRC line, verbatim: the escape hatch, and the server's call.
+    Raw { line: String },
 }
 
 #[tokio::main]
@@ -167,6 +223,117 @@ async fn run() -> Result<()> {
             messages_only,
         } => {
             tail(&cli, user.as_deref(), *json, *messages_only).await?;
+        }
+
+        Command::Send { channel, text } => {
+            let rest = authed(&cli, &rest).await?;
+            let boot = rest.boot().await.map_err(hint)?;
+            let network = pick_network(&boot, cli.network.as_deref())?;
+            let row = rest
+                .send_message(&network.slug, channel, text)
+                .await
+                .map_err(hint)?;
+            if row.is_null() {
+                println!("202 accepted     no echo row: {channel} is a services target");
+            } else {
+                println!("201 created      id {} on {}", row["id"], row["channel"]);
+                println!(
+                    "                 {} · {}",
+                    row["sender"].as_str().unwrap_or("-"),
+                    row["body"].as_str().unwrap_or(text)
+                );
+                println!(
+                    "                 the echo is grappa's; the network's own copy arrives as an \
+                     event on the channel topic"
+                );
+            }
+        }
+
+        Command::Op { channel, nicks } => push(&cli, &rest, channel, Grant::Op, nicks).await?,
+        Command::Deop { channel, nicks } => push(&cli, &rest, channel, Grant::Deop, nicks).await?,
+        Command::Halfop { channel, nicks } => {
+            push(&cli, &rest, channel, Grant::Halfop, nicks).await?
+        }
+        Command::Dehalfop { channel, nicks } => {
+            push(&cli, &rest, channel, Grant::Dehalfop, nicks).await?
+        }
+        Command::Voice { channel, nicks } => {
+            push(&cli, &rest, channel, Grant::Voice, nicks).await?
+        }
+        Command::Devoice { channel, nicks } => {
+            push(&cli, &rest, channel, Grant::Devoice, nicks).await?
+        }
+
+        Command::Kick {
+            channel,
+            nick,
+            reason,
+        } => {
+            let command = |network: i64| Irc::Kick {
+                network,
+                channel: channel.clone(),
+                nick: nick.clone(),
+                reason: reason.clone(),
+            };
+            send_verb(&cli, &rest, Some(channel.as_str()), command).await?;
+        }
+
+        Command::Ban { channel, mask } => {
+            let command = |network: i64| Irc::Ban {
+                network,
+                channel: channel.clone(),
+                mask: mask.clone(),
+            };
+            send_verb(&cli, &rest, Some(channel.as_str()), command).await?;
+        }
+
+        Command::Unban { channel, mask } => {
+            let command = |network: i64| Irc::Unban {
+                network,
+                channel: channel.clone(),
+                mask: mask.clone(),
+            };
+            send_verb(&cli, &rest, Some(channel.as_str()), command).await?;
+        }
+
+        Command::Mode {
+            target,
+            modes,
+            params,
+        } => {
+            let command = |network: i64| Irc::Mode {
+                network,
+                target: target.clone(),
+                modes: modes.clone(),
+                params: params.clone(),
+            };
+            send_verb(&cli, &rest, Some(target.as_str()), command).await?;
+        }
+
+        Command::Topic { channel, text } => {
+            let command = |network: i64| Irc::Topic {
+                network,
+                channel: channel.clone(),
+                text: text.clone(),
+            };
+            send_verb(&cli, &rest, Some(channel.as_str()), command).await?;
+        }
+
+        Command::Invite { channel, nick } => {
+            let command = |network: i64| Irc::Invite {
+                network,
+                channel: channel.clone(),
+                nick: nick.clone(),
+            };
+            send_verb(&cli, &rest, Some(channel.as_str()), command).await?;
+        }
+
+        Command::Raw { line } => {
+            let command = |network: i64| Irc::Raw {
+                network,
+                line: line.clone(),
+            };
+            send_verb(&cli, &rest, None, command).await?;
         }
     }
 
@@ -308,10 +475,78 @@ fn handle(frame: &Frame, as_json: bool, messages_only: bool) {
 fn summary(event: &Event) -> String {
     // A `message` frame nests the row: `{"kind": "message", "message": {…}}`.
     // Reading only the top level would print an empty line for every message.
-    if let Some(row) = event.data.get("message").and_then(serde_json::Value::as_object) {
-        let read = |key: &str| row.get(key).and_then(serde_json::Value::as_str).unwrap_or("");
+    if let Some(row) = event
+        .data
+        .get("message")
+        .and_then(serde_json::Value::as_object)
+    {
+        let read = |key: &str| {
+            row.get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+        };
+        let meta = row.get("meta");
+        let meta_str = |key: &str| {
+            meta.and_then(|meta| meta.get(key))
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+        };
+        let string_list = |key: &str| {
+            meta.and_then(|meta| meta.get(key))
+                .and_then(serde_json::Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default()
+        };
+
+        // A `:mode` row is the answer to `/op`, `/kick`, `/ban`…, and it is the
+        // one place that says what a member's prefixes became (§5m).
+        if read("kind") == "mode" {
+            let prefixes = meta
+                .and_then(|meta| meta.get("member_modes"))
+                .and_then(serde_json::Value::as_object)
+                .map(|members| {
+                    members
+                        .iter()
+                        .map(|(nick, modes)| {
+                            let modes = modes
+                                .as_array()
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(serde_json::Value::as_str)
+                                        .collect::<String>()
+                                })
+                                .unwrap_or_default();
+                            format!("{nick} [{modes}]")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            let became = if prefixes.is_empty() {
+                String::new()
+            } else {
+                format!("  →  {prefixes}")
+            };
+            return format!(
+                "{} MODE {} {}{became}",
+                read("channel"),
+                meta_str("modes"),
+                string_list("args")
+            );
+        }
+
         let body: String = read("body").chars().take(80).collect();
-        return format!("{} {} {}", read("channel"), read("sender"), body);
+        return match read("kind") {
+            "privmsg" | "action" => format!("{} {} {}", read("channel"), read("sender"), body),
+            other => format!("{} {} [{other}] {}", read("channel"), read("sender"), body),
+        };
     }
 
     let window = event
@@ -333,6 +568,212 @@ fn summary(event: &Event) -> String {
     format!("{window} {from} {body}")
 }
 
+/// A status change on a channel: the six `/op`-shaped verbs, one helper.
+async fn push(cli: &Cli, base: &Rest, channel: &str, grant: Grant, nicks: &[String]) -> Result<()> {
+    if nicks.is_empty() {
+        bail!(
+            "{}: at least one nick is required (it is a MODE with a list, not the whole channel)",
+            grant.as_str()
+        );
+    }
+    let command = |network: i64| Irc::Grant {
+        network,
+        channel: channel.to_string(),
+        grant,
+        nicks: nicks.to_vec(),
+    };
+    send_verb(cli, base, Some(channel), command).await
+}
+
+/// The ircd-facing half of the CLI, in one place:
+///
+/// 1. resolve the slug to the **integer** id the WS verbs take (`/boot` carries
+///    both, and the two doors disagree on purpose);
+/// 2. join the user topic — every verb is pushed there;
+/// 3. join the channel topic too when watching, because that is the only place
+///    the ircd's answer (a `:mode` row, a `:kick` row, a `$server` notice) is
+///    ever visible: the REST/WS reply only says "accepted".
+async fn send_verb(
+    cli: &Cli,
+    base: &Rest,
+    channel: Option<&str>,
+    build: impl FnOnce(i64) -> Irc,
+) -> Result<()> {
+    let rest = authed(cli, base).await?;
+    let boot = rest.boot().await.map_err(hint)?;
+    let network = pick_network(&boot, cli.network.as_deref())?;
+    let command = build(network.id);
+    let token = rest
+        .token()
+        .context("no token after auth: this is a bug")?
+        .to_string();
+
+    let (mut sink, mut stream) = ws::connect(&Connect {
+        base: &cli.server,
+        token: &token,
+        client_proto: cli.client_proto,
+    })
+    .await
+    .map_err(hint_ws)?;
+
+    let user = account_from_me(&rest).await?;
+    let user_topic = event::user_topic(&user);
+    ws::send(
+        &mut sink,
+        &Frame::join(user_topic.clone(), json!({})).with_ref("1"),
+    )
+    .await?;
+
+    // Watching means asking the channel's own topic, which is where the
+    // network's answer lands; on the user topic we would see nothing but state.
+    let watched = match (channel, cli.watch) {
+        (Some(channel), watch) if watch > 0 => {
+            let topic = event::channel_topic(&user, &network.slug, channel);
+            ws::send(
+                &mut sink,
+                &Frame::join(topic.clone(), json!({})).with_ref("2"),
+            )
+            .await?;
+            Some(topic)
+        }
+        _ => None,
+    };
+
+    const REF: &str = "cmd";
+    ws::send(&mut sink, &command.frame(user_topic, REF)).await?;
+    eprintln!(
+        "{} on {} · network {} (id {})",
+        command.event(),
+        channel.unwrap_or("-"),
+        network.slug,
+        network.id
+    );
+
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(cli.watch.max(1));
+    let mut accepted = false;
+    let mut effects = 0usize;
+    while let Some(left) = deadline.checked_duration_since(tokio::time::Instant::now()) {
+        let frame = match tokio::time::timeout(left, ws::next_frame(&mut stream)).await {
+            Err(_) => break,
+            Ok(None) => {
+                eprintln!("socket closed by the server");
+                break;
+            }
+            Ok(Some(Err(error))) => {
+                eprintln!("frame error: {error}");
+                break;
+            }
+            Ok(Some(Ok(frame))) => frame,
+        };
+
+        if let Some(reply) = frame.reply() {
+            match (frame.reference.as_deref(), reply) {
+                (Some(REF), Reply::Ok(_)) => {
+                    accepted = true;
+                    println!("ok               {} accepted by grappa", command.event());
+                }
+                (Some(REF), Reply::Error(payload)) => {
+                    let token = command::error_token(&payload).unwrap_or("(no token)");
+                    let retry = command::retry_after_ms(&payload)
+                        .map(|ms| format!(", retry after {ms} ms"))
+                        .unwrap_or_default();
+                    bail!("{token}: {}{retry}", verb_hint(token));
+                }
+                (Some("1"), Reply::Error(payload)) => {
+                    bail!("the user topic was refused: {payload}")
+                }
+                (Some("2"), Reply::Error(payload)) => {
+                    eprintln!("channel topic refused: {payload}");
+                }
+                _ => {}
+            }
+            continue;
+        }
+
+        if frame.event != "event" {
+            continue;
+        }
+        let Some(event) = Event::decode(&frame.payload) else {
+            continue;
+        };
+        // Joining a topic replays its whole state (`umode_changed`,
+        // `isupport_changed`, `notify_list`…), and none of it answers the verb.
+        // When a channel is being watched, only rows about it count.
+        if let Some(target) = channel {
+            if !event_mentions(&event, target) {
+                continue;
+            }
+        }
+        effects += 1;
+        println!("  {:<22} {}", event.kind, summary(&event).trim_end());
+    }
+
+    if !accepted {
+        bail!("no reply to `{}` within {} ms", command.event(), cli.watch);
+    }
+    if effects == 0 && watched.is_some() {
+        eprintln!(
+            "no event within {} ms: the verb was accepted, the ircd has not answered yet",
+            cli.watch
+        );
+    }
+    Ok(())
+}
+
+/// The network the verb applies to. One network is not a choice, so the slug is
+/// optional there; more than one is a question only a human can answer.
+fn pick_network<'a>(boot: &'a tazzina_core::wire::Boot, slug: Option<&str>) -> Result<&'a Network> {
+    if let Some(slug) = slug {
+        return boot
+            .networks
+            .iter()
+            .find(|network| network.slug == slug)
+            .with_context(|| {
+                let known: Vec<&str> = boot.networks.iter().map(|n| n.slug.as_str()).collect();
+                format!("no network `{slug}` on this account; known: {known:?}")
+            });
+    }
+    match boot.networks.as_slice() {
+        [only] => Ok(only),
+        [] => bail!("the account has no network yet: add one in grappa, or pass --network"),
+        several => {
+            let known: Vec<&str> = several.iter().map(|n| n.slug.as_str()).collect();
+            bail!("which network? pass --network with one of {known:?}")
+        }
+    }
+}
+
+/// Whether an event concerns one window: the row's own channel, or the channel
+/// the state events (`window_counts`, `read_cursor_set`) name at their top level.
+fn event_mentions(event: &Event, channel: &str) -> bool {
+    let row_channel = event
+        .data
+        .get("message")
+        .and_then(|row| row.get("channel"))
+        .and_then(serde_json::Value::as_str);
+    row_channel == Some(channel)
+        || event.str("channel") == Some(channel)
+        || event.str("window") == Some(channel)
+}
+
+/// What each documented refusal actually means for the person typing.
+fn verb_hint(token: &str) -> &'static str {
+    match token {
+        "no_session" => "that network has no live IRC session: reconnect it first",
+        "invalid_nick" => "the ircd will not accept that nick",
+        "invalid_channel" => "not a channel name",
+        "invalid_mask" => "not a ban mask",
+        "invalid_line" => "the line was refused (CRLF or NUL in it)",
+        "invalid_payload" => "the server refused the payload shape",
+        "user_not_found" => "no such user on this grappa",
+        "network_not_found" => "no such network for this account",
+        "not_explicit" => "the operation has to be explicit on this session",
+        "forbidden" => "the server refuses this from here",
+        "rate_limited" => "request budget exhausted",
+        _ => "refused by the server (unknown token: read the payload)",
+    }
+}
+
 async fn authed(cli: &Cli, base: &Rest) -> Result<Rest> {
     let token = resolved_token(cli).context(
         "no token: mint a per-client token from a browser session and pass it with \
@@ -341,18 +782,34 @@ async fn authed(cli: &Cli, base: &Rest) -> Result<Rest> {
     Ok(base.clone().with_token(token.to_string()))
 }
 
-async fn account_from_me(rest: &Rest) -> Result<String> {
-    let me = rest.me().await.map_err(hint)?;
-    for candidate in [
-        me.pointer("/subject/nick"),
-        me.pointer("/subject/username"),
-        me.pointer("/nick"),
-    ] {
-        if let Some(nick) = candidate.and_then(serde_json::Value::as_str) {
-            return Ok(nick.to_string());
+/// The account nick out of `GET /me`.
+///
+/// The body **is** the subject — `{"kind":"user","id":…,"name":"tazzina",…}`
+/// beside the unread state — so the answer comes from `Subject`, the type that
+/// already models it. The `/subject/nick` pointer this used to read is kept as a
+/// fallback for a server that still answers the older envelope; reading only
+/// the old shape is what made every verb fail on a current grappa with "cannot
+/// find the account nick", a full /me body included in the message.
+fn subject_nick(me: &serde_json::Value) -> Option<String> {
+    if let Ok(subject) = serde_json::from_value::<Subject>(me.clone()) {
+        match subject {
+            Subject::User { name, .. } => return Some(name),
+            // A visitor's topics are rooted at the visitor id, not at a nick.
+            Subject::Visitor { id, .. } => return Some(id),
+            Subject::Unknown => {}
         }
     }
-    bail!("cannot find the account nick in GET /me, pass --user <nick>. Body: {me}")
+    ["/subject/nick", "/subject/username", "/nick"]
+        .iter()
+        .find_map(|path| me.pointer(path).and_then(serde_json::Value::as_str))
+        .map(str::to_string)
+}
+
+async fn account_from_me(rest: &Rest) -> Result<String> {
+    let me = rest.me().await.map_err(hint)?;
+    subject_nick(&me).with_context(|| {
+        format!("cannot find the account nick in GET /me, pass --user <nick>. Body: {me}")
+    })
 }
 
 /// Turn the documented refusals into the sentence a human needs.
@@ -455,4 +912,112 @@ fn uuid_like(value: &str) -> bool {
 
 fn resolved_token(cli: &Cli) -> Option<String> {
     cli.token.clone().or_else(read_token_file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_documented_refusal_has_its_own_sentence() {
+        let generic = verb_hint("(not a token)");
+        for token in command::ERROR_TOKENS {
+            assert_ne!(
+                verb_hint(token),
+                generic,
+                "`{token}` is documented but has no sentence of its own"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mode_row_says_what_changed_and_what_the_member_became() {
+        // Verbatim from the local grappa (protocol 68): `/deop tazzina` on
+        // #tazzina, where tazzina held voice and half-op.
+        let event = Event::decode(&json!({
+            "kind": "message",
+            "message": {
+                "body": null,
+                "channel": "#tazzina",
+                "id": 45,
+                "kind": "mode",
+                "meta": {"args": ["tazzina"], "member_modes": {"tazzina": ["+", "%"]}, "modes": "-o"},
+                "network": "azzurra",
+                "sender": "tazzina"
+            }
+        }))
+        .expect("a message event decodes");
+        let line = summary(&event);
+        assert!(line.contains("MODE -o tazzina"), "{line}");
+        assert!(
+            line.contains("tazzina [+%]"),
+            "the resulting prefixes: {line}"
+        );
+    }
+
+    #[test]
+    fn a_privmsg_row_reads_as_the_line_it_is() {
+        let event = Event::decode(&json!({
+            "kind": "message",
+            "message": {
+                "body": "ciao a tutti",
+                "channel": "#tazzina",
+                "kind": "privmsg",
+                "sender": "vjt"
+            }
+        }))
+        .expect("a message event decodes");
+        assert_eq!(summary(&event), "#tazzina vjt ciao a tutti");
+        assert!(event_mentions(&event, "#tazzina"));
+        assert!(!event_mentions(&event, "#rust"));
+    }
+
+    #[test]
+    fn the_account_nick_is_the_subject_name_not_a_pointer_guess() {
+        // Verbatim from a grappa 1.7.0 / protocol 68 `GET /me` (the fixture is
+        // the live body, trimmed of the fields this test does not read).
+        let me = json!({
+            "badge_count": 0,
+            "id": "ff3ef854-b2a1-4cdf-8eb1-cf6916b2807b",
+            "is_admin": false,
+            "kind": "user",
+            "name": "tazzina",
+            "read_cursors": {"azzurra": {"#tazzina": 42}},
+            "unread_counts": {"azzurra": {"#tazzina": {"events": 0, "mentions": 0, "messages": 0}}}
+        });
+        assert_eq!(subject_nick(&me).as_deref(), Some("tazzina"));
+    }
+
+    #[test]
+    fn an_older_me_envelope_still_names_the_account() {
+        assert_eq!(
+            subject_nick(&json!({"subject": {"nick": "kerd"}})).as_deref(),
+            Some("kerd")
+        );
+        // A subject kind with no name is not a name: better no answer than a
+        // topic rooted at the wrong string.
+        assert_eq!(subject_nick(&json!({"kind": "user"})), None);
+        assert_eq!(subject_nick(&json!({"kind": "robot", "name": "x"})), None);
+    }
+
+    #[test]
+    fn a_network_that_is_not_there_is_named_not_guessed() {
+        let boot = tazzina_core::wire::Boot::default();
+        assert!(pick_network(&boot, Some("azzurra")).is_err());
+
+        let one = tazzina_core::wire::Boot {
+            networks: vec![Network {
+                id: 4,
+                slug: "azzurra".into(),
+                nick: "kerd".into(),
+                connection_state: None,
+                connection_state_reason: None,
+                connection: None,
+            }],
+            ..Default::default()
+        };
+        assert_eq!(pick_network(&one, None).unwrap().id, 4);
+        assert_eq!(pick_network(&one, Some("azzurra")).unwrap().slug, "azzurra");
+        assert!(pick_network(&one, Some("libera")).is_err());
+    }
 }

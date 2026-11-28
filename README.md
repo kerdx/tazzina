@@ -4,9 +4,11 @@ The desktop client for [grappa](https://grappa.chat) — IRC as conversations, a
 
 ![the door](docs/screenshots/door.png)
 
-![the chat, dark](docs/screenshots/chat-dark.png)
-
-![the chat, light](docs/screenshots/chat-light.png)
+| | |
+|---|---|
+| ![the chat, dark](docs/screenshots/chat-dark.png) | ![the chat, light](docs/screenshots/chat-light.png) |
+| ![the chat, irssi dark](docs/screenshots/chat-irssi-dark.png) | ![the chat, irssi light](docs/screenshots/chat-irssi-light.png) |
+| ![the chat, macOS dark](docs/screenshots/chat-macos-dark.png) | ![the chat, macOS light](docs/screenshots/chat-macos-light.png) |
 
 `grappa` is the distillate (the bouncer), `cicchetto` the glass at the counter (the PWA),
 `shottino` the shot at the terminal, `bicchierino` the IRC facade, `Resentin` the Android client,
@@ -18,9 +20,9 @@ client that shows a bouncer's windows as conversations.
 | piece | state |
 |---|---|
 | `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **33 tests, verified end-to-end against a local grappa** |
-| `crates/tazzina` | inspection binary: `config`, `login`, `me`, `boot`, `tail` |
+| `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
 | `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) |
-| `ui/` | React 19 + Vite, its own design system, two themes, no CSS framework |
+| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework |
 | `src-tauri/` | Tauri 2 shell with three commands (`probe`, `login`, `boot`) — **needs a system WebKit to build**, see below |
 
 ## Where the wire shapes come from
@@ -39,9 +41,23 @@ Three consequences are baked into the decoder, each with a test:
 
 The visual grammar is Telegram Desktop's, declared as tokens instead of improvised per component.
 
-- **Palette** — the surfaces of the *Night* theme (`#17212b` sidebar, `#0e1621` canvas, `#182533`
-  incoming, `#2b5278` outgoing, `#5288c1` accent) and of the light *Classic* one (white sidebar,
-  `#eeffde` outgoing, `#3390ec` accent). Switching themes is one attribute on `<html>`.
+- **Six palettes, two axes** — `data-scheme` decides light or dark, `data-skin` decides the
+  grammar. *Notte* and *Giorno* are the flat pair: Telegram Desktop's own surfaces (`#17212b`
+  sidebar, `#0e1621` canvas, `#182533` incoming, `#2b5278` outgoing, `#5288c1` accent) and its
+  light counterpart (white sidebar, `#eeffde` outgoing, `#3390ec` accent).
+- **irssi scuro / irssi chiaro** are the log pair, and they are a different *shape*, not a different
+  palette: no bubbles, no avatars, no shadows, no radii, monospace throughout. Each row is one line
+  of log, `12:01 <Sonic> text`, because the author is in the DOM for every message and the clock is
+  moved in front of it with `order: -1`; system lines come back as `-!-`, a day break as
+  `--- OGGI ---`, an unread count as `(3)`, the composer as an input line with a `>` prompt. The
+  nicks keep the identity colour inline, darkened by a filter on white so the same pastel is legible
+  in both.
+- **macOS scuro / macOS chiaro** are the vibrant pair: Apple's system colours (`#0a84ff`, `#30d158`,
+  `#ff453a`), an accent-filled sidebar selection, pill bubbles and a translucent panel floating on a
+  wallpaper — vibrancy as alpha, not as a blur nobody can see.
+- **The picker shows the truth** — its swatches carry the theme's own `data-theme`, `data-scheme`
+  and `data-skin` on a 64×40 box, so every preview is painted by the palette it advertises and
+  cannot drift from it. A theme is three attributes on `<html>` (`ui/src/theme.ts`).
 - **Typography** — Inter Variable, self-hosted in the bundle (no runtime network), an
   11/12/13/14/15/20/28 scale.
 - **Spacing** — a 4px grid (`--space-1…8`): conversation row 60px, avatar 42px, sidebar 400px,
@@ -74,7 +90,8 @@ cargo run -p tazzina-serve      # http://127.0.0.1:4173
 - `http://127.0.0.1:4173/` — the door: type **your server's address** (a LAN
   `http://IP:PORT` is fine), check it, then log in with a per-client token or nick and password;
 - `http://127.0.0.1:4173/#demo` — the demo, no credentials;
-- `http://127.0.0.1:4173/?theme=light#demo` — the light theme.
+- `http://127.0.0.1:4173/?theme=light#demo` — pin a theme: `dark`, `light`, `irssi-dark`,
+  `irssi-light`, `macos-dark`, `macos-light`.
 
 The door listens on loopback and has no authentication of its own: it is for looking, not for
 exposing.
@@ -119,10 +136,21 @@ transports.
 
 The contract is grappa's `docs/CLIENT_PROTOCOL.md`. Two rules shape this code:
 
-1. **the wire is additive-only** — an unknown `kind` or a new field is data, never an error;
-2. **REST for resources, Channels for events**, and a cold boot is **two** requests (`GET /boot` +
+1. **two doors, one network, two keys** — every REST path carries the network **slug**, every
+   socket verb carries its **integer id**, and `/boot` hands out both. A client that guesses here
+   gets `network_not_found` on one door and silence on the other.
+2. **the wire is additive-only** — an unknown `kind` or a new field is data, never an error;
+3. **REST for resources, Channels for events**, and a cold boot is **two** requests (`GET /boot` +
    `GET /me`), flat in the size of the account. A boot that fans out per channel is how a client
    meets a reverse proxy's `503`.
+
+The IRC verbs themselves — what a human types as `/op`, `/kick`, `/ban` — are **not** documented
+in the protocol text: they are the 33 `do_handle_in/3` clauses of grappa's
+`lib/grappa_web/channels/grappa_channel.ex`, read off the source. Each is a push on the **user**
+topic, answered with `{:reply, :ok}` or `{:reply, {:error, %{error: "<token>"}}}`, and the effect
+arrives later as a row on the channel topic — a `:mode` row is a `message` event whose row says
+`mode`, with `meta.modes` and the resulting `meta.member_modes`. Half-op has no verb upstream:
+`Command::Halfop` builds `MODE +h`, which is the same request spelled with a verb that exists.
 
 Details pinned by tests: v2 frames as arrays `[join_ref, ref, topic, event, payload]` (the decoder
 also accepts the v1 objects), the bearer in `Sec-WebSocket-Protocol`, `client_proto` on the query
@@ -143,7 +171,11 @@ Against a local grappa (see above), the whole loop:
 | `POST /auth/login` | token, `subject` decoded into `Subject::User { name: "tazzina" }` |
 | `GET /boot` | parsed by `wire.rs`: one network, `#tazzina` autojoin, a real `join` row |
 | `GET /me` | `home_data`, `badge_count`, `unread_counts`, `read_cursors` |
-| `POST …/channels/#tazzina/messages` | **201** with the `privmsg` row back |
+| `POST …/channels/#tazzina/messages` | **201** with the `privmsg` row back (id 42 on the local instance), and the same row arrives on the channel topic as a `message` event |
+| `op` / `halfop` / `voice` / `deop` / `devoice` / `dehalfop` | accepted, then `MODE +h tazzina → tazzina [%@]`, `MODE +v → [+%@]`, `MODE -h → [@]` — the row carries the resulting prefixes |
+| `ban` / `unban` | `MODE +b *!*@evil.example` and `MODE -b` come back on the channel topic |
+| `kick #tazzina tazzina "…"` | accepted; the row reads `[kick] prova di kick dal CLI`, and `raw "JOIN #tazzina"` gets the window back |
+| `op #tazzina 'bad nick!'` | refused **before** the wire: `invalid_nick` |
 | socket | user-topic join answers `{"protocol_version":68}`; the channel-topic join answers `{"read_cursor":45,"window_counts":{…}}` |
 | events | `joined`, `channel_modes_changed`, `message`, `read_cursor_set`, `window_counts` classified; the rest forwarded as «new» |
 
@@ -153,8 +185,11 @@ window state and not one line of traffic.
 
 ## What is missing
 
-- **The socket is not in the UI yet.** The core does it (`tazzina tail`, verified), but the webview
-  only receives `/boot`. The relay and a working composer are the next piece.
+- **The socket is not in the UI yet.** The core does it (`tazzina tail`, `tazzina send` and every
+  verb, verified end-to-end), but the webview only receives `/boot`: the relay (an axum ws proxy in
+  `tazzina-serve`, a task in `src-tauri`) and a working composer are the next piece.
+- **No `/op` in the UI.** The verbs exist and are proven from the CLI; the menu, the slash parser
+  and the member list that would drive them do not exist yet.
 - **`/me` is not wired**, so read cursors, `unread_counts` and the badge stay at zero.
 - **No keyring**: the token lives in `localStorage` for now.
 - **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are
@@ -169,7 +204,7 @@ window state and not one line of traffic.
 crates/tazzina-core/   the wire: phoenix.rs, wire.rs, event.rs, rest.rs, ws.rs, proto.rs
 crates/tazzina/        the inspection binary
 crates/tazzina-serve/  dev shell: static UI + three REST calls, loopback only
-ui/                    React app: tokens.css, styles.css, components/, boot.ts, layout.ts, members.ts
+ui/                    React app: tokens.css (the six palettes), styles.css, theme.css (three skins), theme.ts, components/
 src-tauri/             Tauri 2 shell (own workspace, needs WebKit)
 docs/screenshots/      rendered from the real build, not mockups
 scripts/               local-grappa.sh

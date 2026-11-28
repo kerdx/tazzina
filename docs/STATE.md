@@ -8,9 +8,9 @@
 | | |
 |---|---|
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
-| local | `/home/kerd/Progetti/irc` |
-| toolchain | rustc 1.99.1, node 24.19, npm 11.16, no bun |
-| tests | **33 Rust** (`cargo test`), **24 UI** (`npm --prefix ui test`) |
+| local | `/home/kerd/Progetti/tazzina` |
+| toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
+| tests | **49 Rust** (`cargo test`: 43 wire + 6 CLI), **37 UI** (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
 | missing here | `libwebkit2gtk-4.1-dev` and friends: `src-tauri` cannot be built on this box |
 
@@ -46,7 +46,12 @@ still running when this file was written: they are test infrastructure, not a se
 | the user-topic join reply carries `{"protocol_version":68}`; the channel-topic one carries `{"read_cursor":45,"window_counts":{…}}` | real joins | README table | — |
 | `networks` may be an object **or** an array | generated type says `Network | VisitorNetwork[]` | `wire::one_or_many` | `wire::tests::a_bare_network_object_is_accepted` |
 | an unknown `kind` must not lose the row | contract + observed kinds | `wire::MessageKind::Other`, `event::Event` | `wire::tests`, `event::tests` |
-| sending is `POST /networks/:id/channels/:channel/messages` with `{"body": …}`, `#` → `%23` in the path | 201 + row back | not wired in the UI yet | — |
+| sending is `POST /networks/:id/channels/:channel/messages` with `{"body": …}`, `#` → `%23` in the path | 201 + row back | `rest::send_message`, `tazzina send` | `rest::tests`, verified live (id 42) |
+| the IRC verbs are **not** in `CLIENT_PROTOCOL.md`: they are the 33 `do_handle_in/3` clauses of grappa's `grappa_channel.ex`, pushed on the **user** topic | read from the source before writing a line | `command::Command` | `command::tests` |
+| a verb's reply is `{:reply, :ok}` and the **effect** is a later row: a `:mode` row is a `message` event with `row.kind == "mode"`, `meta.modes`, `meta.args`, and `meta.member_modes` = the member's resulting prefixes (`["+","%"]` = voice + half-op) | `/halfop tazzina` on the local grappa | `summary()` in the CLI, next: the member list | `a_mode_row_says_what_changed…` |
+| the **integer** `network_id` is what a WS verb carries; every REST path carries the **slug** | `/boot` has both, the verbs refused the slug | `pick_network` + `Boot` | `a_network_that_is_not_there_is_named_not_guessed` |
+| `GET /me` **is** the subject: `{"kind":"user","id":…,"name":"tazzina",…}` — there is no `/subject/nick` | the CLI failed every verb with "cannot find the account nick" | `subject_nick` | `the_account_nick_is_the_subject_name…` |
+| half-op has no verb upstream (`op`/`deop`/`voice`/`devoice` do); `+h`/`-h` go through `mode` | the verb list has 33 entries, none of them `halfop` | `Grant::Halfop → Command::Mode` | `halfop_is_a_mode_because…` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
 `bundle_hash`, `server_settings_changed`, `query_windows_list`, `umode_changed`,
@@ -71,6 +76,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    (column clamps), `members.ts` (rank order). No `sort` or clamp arithmetic inline in components.
 7. **Nothing is invented.** No fake unread counters, no delivery ticks, no "typing…". IRC has none
    of that, and the two places where the UI could have lied (badges, receipts) say nothing instead.
+8. **Six palettes, three skins, two axes.** `data-scheme` (light/dark) and `data-skin`
+   (`classic`/`irssi`/`macos`) are derived from one persisted id by `theme.ts`, and components read
+   tokens only — so a skin can change the grammar (radii, selection fill, pill composer) without a
+   colour being written twice. The picker's swatches are real: they carry the same three attributes,
+   which is why a preview cannot go stale.
+9. **The log skin forced one component to be honest.** A bubble-shaped skin names the first row of
+   a run; irssi names every row. Rather than fork `Row`, the author span is *always* rendered and the
+   stylesheet decides who shows it (`.row-line:not(.is-grouped):not(.is-own) .bubble-author`), which
+   leaves the bubble skins byte-identical and gives the log skin its `<nick>` on every line.
+10. **A popover is opaque.** `--popover` is a fifth surface, defined per palette exactly because the
+   other four are translucent in the macOS skins. See bug 7.
 
 ## 5. Bugs already paid for — do not re-introduce them
 
@@ -87,6 +103,29 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `cargo fmt` had reformatted the anchor text. Every future patch script must verify the
    replacement and refuse to write otherwise.
 6. **`#` in a channel path must be `%23`** when calling the REST send door from a shell.
+7. **A popover over a translucent surface is unreadable.** A menu painted with `--surface` in the
+   macOS skin showed the rail through it (the avatar, the tab bar) because that token carries alpha
+   there. Fix: `--popover`, opaque, one value per palette.
+8. **`backdrop-filter` makes a stacking context.** The glass top bar trapped its own dropdown under
+   the conversation panel; the fix is `position: relative; z-index: 20` on the bar, not a bigger
+   z-index on the menu. And no blur on the side panes at all: the wallpaper behind them is a smooth
+   gradient, so the filter cost a composited layer and bought nothing.
+9. **A badge is not always a badge.** `.unread` is an `inline-grid` in the bubble skins, so
+   wrapping it in `(`/`)` with pseudo-elements stacked the parens as grid rows — three lines of
+   layout for one number. Fix: `display: inline` in the log skin.
+10. **`flex-basis: auto` on a long line breaks to a new flex line**, so a log line wrapped to column
+   zero instead of continuing after the nick. Fix: `flex: 1 1 0` with `min-width: 0`.
+11. **Scroll anchoring fights a theme switch.** New bubble metrics leave the thread a few dozen
+   pixels short of the bottom, which reads as "the last message is under the composer". Fix: on a
+   theme change, re-anchor only if the reader was already at the bottom — and **one frame later**,
+   because `App` writes the attribute in its own effect, i.e. after the child's layout effect ran.
+12. **The account nick is the subject, not a pointer.** `GET /me` answers the subject itself
+   (`{"kind":"user","name":…}`), and `account_from_me` was reading `/subject/nick` — so every verb
+   died with "cannot find the account nick" plus a whole `/me` body, while `tail --user` hid it.
+   Fix: decode `Subject` first, keep the old pointer as a fallback.
+13. **A mode row is a `message` event.** `/op` looked like it did nothing because the summary read
+   the event `kind` (`message`) and printed an empty body; the verb is `row.kind`, and the letters
+   are in `meta`. Fix: `summary` dispatches on the row's kind.
 
 ## 6. What the tests protect
 
@@ -101,6 +140,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `boot.test.ts` | `/boot` → windows + threads, system lines, "don't invent counters", junk payloads |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |
 | `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts |
+| `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
 
 ## 7. Roadmap, with acceptance criteria
 
@@ -135,13 +175,21 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 33 wire tests
+cargo test                                   # 49 tests: 43 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 24 UI tests
+npm --prefix ui test                         # 37 UI tests
 npm --prefix ui run build                    # tsc --noEmit + vite
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
+
+# the verbs, against the local grappa (see §2)
+cargo run -p tazzina -- --server http://localhost:4000 send '#tazzina' 'ciao'
+cargo run -p tazzina -- --server http://localhost:4000 op '#tazzina' tazzina --watch 2000
+cargo run -p tazzina -- --server http://localhost:4000 halfop '#tazzina' tazzina
+cargo run -p tazzina -- --server http://localhost:4000 ban '#tazzina' '*!*@evil.example'
+cargo run -p tazzina -- --server http://localhost:4000 kick '#tazzina' nick 'motivo'
+cargo run -p tazzina -- --server http://localhost:4000 raw 'JOIN #tazzina'
 ```
 
 Screenshots are rendered from the real build, never mocked:
@@ -153,7 +201,8 @@ Screenshots are rendered from the real build, never mocked:
   'http://127.0.0.1:4173/?sidebar=400&rail=340#demo'
 ```
 
-The URL accepts `?sidebar=`, `?rail=` (pinned widths, used by the screenshots), `?theme=light` and
+The URL accepts `?sidebar=`, `?rail=` (pinned widths, used by the screenshots), `?theme=` (`dark`,
+`light`, `irssi-dark`, `irssi-light`, `macos-dark`, `macos-light`) and
 the `#demo` hash.
 
 ## 10. Conventions

@@ -236,6 +236,64 @@ impl Rest {
         let value = self.get_value("/boot").await?;
         Ok(serde_json::from_value(value)?)
     }
+
+    /// `POST /networks/:slug/channels/:channel_id/messages` — the send door.
+    ///
+    /// `201` answers with the echo row (and quietly advances your read cursor to
+    /// it); `202` means a services target, accepted with no row. The body is
+    /// `{"body": …}`: contract §5a also allows `ctcp_target` and `notice_target`,
+    /// which this client does not speak yet, and sending both is a `400`.
+    ///
+    /// The row that comes back is grappa's echo, not the ircd's; whether the
+    /// message reached the network is only answered by the channel topic.
+    pub async fn send_message(
+        &self,
+        network: &str,
+        channel: &str,
+        body: &str,
+    ) -> Result<Value, RestError> {
+        let path = format!(
+            "networks/{}/channels/{}/messages",
+            escape_path(network),
+            escape_path(channel)
+        );
+        self.post_value(&path, serde_json::json!({ "body": body }))
+            .await
+    }
+
+    /// `POST /networks/:slug/channels/:channel_id/read-cursor`.
+    pub async fn read_cursor(
+        &self,
+        network: &str,
+        channel: &str,
+        message_id: i64,
+    ) -> Result<Value, RestError> {
+        let path = format!(
+            "networks/{}/channels/{}/read-cursor",
+            escape_path(network),
+            escape_path(channel)
+        );
+        self.post_value(&path, serde_json::json!({ "message_id": message_id }))
+            .await
+    }
+}
+
+/// One path segment, percent-encoded. A channel starts with `#`, which is a
+/// fragment delimiter to every url parser: `#it-opers` must go out as
+/// `%23it-opers` or the server sees a channel named "" and a fragment. Only
+/// the unreserved set survives unescaped, so `&`, `+` and `!` in a channel
+/// name travel intact too.
+fn escape_path(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char)
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
 }
 
 impl From<serde_json::Error> for RestError {
@@ -254,6 +312,18 @@ impl From<serde_json::Error> for RestError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_hash_is_escaped_and_nothing_else_is_mangled() {
+        assert_eq!(escape_path("#it-opers"), "%23it-opers");
+        assert_eq!(escape_path("#tazzina"), "%23tazzina");
+        assert_eq!(escape_path("azzurra"), "azzurra");
+        // RFC 1459 channels are allowed `+`, `!` and `&`; a `%2B` is the same
+        // channel, but only one of the two survives a proxy that unescapes.
+        assert_eq!(escape_path("#c++"), "%23c%2B%2B");
+        assert_eq!(escape_path("#a&b"), "%23a%26b");
+        assert_eq!(escape_path("#a/b"), "%23a%2Fb");
+    }
 
     fn api(status: u16, body: Value) -> ApiError {
         let code = body
@@ -321,7 +391,13 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(login.token, "t");
-        assert_eq!(login.subject, Some(Subject::User { id: "u1".into(), name: "vjt".into() }));
+        assert_eq!(
+            login.subject,
+            Some(Subject::User {
+                id: "u1".into(),
+                name: "vjt".into()
+            })
+        );
         // A login reply without a token is not a login reply.
         assert!(serde_json::from_value::<Login>(serde_json::json!({"subject": {}})).is_err());
     }

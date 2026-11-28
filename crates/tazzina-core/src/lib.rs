@@ -10,6 +10,7 @@
 //! - **REST for resources, Channels for events**, so reads are plain HTTP and
 //!   everything live arrives on a Phoenix socket.
 
+pub mod command;
 pub mod event;
 pub mod phoenix;
 pub mod proto;
