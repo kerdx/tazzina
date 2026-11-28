@@ -166,6 +166,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    rejoined, so the reason lost its spacing. Fix: the reason is the raw tail after the nick —
    same lesson for `/topic`. Caught by `slash.test.ts`, not in the browser.
 
+24. **A black window is not a broken app.** The Tauri window opened black while the page behind it
+    ran perfectly: `localStorage` had `tazzina.theme`, `tazzina.locale` and the pane widths, and
+    `WebKitWebProcess` was alive. Cause: WebKitGTK draws through DMABUF since 2.42 and on this
+    machine (Intel + NVIDIA Optimus, Wayland, WebKitGTK 2.52) nothing is painted. Fix:
+    `WEBKIT_DISABLE_DMABUF_RENDERER=1` **before the webview exists**, set at the top of
+    `tazzina_desktop::run()` and only when the environment has no value of its own — `=0` stays a
+    way out. Proven by `/proc/<WebKitWebProcess>/environ`, which shows the variable that the parent
+    set after exec.
+
 ## 6. What the tests protect
 
 | file | protects |
@@ -205,11 +214,12 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    back inside, Enter put the focus on «Dai operatore», and «Dai voice» produced
    `tazzina ha impostato +v tazzina`. *Left*: Ban host, Kickban, WHOIS, CTCP and Query wait on a
    USERHOST/WHOIS push and a query window (PARITY.md §4).
-3. ~~**The Tauri shell.**~~ **Compiles and launches.** Eight commands, the socket as a Rust task
-   feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts` picks
-   one). *Left*: log in from the app and press send — the IPC path has not been exercised by a
-   human yet; window state, tray, close-to-tray, notifications and the deep-link still are not
-   written.
+3. ~~**The Tauri shell.**~~ **Compiles, launches and draws.** Fourteen commands, the socket as a
+   Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts`
+   picks one). The window was black on Linux — the DMABUF bug in §5.24 — and now starts painted
+   without any variable to export. *Left*: log in from the app and press send — the IPC path has not
+   been exercised by a human yet; window state, tray, close-to-tray, notifications and the deep-link
+   still are not written.
 4. ~~**`/me`.**~~ **Done in both shells**: the badge is `/me`'s `badge_count`, the per-window
    counters land on their windows, opening a window POSTs the cursor for its newest row, and
    the thread pages back with `?before=` until a short page ends it. *Left*: the live

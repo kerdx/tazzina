@@ -381,6 +381,9 @@ fn socket_stop(live: State<'_, Live>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    silence_black_window();
+
     tauri::Builder::default()
         .manage(Live::default())
         .invoke_handler(tauri::generate_handler![
@@ -403,7 +406,51 @@ pub fn run() {
         .expect("tazzina: the shell failed to start");
 }
 
+/// What to put in `WEBKIT_DISABLE_DMABUF_RENDERER`, given what is already there.
+///
+/// `None` means "leave the environment alone": a value the user set — `0`
+/// included — is a decision, and the escape hatch has to stay escapable.
+#[cfg(target_os = "linux")]
+fn no_dmabuf(current: Option<&str>) -> Option<&'static str> {
+    if current.is_some() {
+        None
+    } else {
+        Some("1")
+    }
+}
+
+/// WebKitGTK has drawn through DMABUF since 2.42, and on several Linux drivers
+/// the window stays black while the page itself runs perfectly: the DOM is
+/// there, `localStorage` is written, nothing is painted. Seen on this machine
+/// (Intel + NVIDIA Optimus, Wayland, WebKitGTK 2.52) as a black window with the
+/// app alive behind it.
+///
+/// WebKit's own switch is the cure, and it must be in the environment before
+/// the webview exists — which is why it is set here, at the top of `run()`, and
+/// not by whatever launches the binary. Zero-copy rendering is what is given
+/// up; a window nobody can use is the worse trade.
+#[cfg(target_os = "linux")]
+fn silence_black_window() {
+    let current = std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").ok();
+    if let Some(value) = no_dmabuf(current.as_deref()) {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", value);
+    }
+}
+
 fn client(server: &str) -> Result<Rest, String> {
     let base = Url::parse(server.trim()).map_err(|error| format!("indirizzo non valido: {error}"))?;
     Rest::new(base).map_err(|error| error.to_string())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::no_dmabuf;
+
+    #[test]
+    fn dmabuf_is_disabled_only_when_nobody_said_otherwise() {
+        assert_eq!(no_dmabuf(None), Some("1"));
+        // `0` is a choice, and so is any other value: the environment wins.
+        assert_eq!(no_dmabuf(Some("0")), None);
+        assert_eq!(no_dmabuf(Some("1")), None);
+    }
 }
