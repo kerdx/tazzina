@@ -1,0 +1,23 @@
+[package]
+name = "tazzina-serve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tazzina-serve"
+path = "src/main.rs"
+
+[dependencies]
+tazzina-core = { path = "../tazzina-core" }
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+axum = "0.8"
+tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }

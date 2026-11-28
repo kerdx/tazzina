@@ -1,73 +1,84 @@
 # tazzina
 
-Il client desktop di [grappa](https://grappa.chat) — chat a bolle, sempre connesso.
+Il client desktop di [grappa](https://grappa.chat), in stile chat moderna: bolle, conversazioni,
+media — lo stesso bouncer che hai già.
 
-Nome e posizione nella famiglia: `grappa` è il distillato (il bouncer), `cicchetto` il
-bicchiere al banco (web/PWA), `shottino` il colpo al terminale, `bicchierino` la facciata IRC,
-`Resentin` l'Android, `Cordiale` il desktop nativo in Slint. **`tazzina` è la tazza che tieni
-davanti al tavolo**: il client desktop con la UI a conversazioni, sullo stesso bouncer.
+Nome e posizione nella famiglia: `grappa` è il distillato (il bouncer), `cicchetto` il bicchiere
+al banco (web/PWA), `shottino` il colpo al terminale, `bicchierino` la facciata IRC, `Resentin`
+l'Android, `Cordiale` il desktop nativo in Slint. **`tazzina` è la tazza che tieni davanti al
+tavolo**: il client desktop a conversazioni.
 
-## Stato: milestone 0 (il filo, prima dei pixel)
+![la porta](docs/screenshots/door.png)
 
-Questo repository contiene per ora solo il **core di protocollo**, un crate Rust senza GUI:
+![la chat](docs/screenshots/chat.png)
 
-| crate | cosa fa |
+## Cosa c'è
+
+| pezzo | stato |
 |---|---|
-| `crates/tazzina-core` | codec Phoenix Channels v2, decodifica permissiva degli eventi, client REST, handshake del socket |
-| `crates/tazzina` | binario di prova: `config`, `login`, `me`, `boot`, `tail` |
+| `crates/tazzina-core` | codec Phoenix v2, eventi permissivi, REST, handshake WS — **26 test, verificato contro il live** |
+| `crates/tazzina` | binario di ispezione: `config`, `login`, `me`, `boot`, `tail` |
+| `crates/tazzina-serve` | shell di sviluppo: serve la UI e fa da stack di rete al browser (grappa non manda CORS) |
+| `ui/` | React 19 + Vite, senza framework CSS: onboarding con scelta del server, sidebar conversazioni, thread a bolle, rail membri |
+| `src-tauri/` | shell Tauri 2 con i tre comandi (`probe`, `login`, `boot`) — **da compilare**, vedi prerequisiti |
 
-Il core è deliberatamente indipendente dalla GUI: la shell Tauri (milestone 1) lo guidà da
-fuori, e gli stessi test girano senza finestre.
+## Come vederla adesso, senza WebKit
+
+```sh
+npm --prefix ui install
+npm --prefix ui run build
+cargo run -p tazzina-serve          # http://127.0.0.1:4173
+```
+
+Poi, nel browser:
+
+- `http://127.0.0.1:4173/` — la porta: metti **l'indirizzo del tuo server** (anche `http://IP:PORTA`
+  in LAN), verifica, e connettiti con un per-client token o nick e password;
+- `http://127.0.0.1:4173/#demo` — la demo, senza credenziali.
+
+La porta è loopback e senza autenticazione propria: serve a guardare, non a esporre.
+
+## La shell Tauri
+
+`src-tauri` è escluso dal workspace principale di proposito: `tauri-build` vuole il webview di
+sistema a build time, e i crate del wire devono compilare senza. Su Debian/Ubuntu:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+                 build-essential curl wget file libssl-dev
+cargo install tauri-cli --version '^2'
+cd src-tauri && cargo tauri dev
+```
+
+Nel pacchetto i tre comandi sono `#[tauri::command]` in-process: la UI non fa rete, il token non
+passa dal webview. In sviluppo li serve `tazzina-serve` con gli stessi nomi e la stessa forma JSON,
+quindi `ui/src/api.ts` non cambia una riga fra i due trasporti.
 
 ## Contratto
 
-Il contratto è `docs/CLIENT_PROTOCOL.md` del bouncer, e le due regole che modellano ogni
-tipo qui dentro sono:
+Il contratto è `docs/CLIENT_PROTOCOL.md` del bouncer. Le due regole che modellano il codice:
 
 1. **il wire è additive-only** — un `kind` sconosciuto o un campo nuovo sono dati, mai errori;
-2. **REST per le risorse, Channels per gli eventi** — le letture sono HTTP, il vivo arriva sul
-   socket.
+2. **REST per le risorse, Channels per gli eventi**, e il cold boot sono **due** richieste
+   (`GET /boot` + `GET /me`), piatte sulla dimensione dell'account.
 
-Dettagli che il codice rispetta e i test pinnano:
-
-- frame v2 come **array** `[join_ref, ref, topic, event, payload]`, con il decoder che accetta
-  anche gli oggetti v1 (un `vsn` sbagliato deve essere diagnosticabile, non muto);
-- bearer nel **`Sec-WebSocket-Protocol`** (`base64url.bearer.phx.<token>, phoenix`), mai in URL;
-- **`client_proto`** sulla query string; ometterlo significa "trattami come attuale";
-- **`X-Grappa-Client-Id`** (UUID v4) su ogni richiesta REST, con l'id di installazione
-  persistito: un riavvio non deve sembrare un device nuovo al cap per-client;
-- topic **user-rooted** con il segmento del canale ripiegato solo su ASCII (`A-Z`);
-- lo stato delle finestre (`joined`, `kicked`, `join_failed`, …) arriva sul **topic utente**,
-  non su quello del canale.
-
-## Uso
-
-```sh
-cargo test                       # 26 test, nessuna rete
-
-# GET /api/config: identità, floor del protocollo, capability di push
-cargo run -q -p tazzina -- config
-
-# un per-client token si crea da una sessione browser (POST /me/client-tokens)
-export TAZZINA_TOKEN=…
-cargo run -q -p tazzina -- me
-cargo run -q -p tazzina -- boot
-cargo run -q -p tazzina -- tail --user <nick> --messages-only
-```
-
-`--server` (o `TAZZINA_SERVER`) scelgono l'istanza; senza token il binario usa
-`$XDG_CONFIG_HOME/tazzina/token`, scritto da `login` con permessi `0600`.
+Dettagli pinnati dai test: frame v2 come array `[join_ref, ref, topic, event, payload]` (con
+decoder che accetta anche gli oggetti v1), bearer nel `Sec-WebSocket-Protocol`, `client_proto`
+sulla query string, `X-Grappa-Client-Id` (UUID v4) su ogni richiesta REST, topic user-rooted con
+fold **solo ASCII**, stato delle finestre sul **topic utente**.
 
 ## Verificato contro l'istanza live
 
-- `GET /api/config` → `1.7.0`, `protocol_version 68`, `min_protocol_version 1`, tutti i floor
-  richiesti soddisfatti;
-- upgrade senza bearer → **403** (come da contratto);
-- upgrade con un bearer finto → **500**, dove il contratto dice 403: il client lo riporta come
-  tale invece di fingersi un errore di rete. Da segnalare a monte.
+- `GET /api/config` → `1.7.0`, `protocol_version 68`, `min_protocol_version 1`, tutto ok;
+- upgrade senza bearer → **403** (da contratto);
+- upgrade con bearer finto → **500**, dove il contratto dice 403: il client lo riporta come tale
+  invece di fingersi un errore di rete. Da segnalare a monte.
 
-## Prossimo passo
+## Quello che manca, dichiarato
 
-Milestone 1: shell Tauri 2 + `ui/` con la lista conversazioni, la lista messaggi virtualizzata
-e una bolla con testo misto — il resto del piano (media, notifiche, tray, E2E con vodozemac)
-dipende da come regge quella bolla.
+- **Lo scrollback live non è mappato**: la forma delle righe di `message` è del server e non la
+  invento. Finché non c'è un campione reale, una connessione vera mostra le conversazioni da
+  `/boot` e un thread vuoto con la spiegazione; la demo è vestita.
+- Il socket non è ancora nella UI (il core lo sa fare: `tazzina tail`).
+- Nessuna persistenza del token oltre `localStorage`, nessun keyring.
+- I video non ci sono ancora (pipeline `image`/`infer` + player di sistema), e niente E2E.
