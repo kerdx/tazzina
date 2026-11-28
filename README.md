@@ -48,6 +48,12 @@ token e non improvvisata caso per caso.
   solo sul primo), nomi colorati come il proprio avatar, separatore «N messaggi non letti»,
   quote, allegati edge-to-edge con orario sopra l'immagine, azioni a comparsa su hover,
   scorciatoia `⌘K`, pulsante "vai ai più recenti" quando si è scrollati su.
+- **Membri in ordine di grado** — `~ & @ % +` e poi gli altri, dentro tre intestazioni
+  (Operatori / Voice / Membri) con conteggio; un prefisso sconosciuto non viene nascosto né
+  promosso, e la riga di chi sei tu porta il chip `TU`. La regola vive in `ui/src/members.ts` con
+  sette test (`npm --prefix ui test`), non in un `sort` sparso nel JSX.
+- **Lista densa** — riga conversazione 60px con avatar 42px: la densità di una lista che si legge,
+  non di una vetrina.
 
 Tema chiaro: `http://127.0.0.1:4173/?theme=light#demo`. Il tema scelto resta in `localStorage`.
 
@@ -55,6 +61,7 @@ Tema chiaro: `http://127.0.0.1:4173/?theme=light#demo`. Il tema scelto resta in 
 
 ```sh
 npm --prefix ui install
+npm --prefix ui test            # la regola d'ordinamento dei membri
 npm --prefix ui run build
 cargo run -p tazzina-serve          # http://127.0.0.1:4173
 ```

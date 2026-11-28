@@ -2,9 +2,12 @@ import { useState } from 'react';
 import type { GrappaWindow } from '../types';
 import { Avatar } from './Avatar';
 import { LockIcon, UsersIcon } from './Icons';
+import { groupMembers } from '../members';
 
 interface Props {
   window: GrappaWindow;
+  /** The account's own nick, so the list can say which row is you. */
+  nick: string;
 }
 
 type Tab = 'info' | 'members';
@@ -17,8 +20,16 @@ const MODE_LABEL: Record<string, string> = {
   '+': 'voice',
 };
 
-export function ProfileRail({ window }: Props) {
+export function ProfileRail({ window, nick }: Props) {
   const [tab, setTab] = useState<Tab>(window.kind === 'channel' ? 'members' : 'info');
+  const [filter, setFilter] = useState('');
+
+  const needle = filter.trim().toLowerCase();
+  const groups = groupMembers(
+    needle === ''
+      ? window.members
+      : window.members.filter((member) => member.nick.toLowerCase().includes(needle)),
+  );
 
   return (
     <aside className="profile-rail">
@@ -91,26 +102,46 @@ export function ProfileRail({ window }: Props) {
         </div>
       ) : (
         <div className="rail-body">
-          <div className="member-search">
+          <label className="member-search">
             <UsersIcon size={18} />
-            <span>{window.members.length} membri</span>
-          </div>
-          <ul className="members">
-            {window.members.map((member) => (
-              <li key={member.nick}>
-                <Avatar name={member.nick} size={32} />
-                <span className="member-name">{member.nick}</span>
-                {member.mode && (
-                  <span className="member-mode" title={MODE_LABEL[member.mode] ?? member.mode}>
-                    {member.mode}
-                  </span>
-                )}
-              </li>
-            ))}
-            {window.members.length === 0 && (
-              <li className="members-empty">Nessun membro mappato per questa finestra.</li>
-            )}
-          </ul>
+            <input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder={`Filtra ${window.members.length} membri`}
+              aria-label="Filtra i membri"
+              spellCheck={false}
+            />
+          </label>
+          {groups.map((group) => (
+            <section className="member-group" key={group.bucket}>
+              <h4>
+                {group.label}
+                <span className="group-count">{group.members.length}</span>
+              </h4>
+              <ul className="members">
+                {group.members.map((member) => (
+                  <li key={member.nick}>
+                    <Avatar name={member.nick} size={28} />
+                    <span className="member-name">
+                      {member.nick}
+                      {member.nick === nick && <span className="you">tu</span>}
+                    </span>
+                    {member.mode && (
+                      <span className="member-mode" title={MODE_LABEL[member.mode] ?? member.mode}>
+                        {member.mode}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {window.members.length === 0 && (
+            <p className="members-empty">Nessun membro mappato per questa finestra.</p>
+          )}
+          {window.members.length > 0 && groups.length === 0 && (
+            <p className="members-empty">Nessun membro corrisponde a «{filter}».</p>
+          )}
         </div>
       )}
     </aside>

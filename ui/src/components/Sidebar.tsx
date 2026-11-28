@@ -63,7 +63,7 @@ export function Sidebar({
         className={`chat-row ${window.id === activeId ? 'is-active' : ''}`}
         onClick={() => onSelect(window.id)}
       >
-        <Avatar name={window.name} size={54} presence={window.presence ?? null} />
+        <Avatar name={window.name} size={42} presence={window.presence ?? null} />
         <span className="chat-row-main">
           <span className="chat-row-head">
             <span className="chat-row-name">

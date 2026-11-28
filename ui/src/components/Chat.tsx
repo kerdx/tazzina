@@ -104,7 +104,7 @@ export function Chat({
           </section>
         )}
 
-        {infoOpen && active && <ProfileRail window={active} />}
+        {infoOpen && active && <ProfileRail window={active} nick={identity.nick} />}
       </div>
     </div>
   );
