@@ -5,10 +5,17 @@
 //! the network must not happen in the webview — this is the whole reason the
 //! app is not a web page in a frame.
 
+use std::sync::Mutex;
+use std::time::Duration;
+
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
+use tauri::ipc::Channel;
+use tauri::State;
 use tazzina_core::rest::Rest;
 use tazzina_core::wire::Subject;
+use tazzina_core::{command, event, phoenix::Frame, ws};
+use tokio::sync::mpsc;
 use url::Url;
 
 #[derive(Serialize)]
@@ -76,10 +83,188 @@ async fn boot(server: String, token: String) -> Result<tazzina_core::wire::Boot,
     rest.boot().await.map_err(|error| error.to_string())
 }
 
+/// `POST …/messages`. The echo comes back here *and* on the channel topic; the
+/// socket is the authority on what the channel shows.
+#[tauri::command]
+async fn send(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    body: String,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.send_message(&network, &channel, &body)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// `GET …/members`: `{members: [{nick, modes: ["@"]}]}`, seeded into the list the
+/// socket then keeps honest.
+#[tauri::command]
+async fn members(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.members(&network, &channel)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// The session's socket, as seen by the webview: one at a time, because one
+/// webview is one account.
+#[derive(Default)]
+struct Live(Mutex<Option<mpsc::Sender<command::Command>>>);
+
+/// Open the socket and stream its frames to the webview through a
+/// `tauri::ipc::Channel`, one JSON line per frame — the same line shape the dev
+/// shell's relay produces, so the UI's reducer has one input, not two.
+#[tauri::command]
+async fn socket_start(
+    server: String,
+    token: String,
+    user: String,
+    on_line: Channel<String>,
+    live: State<'_, Live>,
+) -> Result<(), String> {
+    let rest = client(&server)?.with_token(token.clone());
+    let boot = rest.boot().await.map_err(|error| error.to_string())?;
+    let base = Url::parse(server.trim()).map_err(|error| format!("indirizzo non valido: {error}"))?;
+
+    let (upstream, frames) = ws::connect(&ws::Connect {
+        base: &base,
+        token: &token,
+        client_proto: None,
+    })
+    .await
+    .map_err(|error| format!("socket rifiutato: {error}"))?;
+
+    let (tx, rx) = mpsc::channel::<command::Command>(32);
+    *live.0.lock().expect("the session lock was poisoned") = Some(tx);
+
+    // The task owns the socket: a command pushes into `rx`, the socket's frames
+    // come out of `frames`, and neither side blocks the other.
+    tauri::async_runtime::spawn(relay(base, user, boot, upstream, frames, rx, on_line));
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn relay(
+    base: Url,
+    user: String,
+    boot: tazzina_core::wire::Boot,
+    mut upstream: ws::Sink,
+    mut frames: ws::Stream,
+    mut commands: mpsc::Receiver<command::Command>,
+    on_line: Channel<String>,
+) {
+    let _ = base; // the socket is already opened; the URL only built it
+    let mut next_ref = 1usize;
+    let mut joins: Vec<String> = vec![event::user_topic(&user)];
+    for (slug, channels) in &boot.channels {
+        for channel in channels {
+            joins.push(event::channel_topic(&user, slug, &channel.name));
+        }
+    }
+    for topic in joins {
+        if ws::send(
+            &mut upstream,
+            &Frame::join(topic, json!({})).with_ref(next_ref.to_string()),
+        )
+        .await
+        .is_err()
+        {
+            let _ = on_line.send(json!({"type": "error", "message": "socket chiuso in apertura"}).to_string());
+            return;
+        }
+        next_ref += 1;
+    }
+    let _ = on_line.send(json!({"type": "ready"}).to_string());
+
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            _ = heartbeat.tick() => {
+                if ws::send(&mut upstream, &Frame::heartbeat()).await.is_err() {
+                    break;
+                }
+            }
+            frame = ws::next_frame(&mut frames) => {
+                let Some(Ok(frame)) = frame else { break };
+                let kind = if frame.reply().is_some() { "reply" } else { "frame" };
+                let line = json!({
+                    "type": kind,
+                    "topic": frame.topic,
+                    "event": frame.event,
+                    "payload": frame.payload,
+                    "ref": frame.reference,
+                });
+                if on_line.send(line.to_string()).is_err() {
+                    break;
+                }
+            }
+            command = commands.recv() => {
+                let Some(command) = command else { break };
+                let reference = next_ref.to_string();
+                next_ref += 1;
+                if ws::send(&mut upstream, &command.frame(event::user_topic(&user), reference))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }
+    }
+    let _ = on_line.send(json!({"type": "closed"}).to_string());
+}
+
+/// One verb on the open socket. The effect arrives as a row on the channel
+/// topic, never in the answer here.
+#[tauri::command]
+async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
+    let Some(command) = command::from_json(&value) else {
+        return Err("verbo non valido".into());
+    };
+    let sender = live
+        .0
+        .lock()
+        .expect("the session lock was poisoned")
+        .clone();
+    let Some(sender) = sender else {
+        return Err("nessun socket aperto".into());
+    };
+    sender
+        .send(command)
+        .await
+        .map_err(|_| "il socket si è chiuso".to_string())
+}
+
+#[tauri::command]
+fn socket_stop(live: State<'_, Live>) {
+    // Dropping the sender ends the relay task: `commands.recv()` answers `None`.
+    *live.0.lock().expect("the session lock was poisoned") = None;
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![probe, login, boot])
+        .manage(Live::default())
+        .invoke_handler(tauri::generate_handler![
+            probe,
+            login,
+            boot,
+            send,
+            members,
+            socket_start,
+            verb,
+            socket_stop
+        ])
         .run(tauri::generate_context!())
         .expect("tazzina: the shell failed to start");
 }

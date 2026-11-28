@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RANKS, applyLive, membersFrom, prefixOf, socketUrl } from './live';
+import { RANKS, applyLive, membersFrom, prefixOf } from './live';
 import type { LiveLine } from './live';
 import type { GrappaWindow } from './types';
 
@@ -134,15 +134,5 @@ describe('the traffic', () => {
     expect(
       applyLive({ type: 'frame', payload: { kind: 'window_counts' } }, windows, 'k').changed,
     ).toBe(false);
-  });
-});
-
-describe('socketUrl', () => {
-  it('carries the server and the token to the relay, never to the upstream', () => {
-    const url = socketUrl('http://localhost:4000', 'tok en/+', 'tazzina');
-    expect(url.startsWith('ws://')).toBe(true);
-    expect(url).toContain('/dev/socket?');
-    expect(url).toContain('token=tok+en%2F%2B');
-    expect(url).toContain('user=tazzina');
   });
 });

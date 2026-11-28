@@ -262,6 +262,78 @@ impl Command {
     }
 }
 
+/// One control line from a user interface, decoded into the verb it names.
+///
+/// The shape is the one the dev shell's relay and the Tauri shell both accept,
+/// and it is deliberately narrower than the protocol:
+///
+/// ```json
+/// {"type":"verb","event":"voice","network":1,"payload":{"channel":"#x","nicks":["a"]}}
+/// ```
+///
+/// `raw` and `invite` are **not** here. A webview gets the eleven verbs a member
+/// menu and a slash command need; a line the client would have to compose itself
+/// is the CLI's job. Anything unknown, or missing a field the verb cannot do
+/// without, is `None` — the caller answers, it does not send.
+pub fn from_json(value: &Value) -> Option<Command> {
+    if value.get("type").and_then(Value::as_str) != Some("verb") {
+        return None;
+    }
+    let network = value.get("network")?.as_i64()?;
+    let event = value.get("event")?.as_str()?;
+    let payload = value.get("payload")?;
+    let text = |key: &str| payload.get(key).and_then(Value::as_str).map(str::to_string);
+    let list = || {
+        payload
+            .get("nicks")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    Some(match event {
+        "op" | "deop" | "halfop" | "dehalfop" | "voice" | "devoice" => Command::Grant {
+            network,
+            channel: text("channel")?,
+            grant: Grant::from_word(event)?,
+            nicks: list(),
+        },
+        "kick" => Command::Kick {
+            network,
+            channel: text("channel")?,
+            nick: text("nick")?,
+            reason: text("reason").unwrap_or_default(),
+        },
+        "ban" => Command::Ban {
+            network,
+            channel: text("channel")?,
+            mask: text("mask")?,
+        },
+        "unban" => Command::Unban {
+            network,
+            channel: text("channel")?,
+            mask: text("mask")?,
+        },
+        "mode" => Command::Mode {
+            network,
+            target: text("target")?,
+            modes: text("modes")?,
+            params: list(),
+        },
+        "topic" => Command::Topic {
+            network,
+            channel: text("channel")?,
+            text: text("text"),
+        },
+        _ => return None,
+    })
+}
+
 /// The error tokens `dispatch_subject_verb/3` and the clauses around it can
 /// answer with. Kept as a list so a test can prove the CLI knows each one.
 pub const ERROR_TOKENS: &[&str] = &[
@@ -424,6 +496,54 @@ mod tests {
                 r##"{"channel":"#it-opers","network_id":3,"nicks":["alice","bob"]}]"##
             )
         );
+    }
+
+    #[test]
+    fn a_control_line_decodes_into_the_verb_it_names() {
+        let voice = json!({"type": "verb", "event": "voice", "network": 1,
+                           "payload": {"channel": "#tazzina", "nicks": ["a", "b"]}});
+        assert_eq!(
+            from_json(&voice),
+            Some(Command::Grant {
+                network: 1,
+                channel: "#tazzina".into(),
+                grant: Grant::Voice,
+                nicks: vec!["a".into(), "b".into()],
+            })
+        );
+
+        // No text is `topic_clear`, and no reason is an empty one: both are real.
+        let clear = json!({"type": "verb", "event": "topic", "network": 2,
+                           "payload": {"channel": "#c", "text": null}});
+        assert_eq!(
+            from_json(&clear),
+            Some(Command::Topic { network: 2, channel: "#c".into(), text: None })
+        );
+        let kick = json!({"type": "verb", "event": "kick", "network": 2,
+                          "payload": {"channel": "#c", "nick": "pippo"}});
+        assert_eq!(
+            from_json(&kick),
+            Some(Command::Kick {
+                network: 2,
+                channel: "#c".into(),
+                nick: "pippo".into(),
+                reason: String::new(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_control_line_outside_the_eleven_is_refused() {
+        let raw = json!({"type": "verb", "event": "raw", "network": 1, "payload": {"line": "JOIN #x"}});
+        assert_eq!(from_json(&raw), None);
+        let invite = json!({"type": "verb", "event": "invite", "network": 1,
+                            "payload": {"channel": "#x", "nick": "a"}});
+        assert_eq!(from_json(&invite), None);
+        // A verb missing the field it cannot do without is not a verb.
+        let opless = json!({"type": "verb", "event": "op", "network": 1, "payload": {}});
+        assert_eq!(from_json(&opless), None);
+        let not_a_verb = json!({"type": "frame", "event": "op", "network": 1, "payload": {}});
+        assert_eq!(from_json(&not_a_verb), None);
     }
 
     #[test]

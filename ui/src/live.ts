@@ -37,13 +37,6 @@ export function membersFrom(list: { nick: string; modes?: string[] }[]): Member[
   return [...seen.values()];
 }
 
-export function socketUrl(server: string, token: string, user: string): string {
-  const origin =
-    typeof window === 'undefined' ? 'ws://127.0.0.1:4173' : window.location.origin.replace(/^http/, 'ws');
-  const query = new URLSearchParams({ server, token, user });
-  return `${origin}/dev/socket?${query.toString()}`;
-}
-
 export interface Applied {
   windows: GrappaWindow[];
   /** A row to append, when the frame was traffic rather than state. */
@@ -163,71 +156,4 @@ export function applyLive(
   const copy = windows.slice();
   copy[at] = next;
   return { windows: copy, row: appended, changed: true };
-}
-
-/** A live connection: write a control line, or end the session. */
-export interface Live {
-  /**
-   * One line to the relay. `false` means the socket is between reconnects, so
-   * the caller can say so instead of pretending the verb was sent.
-   */
-  send: (data: string) => boolean;
-  close: () => void;
-}
-
-/**
- * The socket, as a subscription. Returns the handle the caller owns the lifetime
- * with (a session, or unmount).
- */
-export function openLive(
-  url: string,
-  handlers: {
-    onLine: (line: LiveLine) => void;
-    onStatus?: (status: 'open' | 'closed' | 'error') => void;
-  },
-): Live {
-  let closed = false;
-  let retry: ReturnType<typeof setTimeout> | null = null;
-  let backoff = 500;
-  let socket: WebSocket | null = null;
-
-  const connect = () => {
-    socket = new WebSocket(url);
-    socket.onopen = () => {
-      backoff = 500;
-      handlers.onStatus?.('open');
-    };
-    socket.onmessage = (event) => {
-      try {
-        handlers.onLine(JSON.parse(event.data) as LiveLine);
-      } catch {
-        // A line that is not JSON is the relay's problem, never the reducer's.
-      }
-    };
-    socket.onclose = () => {
-      handlers.onStatus?.('closed');
-      if (closed) return;
-      // Reconnect with a backoff that doubles to 15 s: a dropped socket is a
-      // normal Tuesday on a phone, and a hot loop is not.
-      retry = setTimeout(connect, backoff);
-      backoff = Math.min(backoff * 2, 15_000);
-    };
-    socket.onerror = () => handlers.onStatus?.('error');
-  };
-
-  connect();
-  return {
-    send: (data) => {
-      // A socket that is still opening has no buffer worth trusting: the relay
-      // would take a verb before it joined any topic.
-      if (socket === null || socket.readyState !== WebSocket.OPEN) return false;
-      socket.send(data);
-      return true;
-    },
-    close: () => {
-      closed = true;
-      if (retry) clearTimeout(retry);
-      socket?.close();
-    },
-  };
 }

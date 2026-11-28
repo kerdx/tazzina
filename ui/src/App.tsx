@@ -3,8 +3,9 @@ import { Chat } from './components/Chat';
 import { Onboarding } from './components/Onboarding';
 import { members as fetchMembers, sendMessage } from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
-import { applyLive, membersFrom, openLive, socketUrl } from './live';
-import type { Live } from './live';
+import { applyLive, membersFrom } from './live';
+import { openSocket } from './socket';
+import type { Connection } from './socket';
 import { parseSlash } from './slash';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
@@ -59,7 +60,7 @@ export function App() {
   const [stage, setStage] = useState<Stage>({ at: 'door' });
   const [room, setRoom] = useState<Room>({ windows: [], messages: [] });
   /** The socket the composer writes verbs to; null between sessions. */
-  const connection = useRef<Live | null>(null);
+  const connection = useRef<Connection | null>(null);
 
   useEffect(() => {
     applyTheme(document.documentElement, theme);
@@ -111,18 +112,21 @@ export function App() {
   useEffect(() => {
     if (stage.at !== 'chat' || !stage.live || !stage.token) return;
     const nick = stage.identity.nick;
-    const live = openLive(socketUrl(stage.identity.server, stage.token, nick), {
-      onLine: (line) => {
-        setRoom((current) => {
-          const applied = applyLive(line, current.windows, nick);
-          if (!applied.changed) return current;
-          return {
-            windows: applied.windows,
-            messages: applied.row ? [...current.messages, applied.row] : current.messages,
-          };
-        });
+    const live = openSocket(
+      { server: stage.identity.server, token: stage.token, user: nick },
+      {
+        onLine: (line) => {
+          setRoom((current) => {
+            const applied = applyLive(line as Parameters<typeof applyLive>[0], current.windows, nick);
+            if (!applied.changed) return current;
+            return {
+              windows: applied.windows,
+              messages: applied.row ? [...current.messages, applied.row] : current.messages,
+            };
+          });
+        },
       },
-    });
+    );
     connection.current = live;
     return () => {
       connection.current = null;

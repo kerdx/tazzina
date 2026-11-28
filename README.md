@@ -19,11 +19,11 @@ client that shows a bouncer's windows as conversations.
 
 | piece | state |
 |---|---|
-| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **43 tests, verified end-to-end against a local grappa** |
+| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **45 tests, verified end-to-end against a local grappa** |
 | `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
 | `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, and `/dev/socket`, a relay that joins the user topic and every channel topic |
 | `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list with a member menu, a composer that sends text **and `/op`-style commands** |
-| `src-tauri/` | Tauri 2 shell with three commands (`probe`, `login`, `boot`) — **needs a system WebKit to build**, see below |
+| `src-tauri/` | Tauri 2 shell, **it builds and launches**: eight commands (`probe`, `login`, `boot`, `send`, `members`, `socket_start`, `verb`, `socket_stop`) and a socket task that streams frames into a `tauri::ipc::Channel` |
 
 ## Where the wire shapes come from
 
@@ -127,10 +127,23 @@ cargo install tauri-cli --version '^2'
 cd src-tauri && cargo tauri dev
 ```
 
-Inside the bundle the three commands are in-process `#[tauri::command]`s: the UI never touches the
-network and the token never enters the WebView. In development `tazzina-serve` exposes the same
-three calls with the same JSON shape, so `ui/src/api.ts` does not change a line between the two
-transports.
+Inside the bundle the commands are in-process `#[tauri::command]`s: the UI never opens a socket and
+grappa's lack of CORS headers never matters. The socket is a task in Rust that joins the user topic
+and every channel topic and streams each frame to the webview through a `tauri::ipc::Channel`, one
+JSON line per frame.
+
+In development `tazzina-serve` exposes the same calls over HTTP and relays the socket over
+`/dev/socket`, with the same JSON line per frame — so `ui/src/api.ts` and `ui/src/socket.ts` choose
+a transport and the reducer never learns which one it is.
+
+The window icon is generated, not hand-drawn per size:
+
+```sh
+cargo tauri icon /tmp/icon-1024.png   # writes src-tauri/icons/ (desktop, Android, iOS)
+```
+
+`beforeDevCommand` and `beforeBuildCommand` run with the **repository root** as their working
+directory, not `src-tauri/`: `npm --prefix ui run dev`, not `../ui`.
 
 ## The contract
 
@@ -194,8 +207,10 @@ window state and not one line of traffic.
 - **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are
   planned, not written.
 - **No end-to-end encryption**: `docs/E2E_PROTOCOL.md` and vodozemac come later.
-- **`src-tauri` has never been compiled here** (no WebKit on this box); it is written and it
-  resolves, but treat it as unverified until someone runs `cargo tauri dev`.
+- **The desktop app has been launched but not yet driven.** `cargo tauri dev` opens the window
+  and the shell compiles against the real WebKit; the IPC paths (`send`, `members`, the channel)
+  are the same reducer the browser uses, but nobody has logged in from the app and pressed send.
+  Treat that as the next check, not as done.
 
 ## Repository layout
 
@@ -204,7 +219,7 @@ crates/tazzina-core/   the wire: phoenix.rs, wire.rs, event.rs, rest.rs, ws.rs, 
 crates/tazzina/        the inspection binary
 crates/tazzina-serve/  dev shell: static UI, four REST calls and the ws relay, loopback only
 ui/                    React app: tokens.css (the six palettes), styles.css, theme.css (three skins), theme.ts, components/
-src-tauri/             Tauri 2 shell (own workspace, needs WebKit)
+src-tauri/             Tauri 2 shell (own workspace): eight commands, the socket task, icons/
 docs/screenshots/      rendered from the real build, not mockups
 scripts/               local-grappa.sh
 ```

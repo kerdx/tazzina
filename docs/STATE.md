@@ -10,9 +10,9 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/tazzina` |
 | toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **49 Rust** (`cargo test`: 43 wire + 6 CLI), **62 UI** (`npm --prefix ui test`) |
+| tests | **51 Rust** (`cargo test`: 45 wire + 6 CLI), **63 UI** (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
-| missing here | `libwebkit2gtk-4.1-dev` and friends: `src-tauri` cannot be built on this box |
+| desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
 ## 2. The local grappa, and how to get it back
 
@@ -137,7 +137,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    field answers 401/503 and looks like a broken door; it is grappa refusing a token of the wrong
    kind. A per-client token (created with `POST /me/client-tokens`) logs in with the *account nick*
    as `identifier`.
-17. **A reason is a sentence, not a token.** `/kick nick basta   così` was split on whitespace and
+17. **A Tauri window needs an icon before anything else.** `generate_context!` is a proc macro
+   that opens `src-tauri/icons/icon.png` at compile time: with no icons directory the build dies
+   with `failed to open icon … (os error 2)`, which reads like a path problem in your code and is
+   not. `cargo tauri icon <1024.png>` writes the whole set.
+18. **Tauri's hooks do not run in `src-tauri/`.** `beforeDevCommand: npm --prefix ../ui run dev`
+   resolved to `/home/kerd/Progetti/ui` and died with ENOENT: the hooks run with the **repository
+   root** as cwd. Fixed to `npm --prefix ui run dev`.
+19. **A reason is a sentence, not a token.** `/kick nick basta   così` was split on whitespace and
    rejoined, so the reason lost its spacing. Fix: the reason is the raw tail after the nick —
    same lesson for `/topic`. Caught by `slash.test.ts`, not in the browser.
 
@@ -150,6 +157,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `proto.rs` | `protocol_version >= N` comparison, `min_protocol_version` as the only refusal |
 | `rest.rs` | documented error tokens (`invalid_credentials`, `client_token_scope`, 426, 429), URL joins |
 | `ws.rs` | upgrade URL shape, `client_proto`, the base64 bearer, the refused-upgrade status |
+| `command.rs` (`from_json`) | the eleven verbs a webview may send, `raw`/`invite` refused, a verb missing its channel refused |
 | `wire.rs` | `/boot` decode, bare-network object, `MessageKind` round-trip, `Subject` |
 | `boot.test.ts` | `/boot` → windows + threads, system lines, mode letters, "don't invent counters", junk payloads |
 | `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open |
@@ -164,8 +172,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    frames into windows; the composer posts to `/dev/send`; backoff to 15 s). *Proven*: logged in
    from the door as `tazzina`, the thread filled from the socket, the member list came from
    `GET …/members`, and a `voice` verb sent through the relay landed as `MODE +v` with
-   `member_modes`. *Left*: the Tauri half (a task emitting `tauri::ipc::Channel` events) and
-   backfill from `?after=` on reconnect.
+   `member_modes`. *Left*: backfill from `?after=` on reconnect (the Tauri half is item 3).
 2. ~~**Verbs from the UI.**~~ **Done**: `slash.ts` parses `/op`, `/deop`, `/halfop`,
    `/dehalfop`, `/voice`, `/devoice`, `/kick`, `/ban`, `/unban`, `/mode`, `/topic`, `/help`, and
    the member menu offers what `actionsFor` allows. *Proven in the browser*: `/voice tazzina`
@@ -173,15 +180,21 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    and an unknown command became local rows, plain text posted a message. *Left*: the menu has
    not been clicked on a second person (only `tazzina` is in `#tazzina`), so its appearance is
    wired but unexercised; `actionsFor` has five tests.
-3. **`/me`.** Badges, `unread_counts`, read cursors; advance the cursor on focus-leave.
+3. ~~**The Tauri shell.**~~ **Compiles and launches.** Eight commands, the socket as a Rust task
+   feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts` picks
+   one). *Left*: log in from the app and press send — the IPC path has not been exercised by a
+   human yet; window state, tray, close-to-tray, notifications and the deep-link still are not
+   written.
+4. **`/me`.** Badges, `unread_counts`, read cursors; advance the cursor on focus-leave.
    *Done when*: the badge equals `/me`'s `badge_count`, and a blur produces `read_cursor_set`.
-4. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
+5. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
    cache with Range. *Done when*: pasting an image uploads it, posts the link, and the preview
    renders from local cache with no reload.
-5. **Tauri shell for real.** Install the WebKit dev packages, `cargo tauri dev`, then window state,
-   tray, close-to-tray, notifications with deep-link to the message. *Done when*: it runs on the
-   three platforms or at least on this one, and the shell still never touches the network.
-6. **End-to-end encryption.** vodozemac, pairing, SAS, and the JSON conformance corpus from
+6. **The shell, made an app.** Window state, tray, close-to-tray, notifications with a deep-link
+   to the message, and a signed bundle (`cargo tauri build`). *Done when*: closing the window
+   leaves the tray, a mention raises a notification that focuses the right window, and the shell
+   still never touches the network.
+7. **End-to-end encryption.** vodozemac, pairing, SAS, and the JSON conformance corpus from
    `cicchetto/src/lib/e2e/vectors/`. *Done when*: the corpus is green and a DM with a second
    account decrypts.
 
@@ -202,8 +215,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 49 tests: 43 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 62 UI tests
+npm --prefix ui test                         # 63 UI tests
 npm --prefix ui run build                    # tsc --noEmit + vite
+cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
+cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina

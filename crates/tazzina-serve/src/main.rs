@@ -25,7 +25,7 @@ use clap::Parser;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tazzina_core::command::Command as Irc;
+use tazzina_core::command as verb;
 use tazzina_core::phoenix::Frame;
 use tazzina_core::rest::{Rest, RestError};
 use tazzina_core::wire::{Boot, Subject};
@@ -278,10 +278,12 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                     Some(Ok(Message::Text(text))) => {
                         let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
                         // One control message: push an IRC verb on the user topic.
+                        // The decoder is `tazzina-core`'s, so the shell and this
+                        // relay cannot disagree about which verbs exist.
                         if value.get("type").and_then(Value::as_str) != Some("verb") {
                             continue;
                         }
-                        let Some(command) = verb_from(&value) else {
+                        let Some(command) = verb::from_json(&value) else {
                             let _ = browser.send(say(json!({"type": "error", "message": "verb non valido"}))).await;
                             continue;
                         };
@@ -300,65 +302,6 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
             }
         }
     }
-}
-
-/// The browser's verbs are the six grants plus `kick`/`ban`/`unban`: the ones a
-/// member menu and a slash command actually need. Anything else is a `raw` line,
-/// which is the CLI's job, not a webview's.
-fn verb_from(value: &Value) -> Option<Irc> {
-    let network = value.get("network")?.as_i64()?;
-    let event = value.get("event")?.as_str()?;
-    let payload = value.get("payload")?;
-    let text = |key: &str| payload.get(key).and_then(Value::as_str).map(str::to_string);
-    let list = || {
-        payload
-            .get("nicks")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    };
-    Some(match event {
-        "op" | "deop" | "halfop" | "dehalfop" | "voice" | "devoice" => Irc::Grant {
-            network,
-            channel: text("channel")?,
-            grant: tazzina_core::command::Grant::from_word(event)?,
-            nicks: list(),
-        },
-        "kick" => Irc::Kick {
-            network,
-            channel: text("channel")?,
-            nick: text("nick")?,
-            reason: text("reason").unwrap_or_default(),
-        },
-        "ban" => Irc::Ban {
-            network,
-            channel: text("channel")?,
-            mask: text("mask")?,
-        },
-        "unban" => Irc::Unban {
-            network,
-            channel: text("channel")?,
-            mask: text("mask")?,
-        },
-        "mode" => Irc::Mode {
-            network,
-            target: text("target")?,
-            modes: text("modes")?,
-            params: list(),
-        },
-        "topic" => Irc::Topic {
-            network,
-            channel: text("channel")?,
-            text: text("text"),
-        },
-        _ => return None,
-    })
 }
 
 fn client(server: &str) -> Result<Rest, Failure> {
