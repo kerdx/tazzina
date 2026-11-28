@@ -692,6 +692,122 @@ kbd {
   flex: none;
 }
 
+/* The two header buttons that open a panel: the panel is anchored to them. */
+.head-menu {
+  position: relative;
+  display: flex;
+}
+
+.head-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  min-width: 184px;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  border-radius: 12px;
+  background: var(--popover);
+  border: 1px solid var(--divider-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.head-menu-panel button {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--font-13);
+  text-align: left;
+  cursor: pointer;
+}
+
+.head-menu-panel button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.head-menu-panel button:disabled {
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+/* The thread search sits under the header: it filters what is below it. */
+.thread-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--divider);
+  background: var(--surface);
+  color: var(--text-tertiary);
+}
+
+.thread-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--font-13);
+  outline: none;
+}
+
+.thread-search-none {
+  margin: 0;
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+  font-size: var(--font-13);
+  color: var(--text-secondary);
+}
+
+.thread-search-count {
+  font-size: var(--font-12);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* The face grid: above the composer, anchored to its button. */
+.composer-tools {
+  position: relative;
+  display: flex;
+}
+
+.emoji-panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  width: 264px;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  border-radius: 12px;
+  background: var(--popover);
+  border: 1px solid var(--divider-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.emoji-face {
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: var(--font-15);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.emoji-face:hover {
+  background: var(--surface-hover);
+}
+
 /* --------------------------------------------------------------- messages */
 
 .messages-wrap {

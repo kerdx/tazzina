@@ -51,6 +51,10 @@ interface Props {
   onVerb: (window: GrappaWindow, event: string, payload: Record<string, unknown>) => void;
   /** Open a conversation with one person, named by a nick. */
   onQuery: (window: GrappaWindow, nick: string) => void;
+  /** A local row in a window, for something this build cannot do. */
+  onNotice: (window: GrappaWindow, body: string) => void;
+  /** Read a window's member list again. */
+  onRefreshMembers: (window: GrappaWindow) => void;
   onRead: (window: GrappaWindow) => void;
   onLoadOlder: (window: GrappaWindow) => void;
   onDisconnect: () => void;
@@ -77,6 +81,8 @@ export function Chat({
   onSend,
   onVerb,
   onQuery,
+  onNotice,
+  onRefreshMembers,
   onRead,
   onLoadOlder,
   onDisconnect,
@@ -251,6 +257,8 @@ export function Chat({
             onLoadOlder={() => onLoadOlder(active)}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}
+            onNotice={(body) => onNotice(active, body)}
+            onRefreshMembers={() => onRefreshMembers(active)}
           />
         ) : (
           <section className="chat-pane chat-pane-empty">

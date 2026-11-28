@@ -213,6 +213,13 @@ export function ChatPane({
         </div>
       )}
 
+      {search !== null && search.trim() !== '' && shown.length === 0 ? (
+        // An empty search is not an empty thread: say which one this is, so the
+        // "no scrollback" line is not read as an answer.
+        <p className="thread-search-none">
+          {tr('list.searchInThread.none', { query: search })}
+        </p>
+      ) : (
       <MessageList
         messages={shown}
         unread={window.unread}
@@ -223,6 +230,7 @@ export function ChatPane({
         onLoadOlder={onLoadOlder}
         onReply={setReply}
       />
+      )}
 
       <footer className="composer-area">
         {reply && (
@@ -247,6 +255,7 @@ export function ChatPane({
             className="icon-button"
             aria-label={tr('list.attachFile')}
             title={tr('list.attach')}
+            onClick={() => onNotice(tr('list.attachUnavailable'))}
           >
             <PaperclipIcon size={20} />
           </button>
@@ -255,7 +264,13 @@ export function ChatPane({
             ref={field}
             rows={1}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              caret.current = event.target.selectionStart;
+            }}
+            onSelect={(event) => {
+              caret.current = event.currentTarget.selectionStart;
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
@@ -268,9 +283,50 @@ export function ChatPane({
             aria-label={tr('list.compose.placeholder', { name: window.name })}
           />
 
-          <button className="icon-button" aria-label={tr('list.emoji')} title={tr('list.emoji')}>
-            <SmileIcon size={20} />
-          </button>
+          <div className="composer-tools">
+            <button
+              className={`icon-button ${emojiOpen ? 'is-on' : ''}`}
+              aria-label={tr('list.emoji')}
+              aria-expanded={emojiOpen}
+              title={tr('list.emoji')}
+              onClick={() => {
+                // The picker inserts where the caret was when it opened: a
+                // click on the button must not move the insertion point.
+                caret.current = field.current?.selectionStart ?? null;
+                setEmojiOpen(!emojiOpen);
+              }}
+            >
+              <SmileIcon size={20} />
+            </button>
+            {emojiOpen && (
+              <div className="emoji-panel" role="group" aria-label={tr('list.emoji')}>
+                {EMOJI.map((face) => (
+                  <button
+                    key={face}
+                    type="button"
+                    className="emoji-face"
+                    onClick={() => {
+                      const next = insertAt(draft, face, caret.current);
+                      setDraft(next.draft);
+                      caret.current = next.caret;
+                      setEmojiOpen(false);
+                      const node = field.current;
+                      if (node) {
+                        node.focus();
+                        // The value is applied on the next paint, so the
+                        // caret is placed after it, not before.
+                        requestAnimationFrame(() =>
+                          node.setSelectionRange(next.caret, next.caret),
+                        );
+                      }
+                    }}
+                  >
+                    {face}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             className="send-button"
             onClick={send}

@@ -248,6 +248,23 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    settle), and coming back to it cleared the count — the DM read cursor works.
    *Left*: the CTCP group (see PARITY §4).
 
+2c. ~~**The four dead buttons.**~~ **Done.** Every control in the pane now does something:
+   - «Cerca nella conversazione» opens a bar that filters the thread (`search.ts::searchThread`,
+     case- and accent-blind, author and body at once), shows `n su total`, and closes on Escape;
+     an empty result says so instead of borrowing the "no scrollback" line.
+   - the emoji button opens a closed grid of 32 faces (`emoji.ts`) and inserts at the caret,
+     where the caret was when the picker opened — not at the end.
+   - the paperclip is honest: this build carries no attachments, so it writes that in the
+     thread rather than doing nothing.
+   - «Altre azioni» is a real menu: «Argomento…» hands a half-written `/topic ` to the composer,
+     «Ricarica i membri» reads `GET members` again, «Esci dal canale» runs `/part` and is grey on
+     a DM.
+   *Member list*: the same `loadMembers` answers the cold start, the menu row and a window that
+   comes back into view, at most once every 30 s (`memberAge`); the socket is still what keeps
+   the list honest between reads. *Proven in the browser*: the search bar counted `0 su 5`,
+   the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
+   «Argomento…» put `/topic ` in the composer.
+
 3. ~~**The Tauri shell.**~~ **Compiles, launches and draws.** Fourteen commands, the socket as a
    Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts`
    picks one). The window was black on Linux — the DMABUF bug in §5.24 — and now starts painted

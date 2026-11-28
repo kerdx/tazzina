@@ -158,18 +158,24 @@ export function App() {
     if (window.location.hash === '#demo') openDemo();
   }, []);
 
-  // The member list a channel *starts* with. The socket keeps it honest from
-  // there: `mode`, `join`, `part` and `kick` rows are what change it, and a
-  // seeded list is only a seed.
-  useEffect(() => {
-    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
-    const base = stage.identity.server;
-    const token = stage.token;
-    let cancelled = false;
-    for (const window of room.windows) {
-      void fetchMembers(base, token, window.network, window.name)
+  /** When each window's member list was last read, for the refresh guard. */
+  const memberAge = useRef(new Map<string, number>());
+
+  /**
+   * Read one window's member list.
+   *
+   * The socket keeps it honest from there — `mode`, `join`, `part` and `kick`
+   * rows are what change it — but a client that has been open for hours has
+   * missed nothing and knows nobody who joined before the socket existed. The
+   * read is cheap and idempotent, so it is the same call for the cold start, for
+   * the menu row and for a window that comes back into view.
+   */
+  const loadMembers = useCallback(
+    (window: GrappaWindow) => {
+      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      memberAge.current.set(window.id, Date.now());
+      void fetchMembers(stage.identity.server, stage.token, window.network, window.name)
         .then((reply) => {
-          if (cancelled) return;
           const list = membersFrom(reply.members ?? []);
           setRoom((current) => ({
             ...current,
@@ -181,11 +187,16 @@ export function App() {
         .catch(() => {
           // A member list that cannot be read is not a reason to hide the window.
         });
-    }
-    return () => {
-      cancelled = true;
-    };
-    // Only the session start matters here; later changes arrive on the socket.
+    },
+    [stage],
+  );
+
+  // Every window the session starts with: that is the seed, not the truth.
+  useEffect(() => {
+    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+    for (const window of latest.current.windows) loadMembers(window);
+    // Only the session start matters here; later reads are asked for one at a
+    // time, when a window is opened or the menu asks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
@@ -372,11 +383,15 @@ export function App() {
       // A window you cannot see is not being read: no badge is cleared and no
       // cursor moves while the app sits behind another one.
       if (document.hidden) return;
+      // A list read half a minute ago is still true enough: the socket carries
+      // the changes, and asking on every click would be a request per click.
+      const read = memberAge.current.get(window.id) ?? 0;
+      if (Date.now() - read > 30_000) loadMembers(window);
       setRoom((current) => ({ ...current, windows: markRead(current.windows, window.id) }));
       setBadge((count) => Math.max(0, count - window.unread));
       writeCursor(window, newestId(latest.current.messages, window.id));
     },
-    [stage, writeCursor],
+    [loadMembers, stage, writeCursor],
   );
 
   // Every row that arrives in the window being read moves its cursor: a window
@@ -596,6 +611,8 @@ export function App() {
       onSend={onSend}
       onVerb={onVerb}
       onQuery={onQuery}
+      onNotice={say}
+      onRefreshMembers={loadMembers}
       focus={focus}
       onRead={onRead}
       onLoadOlder={onLoadOlder}
