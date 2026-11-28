@@ -1,85 +1,107 @@
 # tazzina
 
-Il client desktop di [grappa](https://grappa.chat), in stile chat moderna: conversazioni, bolle,
-media — sullo stesso bouncer che hai già.
+The desktop client for [grappa](https://grappa.chat) — IRC as conversations, always connected.
 
-`grappa` è il distillato (il bouncer), `cicchetto` il bicchiere al banco (web/PWA), `shottino` il
-colpo al terminale, `bicchierino` la facciata IRC, `Resentin` l'Android, `Cordiale` il desktop
-nativo in Slint. **`tazzina` è la tazza che tieni davanti al tavolo**: il client desktop a
-conversazioni.
+![the door](docs/screenshots/door.png)
 
-![la porta](docs/screenshots/door.png)
+![the chat, dark](docs/screenshots/chat-dark.png)
 
-![la chat, tema scuro](docs/screenshots/chat-dark.png)
+![the chat, light](docs/screenshots/chat-light.png)
 
-![la chat, tema chiaro](docs/screenshots/chat-light.png)
+`grappa` is the distillate (the bouncer), `cicchetto` the glass at the counter (the PWA),
+`shottino` the shot at the terminal, `bicchierino` the IRC facade, `Resentin` the Android client,
+`Cordiale` the native desktop one. **`tazzina` is the cup you keep on the table**: a desktop
+client that shows a bouncer's windows as conversations.
 
-## Cosa c'è
+## Status
 
-| pezzo | stato |
+| piece | state |
 |---|---|
-| `crates/tazzina-core` | codec Phoenix v2, eventi permissivi, REST, handshake WS, **modelli del wire tipizzati** — **33 test, verificato end-to-end contro un grappa locale** |
-| `crates/tazzina` | binario di ispezione: `config`, `login`, `me`, `boot`, `tail` |
-| `crates/tazzina-serve` | shell di sviluppo: serve la UI e fa da stack di rete al browser (grappa non manda CORS) |
-| `ui/` | React 19 + Vite, design system proprio, due temi, nessun framework CSS |
-| `src-tauri/` | shell Tauri 2 con i tre comandi (`probe`, `login`, `boot`) — **da compilare**, vedi prerequisiti |
+| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **33 tests, verified end-to-end against a local grappa** |
+| `crates/tazzina` | inspection binary: `config`, `login`, `me`, `boot`, `tail` |
+| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) |
+| `ui/` | React 19 + Vite, its own design system, two themes, no CSS framework |
+| `src-tauri/` | Tauri 2 shell with three commands (`probe`, `login`, `boot`) — **needs a system WebKit to build**, see below |
+
+## Where the wire shapes come from
+
+Not from guessing. grappa generates `cicchetto/src/lib/wireTypes.ts` from its own Elixir wire
+modules, and `crates/tazzina-core/src/wire.rs` takes its field names and enums from that file:
+`Boot`, `Network`, `Channel`, `Row`, `MessageKind`, `MessageEvent`, `ReadCursorSet`, `Subject`.
+
+Three consequences are baked into the decoder, each with a test:
+
+- `networks` is declared `Network | VisitorNetwork[]`, so **both shapes** are accepted;
+- an unknown message `kind` becomes `MessageKind::Other` instead of failing the row;
+- `meta` is passed through untouched; `body` and `dm_with` are optional.
 
 ## Design
 
-Non è "scuro con gli angoli tondi": la grammatica è quella di Telegram Desktop, dichiarata in
-token e non improvvisata caso per caso.
+The visual grammar is Telegram Desktop's, declared as tokens instead of improvised per component.
 
-- **Palette** — le superfici del tema *Night* (`#17212b` sidebar, `#0e1621` canvas, `#182533`
-  bolle in arrivo, `#2b5278` in uscita, accento `#5288c1`) e quelle del tema *Classic* chiaro
-  (sidebar bianca, bolla in uscita `#eeffde`, accento `#3390ec`). Cambiano solo i token: un
-  attributo su `<html>` e i componenti non sanno nemmeno che tema stanno vestendo.
-- **Tipografia** — Inter Variable, self-hosted nel bundle (nessuna richiesta di rete a runtime),
-  scala 11/12/13/14/15/20/28, `line-height` 1.45 sul testo dei messaggi.
-- **Spazio** — griglia da 4px (`--space-1…8`), riga conversazione 72px, avatar 54px, sidebar
-  400px, rail 340px: proporzioni di Telegram, non numeri scelti a occhio.
-- **Icone** — un set SVG disegnato su griglia 24px con stroke 1.6, `currentColor`. Zero emoji
-  usate come icone.
-- **Avatar** — otto coppie di gradienti curate (non un hash su 360° di tinta, che produce olive
-  e neon), squadrata per le finestre, tonda per le persone, con pallino di presenza.
-- **Stati, non decorazioni** — hover, `is-active`, `is-on`, `:focus-visible` con anello
-  sull'accento, `aria-selected`/`aria-pressed`, ruoli `listbox`/`log`/`tab`, rispetto di
-  `prefers-reduced-motion`.
-- **Dettagli che contano** — raggruppamento dei messaggi consecutivi dello stesso autore (avatar
-  solo sul primo), nomi colorati come il proprio avatar, separatore «N messaggi non letti»,
-  quote, allegati edge-to-edge con orario sopra l'immagine, azioni a comparsa su hover,
-  scorciatoia `⌘K`, pulsante "vai ai più recenti" quando si è scrollati su.
-- **Membri in ordine di grado** — `~ & @ % +` e poi gli altri, dentro tre intestazioni
-  (Operatori / Voice / Membri) con conteggio; un prefisso sconosciuto non viene nascosto né
-  promosso, e la riga di chi sei tu porta il chip `TU`. La regola vive in `ui/src/members.ts` con
-  sette test (`npm --prefix ui test`), non in un `sort` sparso nel JSX.
-- **Lista densa** — riga conversazione 60px con avatar 42px: la densità di una lista che si legge,
-  non di una vetrina.
-- **Colonne ridimensionabili** — le maniglie stanno sulle cuciture: trascini, doppio click torna al
-  default, da tastiera le frecce (Shift per passi larghi) e `Home`. `role="separator"` con
-  `aria-valuenow`, larghezze persistite, e un limite che non lascia mai la conversazione sotto i
-  420px — anche quando la finestra si stringe (`ui/src/layout.ts`, sette test).
+- **Palette** — the surfaces of the *Night* theme (`#17212b` sidebar, `#0e1621` canvas, `#182533`
+  incoming, `#2b5278` outgoing, `#5288c1` accent) and of the light *Classic* one (white sidebar,
+  `#eeffde` outgoing, `#3390ec` accent). Switching themes is one attribute on `<html>`.
+- **Typography** — Inter Variable, self-hosted in the bundle (no runtime network), an
+  11/12/13/14/15/20/28 scale.
+- **Spacing** — a 4px grid (`--space-1…8`): conversation row 60px, avatar 42px, sidebar 400px,
+  rail 340px.
+- **Icons** — one SVG set drawn on a 24px grid with a 1.6 stroke, `currentColor`. No emoji
+  standing in for glyphs.
+- **Avatars** — eight curated gradient pairs (not a hash into 360° of hue), squircle for windows,
+  circle for people, presence dot.
+- **Messages** — consecutive rows by the same author are grouped, names are coloured like their
+  avatar, an unread divider marks «N unread», attachments run edge to edge with the time on the
+  picture, actions appear on hover.
+- **Members in rank order** — `~ & @ % +` then everybody else, under three headings with counts;
+  an unknown prefix is neither hidden nor promoted, and your own row carries a `TU` chip. The rule
+  lives in `ui/src/members.ts` with seven tests.
+- **Resizable columns** — handles on the seams: drag, double-click to reset, arrow keys (Shift for
+  a coarse step) and `Home`. `role="separator"` with `aria-valuenow`, widths persisted, and a
+  clamp in `ui/src/layout.ts` that never lets the conversation fall below 420px.
+- **States, not decoration** — hover, `is-active`, `is-on`, `:focus-visible` rings on the accent,
+  `aria-selected`/`aria-pressed`, `listbox`/`log`/`tab` roles, `prefers-reduced-motion`.
 
-Tema chiaro: `http://127.0.0.1:4173/?theme=light#demo`. Il tema scelto resta in `localStorage`.
-
-## Come vederla adesso, senza WebKit
+## Try it, without WebKit
 
 ```sh
 npm --prefix ui install
-npm --prefix ui test            # la regola d'ordinamento dei membri
+npm --prefix ui test            # member ranking, /boot mapping, column clamps
 npm --prefix ui run build
-cargo run -p tazzina-serve          # http://127.0.0.1:4173
+cargo run -p tazzina-serve      # http://127.0.0.1:4173
 ```
 
-- `http://127.0.0.1:4173/` — la porta: metti **l'indirizzo del tuo server** (anche
-  `http://IP:PORTA` in LAN), verifica, e connettiti con un per-client token o nick e password;
-- `http://127.0.0.1:4173/#demo` — la demo, senza credenziali.
+- `http://127.0.0.1:4173/` — the door: type **your server's address** (a LAN
+  `http://IP:PORT` is fine), check it, then log in with a per-client token or nick and password;
+- `http://127.0.0.1:4173/#demo` — the demo, no credentials;
+- `http://127.0.0.1:4173/?theme=light#demo` — the light theme.
 
-La porta è loopback e senza autenticazione propria: serve a guardare, non a esporre.
+The door listens on loopback and has no authentication of its own: it is for looking, not for
+exposing.
 
-## La shell Tauri
+## A grappa of your own
 
-`src-tauri` è escluso dal workspace principale di proposito: `tauri-build` vuole il webview di
-sistema a build time, e i crate del wire devono compilare senza. Su Debian/Ubuntu:
+```sh
+scripts/local-grappa.sh up      # grappa on http://localhost:4000, Ergo as upstream
+scripts/local-grappa.sh down    # stop and remove (the data volume survives)
+scripts/local-grappa.sh purge   # ...and drop the database too
+```
+
+It creates a private docker network with an ircd (Ergo) on the far side, an account `tazzina` /
+`una-password-di-prova`, the network `azzurra` and `#tazzina` in autojoin. Nothing leaves the
+machine and no third-party server is involved. Then:
+
+```sh
+cargo run -p tazzina -- --server http://localhost:4000 config
+cargo run -p tazzina -- --server http://localhost:4000 login tazzina --password 'una-password-di-prova'
+cargo run -p tazzina -- --server http://localhost:4000 boot
+cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
+```
+
+## The Tauri shell
+
+`src-tauri` is deliberately outside the main workspace: `tauri-build` wants the system WebView at
+build time, and the wire crates must build without one. On Debian/Ubuntu:
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
@@ -88,81 +110,79 @@ cargo install tauri-cli --version '^2'
 cd src-tauri && cargo tauri dev
 ```
 
-Nel pacchetto i tre comandi sono `#[tauri::command]` in-process: la UI non fa rete, il token non
-passa dal webview. In sviluppo li serve `tazzina-serve` con gli stessi nomi e la stessa forma JSON,
-quindi `ui/src/api.ts` non cambia una riga fra i due trasporti.
+Inside the bundle the three commands are in-process `#[tauri::command]`s: the UI never touches the
+network and the token never enters the WebView. In development `tazzina-serve` exposes the same
+three calls with the same JSON shape, so `ui/src/api.ts` does not change a line between the two
+transports.
 
-## Le forme del wire non sono indovinate
+## The contract
 
-`crates/tazzina-core/src/wire.rs` implementa `Boot`, `Channel`, `Network`, `Row`,
-`MessageKind`, `MessageEvent`, `ReadCursorSet` e `Subject` leggendo i nomi dei campi da
-`cicchetto/src/lib/wireTypes.ts` del bouncer — un file **generato dal server** dai suoi moduli wire
-(`scripts/mix.sh grappa.gen_wire_types`), non documentazione scritta a mano. Da lì:
+The contract is grappa's `docs/CLIENT_PROTOCOL.md`. Two rules shape this code:
 
-- `networks` è dichiarato `Network | VisitorNetwork[]`, quindi il decoder accetta **sia l'oggetto
-  sia l'array** (c'è un test per entrambi);
-- un `kind` che questa build non conosce diventa `MessageKind::Other` invece di far fallire la
-  riga;
-- `meta` passa intatto, `body`/`dm_with` sono opzionali.
+1. **the wire is additive-only** — an unknown `kind` or a new field is data, never an error;
+2. **REST for resources, Channels for events**, and a cold boot is **two** requests (`GET /boot` +
+   `GET /me`), flat in the size of the account. A boot that fans out per channel is how a client
+   meets a reverse proxy's `503`.
 
-Lato UI, `ui/src/boot.ts` mappa `/boot` nella lista conversazioni e nei thread: un canale
-dichiarato senza storia diventa una finestra con thread vuoto, una DM esiste perché ha storia, e
-le righe di membership diventano righe di sistema leggibili («Lucy è entrato»). Non inventa
-contatori: i non letti sono di `/me`, e finché `/me` non c'è il badge resta a zero.
+Details pinned by tests: v2 frames as arrays `[join_ref, ref, topic, event, payload]` (the decoder
+also accepts the v1 objects), the bearer in `Sec-WebSocket-Protocol`, `client_proto` on the query
+string, `X-Grappa-Client-Id` (UUID v4) on every REST call, user-rooted topics with an **ASCII-only**
+fold, and window state on the **user** topic.
 
-## Contratto
+## What is verified
 
-Il contratto è `docs/CLIENT_PROTOCOL.md` del bouncer. Le due regole che modellano il codice:
+Against the live instance `irc.sindro.me`:
 
-1. **il wire è additive-only** — un `kind` sconosciuto o un campo nuovo sono dati, mai errori;
-2. **REST per le risorse, Channels per gli eventi**, e il cold boot sono **due** richieste
-   (`GET /boot` + `GET /me`), piatte sulla dimensione dell'account.
+- `GET /api/config` → `1.7.0`, `protocol_version 68`, `min_protocol_version 1`;
+- a WebSocket upgrade with no bearer → **403**; with a bad bearer → **403**, as documented.
 
-Dettagli pinnati dai test: frame v2 come array `[join_ref, ref, topic, event, payload]` (con
-decoder che accetta anche gli oggetti v1), bearer nel `Sec-WebSocket-Protocol`, `client_proto`
-sulla query string, `X-Grappa-Client-Id` (UUID v4) su ogni richiesta REST, topic user-rooted con
-fold **solo ASCII**, stato delle finestre sul **topic utente**.
+Against a local grappa (see above), the whole loop:
 
-## Verificato contro l'istanza live
-
-- `GET /api/config` → `1.7.0`, `protocol_version 68`, `min_protocol_version 1`, tutto ok;
-- upgrade senza bearer → **403** (da contratto);
-- upgrade con bearer finto → **403** (da contratto), una volta corretto il client.
-
-**Correzione a una nota precedente.** Avevo scritto che un bearer invalido produceva un `500` e che
-fosse un difetto del server. Era **il mio**: il token va mandato al trasporto Phoenix
-**codificato in base64** (`Base.decode64!(token, padding: false)` nel trasporto), e mandando l'UUID
-grezzo i suoi `-` facevano esplodere il decode. Il difetto è mio, la correzione è in
-`ws::bearer_subprotocol/1` con due test, e sul server vero ora si vede il 403 che il contratto
-promette.
-
-## End-to-end, in locale
-
-`scripts/local-grappa.sh up` alza un grappa **tuo** su `http://localhost:4000` con un ircd (Ergo)
-sull'altra estremità di una rete docker privata, crea l'account `tazzina` e la rete `azzurra` con
-`#tazzina` in autojoin. Nessun server di terzi, nessuna credenziale condivisa.
-
-Contro quello, il giro è chiuso e verificato:
-
-| passo | esito |
+| step | result |
 |---|---|
-| `POST /auth/login` | token, `subject` tipizzato (`Subject::User { name: "tazzina" }`) |
-| `GET /boot` | parsato dai modelli di `wire.rs`: 1 network, `#tazzina` autojoin, riga `join` reale |
+| `POST /auth/login` | token, `subject` decoded into `Subject::User { name: "tazzina" }` |
+| `GET /boot` | parsed by `wire.rs`: one network, `#tazzina` autojoin, a real `join` row |
 | `GET /me` | `home_data`, `badge_count`, `unread_counts`, `read_cursors` |
-| `POST /networks/azzurra/channels/#tazzina/messages` | **201** con la riga `privmsg` di ritorno |
-| socket | join del topic utente (`{"protocol_version":68}`) **e** del topic del canale, che risponde `{"read_cursor":45,"window_counts":{…}}` |
-| eventi | `joined`, `channel_modes_changed`, `message`, `read_cursor_set`, `window_counts`, più il resto inoltrato come «nuovo» |
+| `POST …/channels/#tazzina/messages` | **201** with the `privmsg` row back |
+| socket | user-topic join answers `{"protocol_version":68}`; the channel-topic join answers `{"read_cursor":45,"window_counts":{…}}` |
+| events | `joined`, `channel_modes_changed`, `message`, `read_cursor_set`, `window_counts` classified; the rest forwarded as «new» |
 
-Due cose misurate sul campo, non dedotte: **`server_time` è in millisecondi** (1795864159495), e i
-messaggi arrivano **solo** sul topic del canale — un client che joinsse solo il topic utente non
-vedrebbe una riga di traffico.
+Two things measured on the wire rather than deduced: **`server_time` is in milliseconds**, and
+messages arrive **only** on their channel's topic — a client that joins just the user topic sees
+window state and not one line of traffic.
 
-## Quello che manca, dichiarato
+## What is missing
 
-- **Il socket non è ancora nella UI**: il core lo sa fare e lo fa (`tazzina tail`, verificato
-  contro il grappa locale), ma la UI riceve solo `/boot`. Manca il relay verso il webview e il
-  composer collegato; è il prossimo pezzo, insieme a `/me` per i numerini.
-- **`/me` non è collegato**: cursori di lettura, `unread_counts` e badge restano a zero finché non
-  lo è. È il prossimo pezzo, ed è anche quello che accende i numerini.
-- Nessuna persistenza del token oltre `localStorage`, nessun keyring.
-- Niente video né E2E: arrivano dopo, con la pipeline `image`/`infer` e vodozemac.
+- **The socket is not in the UI yet.** The core does it (`tazzina tail`, verified), but the webview
+  only receives `/boot`. The relay and a working composer are the next piece.
+- **`/me` is not wired**, so read cursors, `unread_counts` and the badge stay at zero.
+- **No keyring**: the token lives in `localStorage` for now.
+- **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are
+  planned, not written.
+- **No end-to-end encryption**: `docs/E2E_PROTOCOL.md` and vodozemac come later.
+- **`src-tauri` has never been compiled here** (no WebKit on this box); it is written and it
+  resolves, but treat it as unverified until someone runs `cargo tauri dev`.
+
+## Repository layout
+
+```
+crates/tazzina-core/   the wire: phoenix.rs, wire.rs, event.rs, rest.rs, ws.rs, proto.rs
+crates/tazzina/        the inspection binary
+crates/tazzina-serve/  dev shell: static UI + three REST calls, loopback only
+ui/                    React app: tokens.css, styles.css, components/, boot.ts, layout.ts, members.ts
+src-tauri/             Tauri 2 shell (own workspace, needs WebKit)
+docs/screenshots/      rendered from the real build, not mockups
+scripts/               local-grappa.sh
+```
+
+## Where to read more
+
+- [`docs/STATE.md`](docs/STATE.md) — the project's memory: measured wire facts, decisions, bugs
+  already paid for, roadmap with acceptance criteria, and the commands that reproduce every claim.
+- grappa's `docs/CLIENT_PROTOCOL.md` — the contract (authoritative).
+- grappa's `cicchetto/src/lib/wireTypes.ts` — generated from the server, the source of the row
+  shapes used here.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).
