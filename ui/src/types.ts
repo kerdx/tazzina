@@ -10,6 +10,8 @@ export interface GrappaWindow {
   id: string;
   name: string;
   network: string;
+  /** `/boot`'s numeric id: the WS verbs are keyed by it, the REST paths by the slug. */
+  networkId?: number;
   kind: WindowKind;
   topic?: string;
   unread: number;

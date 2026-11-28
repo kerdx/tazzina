@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Onboarding } from './components/Onboarding';
 import { members as fetchMembers, sendMessage } from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, membersFrom, openLive, socketUrl } from './live';
+import type { Live } from './live';
+import { parseSlash } from './slash';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message } from './types';
@@ -56,6 +58,8 @@ export function App() {
   );
   const [stage, setStage] = useState<Stage>({ at: 'door' });
   const [room, setRoom] = useState<Room>({ windows: [], messages: [] });
+  /** The socket the composer writes verbs to; null between sessions. */
+  const connection = useRef<Live | null>(null);
 
   useEffect(() => {
     applyTheme(document.documentElement, theme);
@@ -107,7 +111,7 @@ export function App() {
   useEffect(() => {
     if (stage.at !== 'chat' || !stage.live || !stage.token) return;
     const nick = stage.identity.nick;
-    const close = openLive(socketUrl(stage.identity.server, stage.token, nick), {
+    const live = openLive(socketUrl(stage.identity.server, stage.token, nick), {
       onLine: (line) => {
         setRoom((current) => {
           const applied = applyLive(line, current.windows, nick);
@@ -119,24 +123,70 @@ export function App() {
         });
       },
     });
-    return close;
+    connection.current = live;
+    return () => {
+      connection.current = null;
+      live.close();
+    };
   }, [stage]);
 
+  const say = useCallback((window: GrappaWindow, body: string) => {
+    setRoom((current) => ({
+      ...current,
+      messages: [...current.messages, systemRow(window.id, body)],
+    }));
+  }, []);
+
+  /**
+   * One verb on the socket. The reply arrives as a row on the channel topic, so
+   * nothing is written to the thread here — the row is the confirmation.
+   */
+  const onVerb = useCallback(
+    (window: GrappaWindow, event: string, payload: Record<string, unknown>) => {
+      if (window.networkId === undefined) {
+        say(window, `«${event}» non è partito: nessun id di rete per ${window.network}.`);
+        return;
+      }
+      const line = JSON.stringify({
+        type: 'verb',
+        event,
+        network: window.networkId,
+        payload,
+      });
+      if (!connection.current?.send(line)) {
+        say(window, `«${event}» non è partito: il socket è chiuso, riprova tra un istante.`);
+      }
+    },
+    [say],
+  );
+
   const onSend = useCallback(
-    (network: string, channel: string, body: string) => {
+    (window: GrappaWindow, body: string) => {
       if (stage.at !== 'chat' || !stage.live || !stage.token) return;
-      const windowId = `${network}/${channel}`;
-      void sendMessage(stage.identity.server, stage.token, network, channel, body).catch(
+      const parsed = parseSlash(body, {
+        network: window.networkId ?? null,
+        channel: window.name,
+        nick: stage.identity.nick,
+      });
+
+      if (parsed.kind === 'notice') {
+        say(window, parsed.body);
+        return;
+      }
+      if (parsed.kind === 'verb') {
+        onVerb(window, parsed.event, parsed.payload);
+        return;
+      }
+      if (parsed.body === '') return;
+
+      void sendMessage(stage.identity.server, stage.token, window.network, window.name, parsed.body).catch(
         (problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
-          setRoom((current) => ({
-            ...current,
-            messages: [...current.messages, systemRow(windowId, `non è partito: ${text}`)],
-          }));
+          say(window, `non è partito: ${text}`);
         },
       );
     },
-    [stage],
+    [onVerb, say, stage],
   );
 
   return stage.at === 'door' ? (
@@ -168,6 +218,7 @@ export function App() {
       theme={theme}
       onTheme={setTheme}
       onSend={onSend}
+      onVerb={onVerb}
       onDisconnect={() => setStage({ at: 'door' })}
     />
   );

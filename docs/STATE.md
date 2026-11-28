@@ -10,7 +10,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/tazzina` |
 | toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **49 Rust** (`cargo test`: 43 wire + 6 CLI), **46 UI** (`npm --prefix ui test`) |
+| tests | **49 Rust** (`cargo test`: 43 wire + 6 CLI), **62 UI** (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
 | missing here | `libwebkit2gtk-4.1-dev` and friends: `src-tauri` cannot be built on this box |
 
@@ -137,6 +137,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    field answers 401/503 and looks like a broken door; it is grappa refusing a token of the wrong
    kind. A per-client token (created with `POST /me/client-tokens`) logs in with the *account nick*
    as `identifier`.
+17. **A reason is a sentence, not a token.** `/kick nick basta   così` was split on whitespace and
+   rejoined, so the reason lost its spacing. Fix: the reason is the raw tail after the nick —
+   same lesson for `/topic`. Caught by `slash.test.ts`, not in the browser.
 
 ## 6. What the tests protect
 
@@ -151,7 +154,8 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `boot.test.ts` | `/boot` → windows + threads, system lines, mode letters, "don't invent counters", junk payloads |
 | `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |
-| `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts |
+| `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts, who may do what (halfop reaches voice and kick, nobody reaches upward) |
+| `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces |
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
 
 ## 7. Roadmap, with acceptance criteria
@@ -162,15 +166,22 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `GET …/members`, and a `voice` verb sent through the relay landed as `MODE +v` with
    `member_modes`. *Left*: the Tauri half (a task emitting `tauri::ipc::Channel` events) and
    backfill from `?after=` on reconnect.
-2. **`/me`.** Badges, `unread_counts`, read cursors; advance the cursor on focus-leave.
+2. ~~**Verbs from the UI.**~~ **Done**: `slash.ts` parses `/op`, `/deop`, `/halfop`,
+   `/dehalfop`, `/voice`, `/devoice`, `/kick`, `/ban`, `/unban`, `/mode`, `/topic`, `/help`, and
+   the member menu offers what `actionsFor` allows. *Proven in the browser*: `/voice tazzina`
+   produced `ha impostato +v tazzina`, `/topic ciao dal webview` appeared in the header, `/help`
+   and an unknown command became local rows, plain text posted a message. *Left*: the menu has
+   not been clicked on a second person (only `tazzina` is in `#tazzina`), so its appearance is
+   wired but unexercised; `actionsFor` has five tests.
+3. **`/me`.** Badges, `unread_counts`, read cursors; advance the cursor on focus-leave.
    *Done when*: the badge equals `/me`'s `badge_count`, and a blur produces `read_cursor_set`.
-3. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
+4. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
    cache with Range. *Done when*: pasting an image uploads it, posts the link, and the preview
    renders from local cache with no reload.
-4. **Tauri shell for real.** Install the WebKit dev packages, `cargo tauri dev`, then window state,
+5. **Tauri shell for real.** Install the WebKit dev packages, `cargo tauri dev`, then window state,
    tray, close-to-tray, notifications with deep-link to the message. *Done when*: it runs on the
    three platforms or at least on this one, and the shell still never touches the network.
-5. **End-to-end encryption.** vodozemac, pairing, SAS, and the JSON conformance corpus from
+6. **End-to-end encryption.** vodozemac, pairing, SAS, and the JSON conformance corpus from
    `cicchetto/src/lib/e2e/vectors/`. *Done when*: the corpus is green and a DM with a second
    account decrypts.
 
@@ -191,7 +202,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 49 tests: 43 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 46 UI tests
+npm --prefix ui test                         # 62 UI tests
 npm --prefix ui run build                    # tsc --noEmit + vite
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge

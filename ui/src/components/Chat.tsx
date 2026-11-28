@@ -30,7 +30,8 @@ interface Props {
   live: boolean;
   theme: Theme;
   onTheme: (theme: Theme) => void;
-  onSend: (network: string, channel: string, body: string) => void;
+  onSend: (window: GrappaWindow, body: string) => void;
+  onVerb: (window: GrappaWindow, event: string, payload: Record<string, unknown>) => void;
   onDisconnect: () => void;
 }
 
@@ -43,6 +44,7 @@ export function Chat({
   theme,
   onTheme,
   onSend,
+  onVerb,
   onDisconnect,
 }: Props) {
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -170,7 +172,7 @@ export function Chat({
             live={live}
             note={note}
             theme={theme}
-            onSend={(body) => onSend(active.network, active.name, body)}
+            onSend={(body) => onSend(active, body)}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}
           />
@@ -199,7 +201,12 @@ export function Chat({
               onReset={() => setRailW(RAIL.default)}
               style={{ right: railW - 3 }}
             />
-            <ProfileRail window={active} nick={identity.nick} />
+            <ProfileRail
+              window={active}
+              nick={identity.nick}
+              live={live}
+              onAction={(event, payload) => onVerb(active, event, payload)}
+            />
           </>
         )}
       </div>

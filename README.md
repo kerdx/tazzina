@@ -22,7 +22,7 @@ client that shows a bouncer's windows as conversations.
 | `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **43 tests, verified end-to-end against a local grappa** |
 | `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
 | `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, and `/dev/socket`, a relay that joins the user topic and every channel topic |
-| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list, working composer |
+| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list with a member menu, a composer that sends text **and `/op`-style commands** |
 | `src-tauri/` | Tauri 2 shell with three commands (`probe`, `login`, `boot`) — **needs a system WebKit to build**, see below |
 
 ## Where the wire shapes come from
@@ -82,7 +82,7 @@ The visual grammar is Telegram Desktop's, declared as tokens instead of improvis
 
 ```sh
 npm --prefix ui install
-npm --prefix ui test            # member ranking, /boot mapping, live frames, column clamps
+npm --prefix ui test            # member ranking and menu, /boot mapping, live frames, slash commands
 npm --prefix ui run build
 cargo run -p tazzina-serve      # http://127.0.0.1:4173
 ```
@@ -185,10 +185,10 @@ window state and not one line of traffic.
 
 ## What is missing
 
-- **The composer sends text, not commands.** `/op`, `/voice`, `/kick` are typed in the CLI; the
-  browser has the relay (`/dev/socket` takes `{"type":"verb"}`) but no slash parser in front of it.
-- **No menu on a member.** op, voice, kick and ban are one click away from existing — the rights
-  check and the popover are not written.
+- **No `/me`.** grappa's `POST …/messages` takes a body and nothing else, so an action would be
+  posted as the literal text `/me …`. The client says so instead of pretending.
+- **No `/raw` from the browser.** The relay executes eleven named verbs; anything else is the CLI's
+  job, and the composer answers with the command that would do it.
 - **`/me` is not wired**, so read cursors, `unread_counts` and the badge stay at zero.
 - **No keyring**: the token lives in `localStorage` for now.
 - **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are

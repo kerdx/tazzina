@@ -165,9 +165,19 @@ export function applyLive(
   return { windows: copy, row: appended, changed: true };
 }
 
+/** A live connection: write a control line, or end the session. */
+export interface Live {
+  /**
+   * One line to the relay. `false` means the socket is between reconnects, so
+   * the caller can say so instead of pretending the verb was sent.
+   */
+  send: (data: string) => boolean;
+  close: () => void;
+}
+
 /**
- * The socket, as a subscription. Returns the close function; the caller owns the
- * lifetime (a session, or unmount).
+ * The socket, as a subscription. Returns the handle the caller owns the lifetime
+ * with (a session, or unmount).
  */
 export function openLive(
   url: string,
@@ -175,13 +185,14 @@ export function openLive(
     onLine: (line: LiveLine) => void;
     onStatus?: (status: 'open' | 'closed' | 'error') => void;
   },
-): () => void {
+): Live {
   let closed = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
   let backoff = 500;
+  let socket: WebSocket | null = null;
 
   const connect = () => {
-    const socket = new WebSocket(url);
+    socket = new WebSocket(url);
     socket.onopen = () => {
       backoff = 500;
       handlers.onStatus?.('open');
@@ -205,8 +216,18 @@ export function openLive(
   };
 
   connect();
-  return () => {
-    closed = true;
-    if (retry) clearTimeout(retry);
+  return {
+    send: (data) => {
+      // A socket that is still opening has no buffer worth trusting: the relay
+      // would take a verb before it joined any topic.
+      if (socket === null || socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(data);
+      return true;
+    },
+    close: () => {
+      closed = true;
+      if (retry) clearTimeout(retry);
+      socket?.close();
+    },
   };
 }

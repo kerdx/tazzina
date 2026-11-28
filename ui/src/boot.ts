@@ -13,6 +13,8 @@ export interface WireChannel {
 }
 
 export interface WireNetwork {
+  /** Present on `/boot`; the REST paths use `slug`, the WS verbs this. */
+  id?: number;
   slug: string;
   nick?: string;
   connection_state?: string | null;
@@ -158,6 +160,7 @@ export function conversationsFromBoot(boot: WireBoot): Conversation {
         id,
         name,
         network: slug,
+        ...(network?.id === undefined ? {} : { networkId: network.id }),
         kind: isChannel ? 'channel' : 'dm',
         unread: 0,
         mention: false,
@@ -171,8 +174,6 @@ export function conversationsFromBoot(boot: WireBoot): Conversation {
       for (const row of rows) messages.push(rowToMessage(row, id, nick));
     }
 
-    // Networks with no windows still deserve a line in the log, not a crash.
-    void network;
   }
 
   windows.sort((left, right) => {

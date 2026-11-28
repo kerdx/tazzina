@@ -2,12 +2,17 @@ import { useState } from 'react';
 import type { GrappaWindow } from '../types';
 import { Avatar } from './Avatar';
 import { LockIcon, UsersIcon } from './Icons';
-import { groupMembers } from '../members';
+import { actionsFor, groupMembers } from '../members';
+import type { MemberAction } from '../members';
+import { MemberMenu } from './MemberMenu';
 
 interface Props {
   window: GrappaWindow;
   /** The account's own nick, so the list can say which row is you. */
   nick: string;
+  /** A verb needs a socket: the demo shows the menu read-only, i.e. not at all. */
+  live?: boolean;
+  onAction?: (event: string, payload: Record<string, unknown>) => void;
 }
 
 type Tab = 'info' | 'members';
@@ -20,9 +25,13 @@ const MODE_LABEL: Record<string, string> = {
   '+': 'voice',
 };
 
-export function ProfileRail({ window, nick }: Props) {
+export function ProfileRail({ window, nick, live = false, onAction }: Props) {
   const [tab, setTab] = useState<Tab>(window.kind === 'channel' ? 'members' : 'info');
   const [filter, setFilter] = useState('');
+  const [menu, setMenu] = useState<string | null>(null);
+  // Your own prefix decides what the menu may offer; the server has the last
+  // word, and its `:mode` row is what the list believes.
+  const myMode = window.members.find((member) => member.nick === nick)?.mode ?? '';
 
   const needle = filter.trim().toLowerCase();
   const groups = groupMembers(
@@ -119,20 +128,46 @@ export function ProfileRail({ window, nick }: Props) {
                 <span className="group-count">{group.members.length}</span>
               </h4>
               <ul className="members">
-                {group.members.map((member) => (
-                  <li key={member.nick}>
-                    <Avatar name={member.nick} size={28} />
-                    <span className="member-name">
-                      {member.nick}
-                      {member.nick === nick && <span className="you">tu</span>}
-                    </span>
-                    {member.mode && (
-                      <span className="member-mode" title={MODE_LABEL[member.mode] ?? member.mode}>
-                        {member.mode}
-                      </span>
-                    )}
-                  </li>
-                ))}
+                {group.members.map((member) => {
+                  const actions = live
+                    ? actionsFor(member, myMode, member.nick === nick, window.name)
+                    : [];
+                  const open = menu === member.nick;
+                  return (
+                    <li key={member.nick} className={open ? 'is-open' : ''}>
+                      <button
+                        type="button"
+                        className="member-row"
+                        disabled={actions.length === 0}
+                        aria-haspopup={actions.length > 0 ? 'menu' : undefined}
+                        aria-expanded={actions.length > 0 ? open : undefined}
+                        onClick={() => setMenu(open ? null : member.nick)}
+                      >
+                        <Avatar name={member.nick} size={28} />
+                        <span className="member-name">
+                          {member.nick}
+                          {member.nick === nick && <span className="you">tu</span>}
+                        </span>
+                        {member.mode && (
+                          <span
+                            className="member-mode"
+                            title={MODE_LABEL[member.mode] ?? member.mode}
+                          >
+                            {member.mode}
+                          </span>
+                        )}
+                      </button>
+                      {open && (
+                        <MemberMenu
+                          nick={member.nick}
+                          actions={actions}
+                          onClose={() => setMenu(null)}
+                          onPick={(action: MemberAction) => onAction?.(action.event, action.payload)}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))}

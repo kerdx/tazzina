@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bucketOf, groupMembers, rankOf, sortMembers } from './members';
+import { actionsFor, bucketOf, groupMembers, rankOf, sortMembers } from './members';
 import type { Member } from './types';
 
 const member = (nick: string, mode = ''): Member => ({ nick, mode });
@@ -64,5 +64,49 @@ describe('groupMembers', () => {
     const groups = groupMembers([member('a'), member('b')]);
     expect(groups).toHaveLength(1);
     expect(groups[0].label).toBe('Membri');
+  });
+});
+
+describe('member actions', () => {
+  const events = (target: Member, myMode: string, self = false) =>
+    actionsFor(target, myMode, self, '#tazzina').map((action) => action.event);
+
+  it('offers an oper the whole reach on a plain member', () => {
+    expect(events(member('pippo'), '@')).toEqual(['op', 'halfop', 'voice', 'kick', 'ban']);
+  });
+
+  it('offers the opposite direction on somebody who already holds it', () => {
+    expect(events(member('pippo', '@'), '@')).toEqual([
+      'deop',
+      'halfop',
+      'voice',
+      'kick',
+      'ban',
+    ]);
+    expect(events(member('pippo', '+'), '@')).toContain('devoice');
+  });
+
+  it('stops a halfop at voice and kick', () => {
+    expect(events(member('pippo'), '%')).toEqual(['voice', 'kick', 'ban']);
+  });
+
+  it('offers nothing to a plain member, or on yourself, or upward', () => {
+    expect(events(member('pippo'), '')).toEqual([]);
+    expect(events(member('pippo'), '@', true)).toEqual([]);
+    expect(events(member('capo', '@'), '')).toEqual([]);
+    // A halfop cannot reach an oper: a menu that cannot succeed is not a menu.
+    expect(events(member('capo', '@'), '%')).toEqual([]);
+  });
+
+  it('carries the payload the relay reads, including the ban mask', () => {
+    const ban = actionsFor(member('pippo'), '@', false, '#tazzina').find(
+      (action) => action.event === 'ban',
+    );
+    expect(ban?.payload).toEqual({ channel: '#tazzina', mask: 'pippo!*@*' });
+    const kick = actionsFor(member('pippo'), '@', false, '#tazzina').find(
+      (action) => action.event === 'kick',
+    );
+    expect(kick?.payload).toEqual({ channel: '#tazzina', nick: 'pippo', reason: '' });
+    expect(kick?.danger).toBe(true);
   });
 });

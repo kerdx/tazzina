@@ -1238,15 +1238,99 @@ kbd {
 }
 
 .members li {
+  position: relative;
+}
+
+/* The row is a button: the menu it opens is keyboard-reachable, and a member
+ * with nothing you may do to them is a row, not a dead button. */
+.member-row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  width: 100%;
   padding: var(--space-1) var(--space-2);
+  border: 0;
   border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.members li:hover {
+.member-row:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+.member-row:disabled {
+  cursor: default;
+}
+
+.member-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.members li.is-open .member-row {
+  background: var(--surface-active);
+}
+
+.member-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 60;
+  min-width: 208px;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  border-radius: 12px;
+  /* Opaque, like the theme menu: a menu is read against a conversation. */
+  background: var(--popover);
+  border: 1px solid var(--divider-strong);
+  box-shadow: var(--shadow-3);
+}
+
+.member-menu-head {
+  margin: 4px 8px 6px;
+  font-size: var(--font-11);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-menu-item {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--font-13);
+  text-align: left;
+  cursor: pointer;
+}
+
+.member-menu-item:hover {
+  background: var(--surface-hover);
+}
+
+.member-menu-item.is-danger {
+  color: var(--danger);
+}
+
+.member-menu-item.is-danger:hover {
+  background: var(--danger-soft);
+}
+
+.member-menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .member-name {

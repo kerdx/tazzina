@@ -159,6 +159,12 @@ export function ChatPane({
         <div className="composer-hint">
           <span>
             <kbd>Invio</kbd> invia · <kbd>Shift</kbd>+<kbd>Invio</kbd> va a capo
+            {live && (
+              <>
+                {' · '}
+                <kbd>/</kbd> comandi
+              </>
+            )}
           </span>
           <span className="composer-count">{draft.length > 0 ? draft.length : ''}</span>
         </div>

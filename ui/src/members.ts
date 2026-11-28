@@ -66,3 +66,75 @@ export function groupMembers(members: Member[]): MemberGroup[] {
     members: sorted.filter((member) => bucketOf(member.mode) === bucket),
   })).filter((group) => group.members.length > 0);
 }
+
+/**
+ * What a member menu may offer.
+ *
+ * The rule is the client's reading of a policy the server can always refuse, so
+ * every action here ends as a verb whose result arrives as a `:mode` row — the
+ * row is the truth, this is only what to put in the menu. Nobody acts on
+ * themselves, a halfop only reaches voice and kick, and an equal-or-higher rank
+ * is untouchable.
+ */
+export interface MemberAction {
+  /** The relay's event name (`crates/tazzina-serve/src/main.rs`, `verb_from`). */
+  event: string;
+  label: string;
+  payload: Record<string, unknown>;
+  danger?: boolean;
+}
+
+const STAFF = 2;
+const HALFOP = 3;
+
+export function actionsFor(
+  target: Member,
+  myMode: string,
+  self: boolean,
+  channel: string,
+): MemberAction[] {
+  if (self) return [];
+  const mine = myMode === '' ? PLAIN : rankOf(myMode);
+  if (mine > HALFOP) return [];
+  const theirs = rankOf(target.mode);
+  if (mine > theirs) return [];
+
+  const grant = (event: string, label: string, danger = false): MemberAction => ({
+    event,
+    label,
+    payload: { channel, nicks: [target.nick] },
+    ...(danger ? { danger } : {}),
+  });
+
+  const actions: MemberAction[] = [];
+  // One direction per rank: offering both "dai" and "togli" makes the menu a
+  // puzzle about the current state, which the prefix already answers.
+  if (mine <= STAFF) {
+    actions.push(
+      target.mode === '@'
+        ? grant('deop', 'Togli operatore')
+        : grant('op', 'Dai operatore'),
+      target.mode === '%'
+        ? grant('dehalfop', 'Togli halfop')
+        : grant('halfop', 'Dai halfop'),
+    );
+  }
+  actions.push(
+    target.mode === '+'
+      ? grant('devoice', 'Togli voice')
+      : grant('voice', 'Dai voice'),
+    {
+      event: 'kick',
+      label: 'Espelli',
+      payload: { channel, nick: target.nick, reason: '' },
+      danger: true,
+    },
+    {
+      event: 'ban',
+      label: 'Banna',
+      payload: { channel, mask: `${target.nick}!*@*` },
+      danger: true,
+    },
+  );
+  return actions;
+}

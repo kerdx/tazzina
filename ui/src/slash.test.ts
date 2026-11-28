@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { HELP, maskOf, parseSlash } from './slash';
+
+const at = { network: 1, channel: '#tazzina', nick: 'tazzina' };
+
+describe('maskOf', () => {
+  it('turns a bare nick into a host mask, and leaves a real mask alone', () => {
+    expect(maskOf('Pippo')).toBe('Pippo!*@*');
+    expect(maskOf('*!*@evil.example')).toBe('*!*@evil.example');
+    expect(maskOf('Pippo!~pippo@host')).toBe('Pippo!~pippo@host');
+  });
+});
+
+describe('parseSlash', () => {
+  it('passes text through untouched, including a slash that is not a command', () => {
+    expect(parseSlash('ciao a tutti', at)).toEqual({ kind: 'text', body: 'ciao a tutti' });
+    expect(parseSlash('  e/e  ', at)).toEqual({ kind: 'text', body: 'e/e' });
+  });
+
+  it('names the nicks of a grant, and defaults to you', () => {
+    expect(parseSlash('/op pippo pluto', at)).toEqual({
+      kind: 'verb',
+      event: 'op',
+      payload: { channel: '#tazzina', nicks: ['pippo', 'pluto'] },
+    });
+    expect(parseSlash('/devoice', at)).toEqual({
+      kind: 'verb',
+      event: 'devoice',
+      payload: { channel: '#tazzina', nicks: ['tazzina'] },
+    });
+  });
+
+  it('keeps the spaces of a kick reason', () => {
+    expect(parseSlash('/kick pippo basta   così', at)).toEqual({
+      kind: 'verb',
+      event: 'kick',
+      payload: { channel: '#tazzina', nick: 'pippo', reason: 'basta   così' },
+    });
+  });
+
+  it('expands a bare nick for ban and unban', () => {
+    expect(parseSlash('/ban pippo', at)).toEqual({
+      kind: 'verb',
+      event: 'ban',
+      payload: { channel: '#tazzina', mask: 'pippo!*@*' },
+    });
+    expect(parseSlash('/unban *!*@evil.example', at)).toEqual({
+      kind: 'verb',
+      event: 'unban',
+      payload: { channel: '#tazzina', mask: '*!*@evil.example' },
+    });
+  });
+
+  it('sends a mode to the window, with its parameters', () => {
+    expect(parseSlash('/mode +o pippo', at)).toEqual({
+      kind: 'verb',
+      event: 'mode',
+      payload: { target: '#tazzina', modes: '+o', params: ['pippo'] },
+    });
+  });
+
+  it('sets a topic with its spaces and clears it when bare', () => {
+    expect(parseSlash('/topic benvenuti a tutti', at)).toEqual({
+      kind: 'verb',
+      event: 'topic',
+      payload: { channel: '#tazzina', text: 'benvenuti a tutti' },
+    });
+    expect(parseSlash('/topic', at)).toEqual({
+      kind: 'verb',
+      event: 'topic',
+      payload: { channel: '#tazzina', text: null },
+    });
+  });
+
+  it('answers instead of sending when the command is not one it can send', () => {
+    const raw = parseSlash('/raw JOIN #x', at);
+    const me = parseSlash('/me saluta', at);
+    const unknown = parseSlash('/ns identify x', at);
+    const help = parseSlash('/help', at);
+    for (const parsed of [raw, me, unknown, help]) expect(parsed.kind).toBe('notice');
+    expect(help).toEqual({ kind: 'notice', body: HELP });
+    expect(unknown.kind === 'notice' && unknown.body).toContain('/ns');
+  });
+
+  it('says what is missing rather than sending a verb without arguments', () => {
+    expect(parseSlash('/kick', at).kind).toBe('notice');
+    expect(parseSlash('/ban', at).kind).toBe('notice');
+    expect(parseSlash('/mode', at).kind).toBe('notice');
+    expect(parseSlash('/', at).kind).toBe('notice');
+  });
+
+  it('refuses a verb when no network id was mapped', () => {
+    const parsed = parseSlash('/op pippo', { ...at, network: null });
+    expect(parsed.kind).toBe('notice');
+  });
+
+  it('is case-insensitive on the command, not on the nick', () => {
+    expect(parseSlash('/OP Pippo', at)).toEqual({
+      kind: 'verb',
+      event: 'op',
+      payload: { channel: '#tazzina', nicks: ['Pippo'] },
+    });
+  });
+});
