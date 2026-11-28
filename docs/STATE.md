@@ -10,7 +10,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/tazzina` |
 | toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **51 Rust** (`cargo test`: 45 wire + 6 CLI), **63 UI** (`npm --prefix ui test`) |
+| tests | **55 Rust** (`cargo test`: 49 wire + 6 CLI), **70 UI** (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -144,7 +144,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 18. **Tauri's hooks do not run in `src-tauri/`.** `beforeDevCommand: npm --prefix ../ui run dev`
    resolved to `/home/kerd/Progetti/ui` and died with ENOENT: the hooks run with the **repository
    root** as cwd. Fixed to `npm --prefix ui run dev`.
-19. **A reason is a sentence, not a token.** `/kick nick basta   così` was split on whitespace and
+19. **A push and the REST call that causes it are spelled differently.** The channel topic
+   carries `read_cursor_set`; `read_cursor` is the REST write. Listening for the write's name
+   hears nothing, forever, with no error. Same trap one level down: a rename is a message
+   `kind` of `nick_change`, and the reducer branched on `nick`.
+20. **An empty page is the answer "there is nothing older".** The first channel in a fresh
+   deployment starts at id 41 and answers `[]` to `before=41`; a client that keeps offering
+   «carica i precedenti» keeps asking a question already answered. Short page = exhausted.
+21. **A reason is a sentence, not a token.** `/kick nick basta   così` was split on whitespace and
    rejoined, so the reason lost its spacing. Fix: the reason is the raw tail after the nick —
    same lesson for `/topic`. Caught by `slash.test.ts`, not in the browser.
 
@@ -185,8 +192,11 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    one). *Left*: log in from the app and press send — the IPC path has not been exercised by a
    human yet; window state, tray, close-to-tray, notifications and the deep-link still are not
    written.
-4. **`/me`.** Badges, `unread_counts`, read cursors; advance the cursor on focus-leave.
-   *Done when*: the badge equals `/me`'s `badge_count`, and a blur produces `read_cursor_set`.
+4. ~~**`/me`.**~~ **Done in both shells**: the badge is `/me`'s `badge_count`, the per-window
+   counters land on their windows, opening a window POSTs the cursor for its newest row, and
+   the thread pages back with `?before=` until a short page ends it. *Left*: the live
+   `window_counts` / `read_cursor_set` pushes are not folded in yet, so a badge that moves
+   while the socket is open still needs a reload.
 5. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
    cache with Range. *Done when*: pasting an image uploads it, posts the link, and the preview
    renders from local cache with no reload.
@@ -215,7 +225,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 49 tests: 43 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 63 UI tests
+npm --prefix ui test                         # 70 UI tests
 npm --prefix ui run build                    # tsc --noEmit + vite
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
@@ -225,6 +235,7 @@ cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)
 cargo run -p tazzina -- --server http://localhost:4000 send '#tazzina' 'ciao'
+cargo run -p tazzina -- --server http://localhost:4000 history '#tazzina' --limit 3
 cargo run -p tazzina -- --server http://localhost:4000 op '#tazzina' tazzina --watch 2000
 cargo run -p tazzina -- --server http://localhost:4000 halfop '#tazzina' tazzina
 cargo run -p tazzina -- --server http://localhost:4000 ban '#tazzina' '*!*@evil.example'

@@ -81,6 +81,33 @@ struct MembersArgs {
     channel: String,
 }
 
+#[derive(Deserialize)]
+struct MeArgs {
+    server: String,
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct HistoryArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    /// Id cursors, exactly as `Page` spells them: one at a time.
+    before: Option<i64>,
+    after: Option<i64>,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct CursorArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    message_id: i64,
+}
+
 /// The relay's handshake: the token stays on this side of the loopback, which is
 /// the whole reason the webview does not open the socket itself.
 #[derive(Deserialize)]
@@ -113,6 +140,9 @@ async fn main() -> Result<()> {
         .route("/dev/boot", post(boot))
         .route("/dev/send", post(send))
         .route("/dev/members", post(members))
+        .route("/dev/me", post(me))
+        .route("/dev/history", post(history))
+        .route("/dev/read_cursor", post(read_cursor))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());
@@ -171,6 +201,41 @@ async fn send(Json(args): Json<SendArgs>) -> Result<Json<Value>, Failure> {
     Ok(Json(json!({ "row": row })))
 }
 
+/// `GET /me`: the badge, the per-window counters and the read cursors.
+async fn me(Json(args): Json<MeArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let payload = rest.me().await.map_err(Failure::rest)?;
+    Ok(Json(payload))
+}
+
+/// One page of scrollback, newest first.
+async fn history(Json(args): Json<HistoryArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let rows = rest
+        .history(
+            &args.network,
+            &args.channel,
+            tazzina_core::rest::Page {
+                before: args.before,
+                after: args.after,
+                limit: args.limit,
+            },
+        )
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(json!(rows)))
+}
+
+/// `POST …/read-cursor`: the one write a scrollback needs.
+async fn read_cursor(Json(args): Json<CursorArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .read_cursor(&args.network, &args.channel, args.message_id)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
+}
+
 async fn members(Json(args): Json<MembersArgs>) -> Result<Json<Value>, Failure> {
     let rest = client(&args.server)?.with_token(args.token);
     let list = rest
@@ -227,10 +292,32 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
     let user_topic = event::user_topic(&args.user);
     let mut next_ref = 1usize;
     let mut joins: Vec<(String, Value)> = vec![(user_topic.clone(), json!({}))];
-    for (slug, channels) in &boot.channels {
-        for channel in channels {
+    // Subscribe to what is drawn, not to what `/boot` happens to list as a
+    // channel: a DM lives only in `heads`, and `$server` is where the client
+    // hears about its own connection. A channel that has never had a line is in
+    // `channels` and must still be joined.
+    for slug in windows_of(&boot) {
+        joins.push((
+            event::channel_topic(&args.user, &slug, "$server"),
+            json!({}),
+        ));
+        let names = boot
+            .channels
+            .get(&slug)
+            .map(|channels| channels.iter().map(|c| c.name.clone()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let history = boot.heads.get(&slug);
+        let mut wanted: Vec<String> = names;
+        if let Some(history) = history {
+            for name in history.keys() {
+                if !wanted.contains(name) {
+                    wanted.push(name.clone());
+                }
+            }
+        }
+        for name in wanted {
             joins.push((
-                event::channel_topic(&args.user, slug, &channel.name),
+                event::channel_topic(&args.user, &slug, &name),
                 json!({}),
             ));
         }
@@ -302,6 +389,17 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
             }
         }
     }
+}
+
+/// Every network slug `/boot` mentions, in a stable order.
+fn windows_of(boot: &tazzina_core::wire::Boot) -> Vec<String> {
+    let mut slugs: Vec<String> = boot.networks.iter().map(|n| n.slug.clone()).collect();
+    for slug in boot.channels.keys().chain(boot.heads.keys()) {
+        if !slugs.contains(slug) {
+            slugs.push(slug.clone());
+        }
+    }
+    slugs
 }
 
 fn client(server: &str) -> Result<Rest, Failure> {

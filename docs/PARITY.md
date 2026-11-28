@@ -1,0 +1,200 @@
+# PARITY — grappa (server) vs tazzina (client)
+
+## 0. What this is, how it was derived, and what it leaves out
+
+A feature-parity inventory of what the grappa bouncer offers a client, against what
+`tazzina` does with it today. Written 2026-11-28.
+
+Read directly for this file, never quoted from memory:
+
+- `/tmp/router.ex`, 896 lines — grappa's Phoenix router, the authoritative route list.
+  Cited as **bare line numbers** (`315`), which name a route or the comment above it.
+- `/tmp/CLIENT_PROTOCOL.md`, 2427 lines — grappa's client protocol. Cited as **`§N`**
+  (`§5i`); every § cited is one of 4a–4n, 5a–5m, 6, 6a, 7, 8a–8f, 9, 9a, or 1–3.
+- The repo at `HEAD 3aa30de` **plus the uncommitted working-tree edits present at
+  2026-11-28 14:12 UTC** — `rest.rs`, `wire.rs`, `tazzina-serve/main.rs`,
+  `src-tauri/lib.rs`, `ui/src/{App.tsx,api.ts,thread.ts}` and the components around the
+  thread. The tree was being edited while it was read, so every tazzina claim names the
+  file and function it rests on, and each was re-checked against that minute's code.
+- `docs/STATE.md` for what the project already knows about itself.
+
+Two rules. **"What tazzina does today" is read off the code**, and a capability that exists
+in the library with no UI path reaching it says so. **No shape is guessed**: where the
+protocol document states none, the cell says so instead of inventing one.
+
+Dropped as out of scope, with the reason:
+
+- **Loopback admin** — `POST /admin/reload`, `POST /admin/cic-bundle-changed` (142–143).
+  The `:admin` pipeline is a transport-peer gate for `docker exec`, not a client surface.
+- **Operator console** — the `GrappaWeb.Admin` scope, 156–256 (overview, visitors,
+  sessions, db_latency, network/server/featured CRUD, reaper, circuit, users, credentials,
+  settings, uploads, session_log, ws_presence, vhosts). `:authn + :admin_authn` needs
+  `is_admin` **and** a full session, and §7 says a per-client token answers
+  `403 client_token_scope` there — no third-party client can reach it by design.
+- **Test-only routes** — `POST …/read-cursor/force`, `POST …/e2e/inbox/expire` (868–876),
+  compile-gated to `:dev`/`:test`; the prod release does not contain them (872–873).
+- **Embedded SPA** — `GET /service-worker.js`, `GET /*path` (893–894): the reference web
+  app's own bundle, not a wire contract. `GET /healthz` (136) is a probe, not a feature.
+
+## 1. REST feature areas
+
+| area | what grappa offers (route + §) | what tazzina does today | gap | effort |
+|---|---|---|---|---|
+| config | `GET /api/config` (315): `server`, `version`, `protocol_version`, `min_protocol_version`, `push_content_encoding` (§1) | `rest.rs::config`; CLI `config` prints the unmet floors from `proto.rs::FEATURES`; the door's "Verifica server" chip prints version/protocol/floor/push (`api.ts::probe`) | the UI path only displays them: no component gates a feature on `protocol_version`, so an old server is used as if it were current | S |
+| login / tokens | `POST /auth/login` (278), `/auth/totp/verify` (279), passkeys (280–283), `DELETE /auth/logout` (404), `/me/client-tokens` GET/POST/DELETE (356–358), `POST /me/share-token` (371); §7 | `rest.rs::login`, with `202 two_factor_required` surfaced as an error; the door offers a per-client token or nick+password; CLI `login` writes the bearer to a token file | no logout call at all (TopBar "Esci" only returns to the door) and no TOTP/passkey path, so a second-factor account needs a token minted elsewhere | M |
+| me (badge/unread/cursors) | `GET /me` (420) answers `badge_count`, `unread_counts`, `read_cursors` in bulk (§6a) | `rest.rs::me`/`me_state` → `api.ts::me`, fetched once per session start: `App.tsx` sets the TopBar badge and folds per-window counters in with `thread.ts::withUnread`; opening a window posts `…/read-cursor` at its newest id and clears the counter locally (`App.tsx::onRead`) | the counters are a boot snapshot: `window_counts` and `read_cursor_set` are dropped, so they do not move until the next reload, and `severity`/`mentions` collapse to one boolean | M |
+| boot | `GET /boot` (437): networks + channels + newest page per channel, the two-request cold boot (§6a) | `rest.rs::boot` → `boot.ts::conversationsFromBoot`, called by the door before entering the chat | no reconnect backfill in the app: only `tazzina history --after` can resume a gap, so a dropped socket leaves a hole the UI never fills | S |
+| networks / session | `GET /networks` (576), `PATCH /networks/:slug` (665), `/identity` (672), `/profile` (679), `/keep_nick` (686), `/perform` (758–759), `/password` (766), `/server_pass` (774–775), `POST /nick` (813), `POST /session/networks` (418), `DELETE /session/networks/:slug` (398); §4e, §4n | `boot.ts` reads `id`, `slug`, `nick`, `connection_state`, `connection`; there is no request method for any of the routes beyond the reads inside `/boot` | the app cannot attach, park, reconnect or detach a network, edit identity/perform, set server_pass, or change nick | L |
+| channels (join/part/topic/list/directory/featured) | `GET/POST /channels` (777–778), `DELETE /channels/:channel_id` (779), `POST …/topic` (780), `GET /directory` + `POST /directory/refresh` (790–791), `GET /featured` (794) | windows come from `/boot.channels` plus any DM name found in `/boot.heads`; `/topic` works through the WS verb (`command.rs::Topic` → `topic_set`/`topic_clear`); no REST call for list/join/part/directory/featured | there is no way to open a channel the account is not already in and no way to part one: the window set is frozen at boot | M |
+| messages (send/page back/page by time/count) | `POST …/messages` (797, §5a), `GET …/messages` with id cursors and `before_time`/`after_time`/`around_time` (§5i), `GET …/messages/count?after=&cap=` (§5e) | send is live (`rest.rs::send_message` ← `App.tsx::onSend`); paging back is wired: `history` with `before` + `limit: 50`, reversed and deduped by `thread.ts::threadPage`, behind a "Carica i precedenti" button (`MessageList.tsx`) | `Page` builds id cursors only, so `before_time`/`after_time`/`around_time` are unreachable, and the app neither resumes a gap (`?after=`, CLI-only) nor measures one (`/messages/count`) | M |
+| members | `GET …/members` (808); `members_seeded` on 366 RPL_ENDOFNAMES (§9) | `App.tsx` fetches members once per window at session start (`api.ts::members` → `membersFrom`); live `join`/`part`/`quit`/`kick`/`mode` rows keep it in step (`live.ts::applyLive`) | the list is seeded once and never re-seeded — `members_seeded` is dropped, and a rename does not migrate the row (`live.ts` tests `row.kind === 'nick'`, `wire.rs` spells it `nick_change`) | S |
+| uploads / media | `POST /api/uploads` (603), `POST /api/uploads/encrypted` (607, §4k), `GET /uploads/:slug` (658, no auth), `POST /themes/background` (614); caps are readable but not actionable (§8b) | nothing: no upload method in `rest.rs`; `MessageList.tsx` renders `attachment`, whose only producer is `demo.ts` | no upload and no preview: a real session cannot send a file, and an inbound upload link stays plain text | L |
+| DCC | `GET /networks/:id/dcc_offers` (750), `POST …/:offer_id/accept` (751), `DELETE …/:offer_id` (752), `GET /dcc_files/:slug` (659), `GET/PUT /dcc-auto-accept` (841–842); §4b, §4c | `event.rs` classifies `dcc_offer` (not `dcc_offer_resolved`); no REST method and no UI | an offer arrives and nothing is drawn, so the hold expires with the peer unanswered | L |
+| ignore | `GET/POST /ignores` (827–828), `DELETE /ignores/:mask?text_pattern=` (829); an entry is a mask+text PAIR (§8c) | nothing | no ignore list: the server drops matching traffic, but a rule cannot be seen, added or removed from the app | S |
+| notify / highlights | `GET/POST /notify` (818–819), `DELETE /notify/:nick` (820), `DELETE /notify` (821); `mentions_bundle` with `id`/`dm_with` (§5g), `truncated` (§5j), muted-aware (§5k); `notify_list` (§9) | nothing: no watch list, and `mentions_bundle` is dropped by `live.ts` | coming back from away shows no mention digest and no presence list, so the away summary is the user's memory | M |
+| archive | `GET /archive` (810), `DELETE /archive/:target` (811); entries carry `target`, `kind`, `last_activity` (`row_count` removed at v8, §2b); `archive_changed`/`archive_purged` (§9) | `event.rs` classifies `archive_changed`; no REST method and no pane | a parted channel simply disappears from the app: nothing lists or purges what was archived | M |
+| settings | per-key `/me/settings/*` for 13 surfaces (445–544): `display_prefs` with eight keys (§8a), `command-counts` (§8f), `auto_away_debounce_seconds` (§8e), reasons (§4d), nick suffix (§4d-bis), aliases, vhost, ban mask; `GET /api/server-settings` (592, §8b); notification prefs (445–446) | the door shows `push_content_encoding` and nothing else; the TopBar gear button has no handler | no preference is read or written, so a display choice cannot outlive the tab or follow the account | M |
+| push notifications | `GET /push/vapid-public-key` (301), `GET/POST/PATCH/DELETE /push/subscriptions` (583–588), the INVITE push (§4h), `push_content_encoding` as the capability (§1) | `probe` prints the encoding in a chip; there is no subscription, no service worker and no permission request | nothing is ever pushed, so a mention while the window is closed is silent (STATE.md §7 item 6) | L |
+| e2e | 18 per-network routes: send/inbox/ack/keys/claim/copies/list (728–740), requests ask/accept/refuse/dismiss (744–748); 6 pairing routes (378–383); events `e2e_message`, `e2e_incoming(_lost)`, `e2e_request(_gone)`, `e2e_send_dropped`, `e2e_pairing_*` (§4f, §4g, §4i, §4l); encrypted upload (§4k) | `event.rs` classifies `e2e_message`; `live.ts` drops it; no vodozemac, no device registration, no key material | the relay half has no client half — nothing is sealed, queued, acked or paired (STATE.md §7 item 7) | L |
+| themes | `GET /themes`, `GET /me/themes`, `POST /themes`, `GET /themes/:id`, `PATCH/DELETE`, `publish`/`unpublish`/`copy` (553–571), `GET/PUT /me/theme` (573–574), `GET /themes/backgrounds` (559), `GET /themes/unpublished` (565) | six palettes in `theme.ts`, persisted in `localStorage` and applied by `applyTheme`; screenshots pin them with `?theme=` | the choice lives in one browser profile on one device, and `/me/theme` is never called | M |
+| avatars / profile | `PUT /avatar` (852), `DELETE /avatar` (690), `GET /networks/:id/peer_avatar/:slug` (698), `PATCH /profile` (679), `whois_avatar_ready` carries the route (§9) | `Avatar.tsx` draws a deterministic gradient monogram from the window or nick name | every avatar is synthetic — no upload, no fetch — so a peer's real avatar never appears | M |
+| invites | `DELETE /invites/:channel_id` (788, refusing the offer), the `invite` verb with `invite_ack` (§9), an inbound INVITE opening a `window_invited` window and raising a push (§4h) | CLI `invite` sends the verb (`main.rs::Command::Invite`); the webview has no invite command and drops `window_invited` | an inbound invite is invisible in the app, so it can only be answered from another client | S |
+
+Shape not documented in CLIENT_PROTOCOL for these, so their rows cite the route alone:
+`/themes*` and `/me/theme`, `/avatar`, `peer_avatar`, `/profile`, `/notify*`, `/ignores` GET,
+the `/archive` envelope, `/directory`, `/featured`, `/push/*`, the plain `POST /api/uploads`,
+`POST /channels`, `POST /nick`, `POST /session/networks`.
+
+## 2. The WebSocket side
+
+`CLIENT_PROTOCOL.md` documents **events**, not the verb vocabulary: the `do_handle_in/3`
+payloads are not in it (§9a scopes itself to event kinds, and §6 documents only the
+`rate_limited` refusal). Everything below about verbs therefore comes from `command.rs`,
+which read them off `grappa_channel.ex` (STATE.md §3), plus §5c for `banlist`.
+
+Every verb is a push on the **user** topic answered `{:reply, :ok}` or
+`{:error, %{error: …}}`; the effect is a later row on the channel topic, never the reply.
+`App.tsx::onVerb` discards the reply, so a refusal is currently silent for every verb.
+
+| verb | what grappa offers (payload + §) | what tazzina does today | gap | effort |
+|---|---|---|---|---|
+| `op` | `{network_id, channel, nicks}`; effect as a `:mode` row with `meta.member_modes` (§5m) | `/op` in `slash.ts`, member menu in `members.ts`, CLI `op`; `live.ts` applies `meta.member_modes` | refusal tokens (`forbidden`, `not_explicit`, `no_session`) are never read, so a refused op looks like a no-op | S |
+| `deop` | same shape, minus the mode | same three doors | same silence on refusal | S |
+| `halfop` | no such verb upstream: `mode` with `+h` (`command.rs::Grant::Halfop`) | `/halfop`, menu, CLI; `mode` letters carried in `meta.modes` (§5d) | a refusal is server text, which by the rule §4j states for a 401 lands on `$server` — never joined, so it cannot be shown | S |
+| `dehalfop` | `mode` with `-h` | as above | as above | S |
+| `voice` | `{network_id, channel, nicks}` | `/voice`, menu, CLI | same silence on refusal | S |
+| `devoice` | same | same | same | S |
+| `kick` | `{network_id, channel, nick, reason}`, reason being a sentence | `/kick nick motivo` keeps the raw tail as the reason (`slash.ts`); menu sends an empty reason | being kicked yourself is not acted on: `kicked` is dropped, so the window stays open | S |
+| `ban` | `{network_id, channel, mask}`; a bare nick is expanded server-side | `/ban` and the menu expand to `nick!*@*` client-side (`slash.ts::maskOf`) | the list behind the verb is unreadable: §5c's `banlist` verb is not implemented, so `unban` needs a mask the app cannot show | S |
+| `unban` | `{network_id, channel, mask}` | `/unban` and CLI | no `+b` list to pick a mask from | S |
+| `mode` | `{network_id, target, modes, params}`; `target` may be a nick | `/mode` always targets the current window (`slash.ts`), so a nick target is unreachable from the UI; the CLI takes any target | a member's own modes cannot be set from the app, only a channel's | S |
+| `topic` → `topic_set`/`topic_clear` | `{network_id, channel, text}`; empty text clears it | `/topic testo` and bare `/topic` to clear; header updated from the `:topic` message row | the `topic_changed` event that also carries this is dropped, so one of the two carriers is unused | S |
+
+`invite` and `raw` exist in the CLI only: `command.rs::from_json` refuses them, so the
+webview cannot send a line it composed itself.
+
+### Push events (every `kind` in §9)
+
+| event | what grappa offers (topic + §) | what tazzina does today | gap | effort |
+|---|---|---|---|---|
+| `archive_changed` | user; refetch the archive listing | classified in `event.rs`, dropped by `live.ts` | nothing to refetch into: no archive pane exists | S |
+| `archive_purged` | user; one target's archived rows were deleted | dropped | as above | S |
+| `auto_away_debounce_changed` | user; the subject's auto-away window changed (§8e) | dropped | no setting is rendered from it | S |
+| `auto_away_reason_changed` | user; `null` means the built-in text (§4d) | dropped | as above | S |
+| `away_nick_suffix_changed` | user; `null` means the rename is off (§4d-bis) | dropped | the decorated nick is rendered as-is, with no explanation | S |
+| `away_confirmed` | user; upstream acked an AWAY/BACK | dropped | no presence UI to confirm | S |
+| `banlist_bundle` | requester; one list, `mode` names which (§5c) | dropped; the `banlist` verb is not sent | no ban list exists in the app | S |
+| `bundle_hash` | user; a new front-end bundle is live | dropped | irrelevant until the app self-updates | S |
+| `channel_created` | channel; 329 RPL_CREATIONTIME | classified, dropped; `wire::Channel` has no creation time | the window cannot show when the channel was made | S |
+| `channel_modes_changed` | channel; the channel's mode set (§5d) | classified, dropped | no mode indicator in the header | S |
+| `channels_changed` | user; the active channel set changed | dropped | a channel joined elsewhere never appears | M |
+| `connection_progress` | user; `connecting`/`connected` badge | dropped | the sidebar's connection state is whatever `/boot` said | S |
+| `connection_state_changed` | user; refresh `GET /networks` | dropped | a network that drops keeps showing its boot state | S |
+| `dcc_offer` | user; an offer awaiting consent, `offer_id`/`from`/`filename`/`size` (§4b) | classified, dropped; no `GET …/dcc_offers` to recover the cold path | the prompt never appears and the hold expires | M |
+| `dcc_offer_resolved` | user; `accepted`/`refused`/`expired` (§4b) | dropped | as above | S |
+| `directory_complete` | user; the `/LIST` scan finished | dropped | no directory pane | S |
+| `directory_failed` | user; the scan failed or timed out | dropped | as above | S |
+| `directory_progress` | user; scan progress count | dropped | as above | S |
+| `e2e_incoming` | user; a multi-line encrypted message began (§4l) | dropped | no reassembly state to fill | L |
+| `e2e_incoming_lost` | user; it will not reach the named device (§4l) | dropped | as above | L |
+| `e2e_message` | user; one whole encrypted message for one device, queued until acked (§4f, §4l) | classified, dropped; `live.ts` has no branch and no inbox `ack` is possible | the decryption half does not exist, so the payload is unreadable anyway | L |
+| `e2e_pairing_closed` | user; `closed`/`expired`/`replaced` (§4g) | dropped | no pairing flow | L |
+| `e2e_pairing_message` | user; `seq` posted, payload fetched separately (§4g) | dropped | as above | L |
+| `e2e_pairing_offered` | user; a rendezvous opened, with code and `expires_at` (§4g) | dropped | as above | L |
+| `e2e_request` | user; an ask to start an encrypted chat, or its answer (§4i) | dropped | no consent UI | M |
+| `e2e_request_gone` | user; answered, dismissed, cancelled or expired (§4i) | dropped | as above | S |
+| `e2e_send_dropped` | user; `late`/`send_failed`/`session_ended` (§4f) | dropped | nothing to report a drop to | S |
+| `invite_ack` | user; 341 RPL_INVITING, an INVITE the ircd accepted | dropped; only the CLI sends `invite` | a CLI invite is not confirmed in the UI (no UI invite exists) | S |
+| `isupport_changed` | user; the network's 005 set, `chanmodes_a`, `list_modes_queryable` (§5c) | dropped; `live.ts::RANKS` hard-codes `~&@%+` | the prefix set is never learned, so a network with other prefixes is mis-ranked | S |
+| `join_failed` | user; the window reached `:failed`, with reason + numeric | classified, dropped | a join that fails leaves no trace anywhere | S |
+| `joined` | user; the window reached `:joined` | classified, dropped; no window is created from an event | nothing can join, so nothing can confirm a join either | M |
+| `keep_nick_changed` | user; the per-network keepnick value (§4n) | dropped | no switch to reflect | S |
+| `kicked` | user; `:kicked` with `by` + reason | classified, dropped | an own kick leaves the window open and writable | S |
+| `links_bundle` | requester; `/LINKS` answer | dropped; no `/links` command | `/links` is unreachable | S |
+| `lusers_bundle` | user; `/LUSERS`, also emitted unsolicited at connect (§4) | dropped | `/lusers` is unreachable | S |
+| `members_seeded` | channel; pre-sorted member list on 366 (§9) | dropped | the rail is seeded once at session start and never corrected by NAMES | S |
+| `mentions_bundle` | user; away digest, `id`+`dm_with` (§5g), `truncated` (§5j) | dropped | no digest and no marker that one was truncated | M |
+| `message` | channel; a scrollback row, `dm_with` from v36 (§5h) | the only kind `live.ts` acts on: appends `privmsg`/`action`, and maintains members from `join`/`part`/`quit`/`kick`/`mode`, topic from `topic` | only rows for a window already open are kept; DMs and `$server` are never joined, so their rows never arrive | M |
+| `names_reply` | requester; `/NAMES` answer | dropped; no `/names` command | `/names` is unreachable | S |
+| `network_attached` | user; a binding joined the session (§4e) | dropped | a network attached elsewhere never appears | S |
+| `network_detached` | user; a binding left the session (§4e) | dropped | a detached network keeps its rows and windows until reload | S |
+| `no_such_nick` | user; 401 from something sent to `nick` (§4j) | dropped | a message to a nick that is not there is not reported | S |
+| `notify_list` | user; the subject's watch list | dropped | no list to render | S |
+| `own_nick_changed` | user; our own nick changed, by `network_id` | dropped | the app keeps showing the nick `/boot` reported | S |
+| `peer_away` | user; a peer's away text | dropped | no away indicator | S |
+| `presence_changed` | user; our own presence/away changed | dropped | nothing shows our own away state | S |
+| `presence_error` | user; `ERR_MONLISTFULL`, `ERR_TOOMANYWATCH` | dropped | no watch list to reject | S |
+| `presence_snapshot` | user; cold-join presence, this socket only | dropped | `GrappaWindow.presence` is always `null` outside the demo | S |
+| `query_windows_list` | user; the full DM window list (§5f) | dropped | a DM closes elsewhere and the app keeps the window | S |
+| `quit_part_reason_changed` | user; `null` is a meaning (§4d) | dropped | no setting to display | S |
+| `read_cursor_set` | channel; `last_read_message_id` + badge count, also emitted after a 201 send (§5a); a DM needs its query window or answers 422 (§5l) | dropped; `event.rs` classifies `read_cursor`, a kind the server never sends (§9) | a cursor moved on another device is invisible, so the badge would be wrong even if read | M |
+| `recover_progress` | user; ghost-recovery progress | dropped | no recovery UI | S |
+| `recover_result` | user; `succeeded`/`failed` + reason | dropped | as above | S |
+| `server_reply` | requester; MOTD and other server text | dropped | no `/motd` and no server window | S |
+| `server_settings_changed` | user; operator-owned settings (§8b, §8e) | dropped | nothing operator-owned is rendered | S |
+| `session_identity_changed` | user; the NickServ verdict, gate on `identified` (§4) | classified, dropped | identity is never shown, so `+r` misreadings cannot happen and cannot be fixed either | S |
+| `supported_umodes_changed` | user; the ircd's umode letters | dropped | no umode editor | S |
+| `topic_changed` | channel; the channel topic changed | classified, dropped; the header is fed by the `:topic` row instead | the event that exists for exactly this is unused | S |
+| `umode_changed` | user; our own modes | dropped | as above | S |
+| `web_session_severed` | user; the flood ladder severed this bearer (§6) | dropped | the socket closes and the app treats it as a network blip, not a re-auth | S |
+| `who_reply` | requester; `/WHO` answer | dropped | `/who` is unreachable | S |
+| `whois_avatar_ready` | user; a peer avatar finished caching, with its route | classified, dropped; `Avatar.tsx` draws a monogram | the route is discarded, so a cached avatar is never shown | S |
+| `whois_bundle` | requester; `/WHOIS` answer | dropped | no `/whois` in the app or the CLI | M |
+| `whowas_bundle` | requester; `/WHOWAS` answer | dropped | no `/whowas` | S |
+| `window_counts` | channel; unread + mention counts for the window | classified, dropped; `live.test.ts` asserts it is untouched | the sidebar counter cannot move without a reload | M |
+| `window_invite_declined` | user; drop the `:invited` banner | dropped | nothing to clear | S |
+| `window_invited` | user; an inbound INVITE opened a not-joined window (§9, §4h) | classified, dropped | the invitation is invisible, and its push is never registered either | M |
+| `window_pending` | user; a join is in flight | classified, dropped | no pending state to draw | S |
+
+Note on `event.rs::HANDLED`: it lists `nick_change` and `read_cursor`, neither of which is
+an event kind in §9 (`nick_change` is a `message.kind`, §9a; the event is
+`read_cursor_set`), so two of its 17 entries match nothing the server sends.
+
+## 3. Order of work
+
+Five gaps to close first, because a human typing in the app meets them today. Each is
+one line of acceptance.
+
+1. **Window state on the user topic, and a way to join.** `joined`, `join_failed`,
+   `kicked`, `window_pending`, `window_invited` are dropped and `POST /channels` is never
+   called, so the window set is whatever `/boot` said. *Accept: `/join #nuovo` draws the
+   window on `window_pending`, fills it on `joined`, and a `kicked` on yourself closes it.*
+2. **Subscribe to what is drawn.** Both shells join the user topic plus `boot.channels`
+   only (`tazzina-serve/src/main.rs::relay`, `src-tauri/src/lib.rs::relay`), while
+   `boot.ts` creates DM windows from `heads` — so a DM window exists and never speaks.
+   *Accept: a DM window from `/boot` receives its next message live, and so does `$server`.*
+3. **Refusals reach the thread.** `App.tsx::onVerb` throws the reply away and
+   `web_session_severed` is dropped, so a refused verb and a severed bearer both look like
+   nothing happening. *Accept: a verb the server refuses (`forbidden`), a `429
+   rate_limited`, and a `web_session_severed` each leave one visible row; the last returns
+   to the door.*
+4. **Counters that move without a reload.** `/me` is read once per session and
+   `window_counts` / `read_cursor_set` are dropped, so the badge is a boot snapshot.
+   *Accept: a message arriving in a background window raises its counter and the badge, and
+   a cursor moved on another device lowers them, with no reload.*
+5. **A member list the socket keeps honest.** Seeded once at session start: `members_seeded`
+   is dropped, and the rename branch tests `row.kind === 'nick'` while `wire.rs` spells it
+   `nick_change`. *Accept: a peer's rename updates their row, and a 366 re-seeds the list.*
+
+Two gaps recorded above were closed in the working tree while this file was written: paging
+back (`MessageList.tsx`'s "Carica i precedenti") and read state (`App.tsx::onRead`).

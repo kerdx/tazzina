@@ -60,7 +60,8 @@ pub const HANDLED: &[&str] = &[
     "channel_created",
     "channel_modes_changed",
     "window_counts",
-    "read_cursor",
+    // §9: the push is `read_cursor_set`; `read_cursor` is the REST write's name.
+    "read_cursor_set",
     // membership and identity
     "nick_change",
     "session_identity_changed",
@@ -110,6 +111,20 @@ impl Event {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_classified_events_are_spelled_the_way_the_server_pushes_them() {
+        // §9's table is the authority: `read_cursor_set` (not `read_cursor`,
+        // which is the REST write) and `nick_change` as a message kind.
+        let read = Event::decode(&json!({"kind": "read_cursor_set"})).unwrap();
+        assert!(read.is_handled());
+        let nick = Event::decode(&json!({"kind": "nick_change"})).unwrap();
+        assert!(nick.is_handled());
+        // The REST write's name is not the push's name: a client that listens
+        // for `read_cursor` hears nothing, which is why the test exists.
+        let rest = Event::decode(&json!({"kind": "read_cursor"})).unwrap();
+        assert!(!rest.is_handled());
+    }
 
     #[test]
     fn topics_are_user_rooted_and_fold_the_channel_segment() {

@@ -1,4 +1,4 @@
-import type { WireBoot } from './boot';
+import type { WireBoot, WireRow } from './boot';
 
 export interface Probe {
   server: string;
@@ -70,3 +70,51 @@ export const members = (server: string, token: string, network: string, channel:
     network,
     channel,
   });
+
+/** `GET /me`: the badge, the per-window counters and the read cursors. */
+export interface Unread {
+  messages?: number;
+  events?: number;
+  mentions?: number;
+  severity?: string;
+}
+
+export interface Me {
+  id?: string;
+  name?: string;
+  kind?: string;
+  badge_count?: number;
+  /** `slug → window → counters`, exactly as the server keys it. */
+  unread_counts?: Record<string, Record<string, Unread>>;
+  read_cursors?: Record<string, Record<string, number>>;
+}
+
+export const me = (server: string, token: string) => call<Me>('me', { server, token });
+
+/**
+ * One page of scrollback, **newest first**. One cursor at a time: the server
+ * answers 400 to two of `before`/`after` together, so the caller picks one.
+ */
+export const history = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  page: { before?: number; after?: number; limit?: number },
+) =>
+  call<WireRow[]>('history', {
+    server,
+    token,
+    network,
+    channel,
+    ...page,
+  });
+
+/** `POST …/read-cursor`: the only write paging back needs. */
+export const readCursor = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  messageId: number,
+) => call<unknown>('read_cursor', { server, token, network, channel, message_id: messageId });

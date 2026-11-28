@@ -65,6 +65,65 @@ pub struct Channel {
     pub source: Option<String>,
 }
 
+/// `GET /me` — the subject and its unread state, in one request.
+///
+/// The three maps are keyed the same way (`slug → window → …`), and the shape is
+/// the one the server answered with, not a guess: `read_cursors` holds message
+/// ids, `unread_counts` holds the four counters a badge is painted from. A
+/// window with no history is absent from both, rather than mapped to zero.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Me {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Every window's unread state, folded into one number.
+    #[serde(default)]
+    pub badge_count: i64,
+    #[serde(default)]
+    pub unread_counts: BTreeMap<String, BTreeMap<String, Unread>>,
+    #[serde(default)]
+    pub read_cursors: BTreeMap<String, BTreeMap<String, i64>>,
+    /// `{networks: […], available_networks: […]}`: kept raw, because a client
+    /// that does not use a field should not lose it.
+    #[serde(default)]
+    pub home_data: Value,
+}
+
+impl Me {
+    /// `read_cursors[slug][window]`, when the server has one.
+    pub fn read_cursor(&self, slug: &str, window: &str) -> Option<i64> {
+        self.read_cursors.get(slug)?.get(window).copied()
+    }
+
+    /// `unread_counts[slug][window]`, or the zero shape when the window is new.
+    pub fn unread(&self, slug: &str, window: &str) -> Unread {
+        self.unread_counts
+            .get(slug)
+            .and_then(|windows| windows.get(window))
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+/// One window's counters. `severity` is the server's own word (`none`, `low`,
+/// `mention`, …); it is carried, never interpreted.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Unread {
+    #[serde(default)]
+    pub messages: i64,
+    #[serde(default)]
+    pub events: i64,
+    #[serde(default)]
+    pub mentions: i64,
+    #[serde(default)]
+    pub severity: String,
+}
+
+
+
 /// One scrollback row (`ScrollbackWireT`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Row {
@@ -351,6 +410,41 @@ mod tests {
             assert_eq!(back, kind, "{text}");
         }
     }
+    #[test]
+    fn me_carries_the_badge_and_per_window_counters() {
+        // This body is a copy of what `GET /me` answered against a local grappa,
+        // field for field; the decoder is not allowed to need more than it says.
+        let me: Me = serde_json::from_value(serde_json::json!({
+            "id": "ff3ef854",
+            "name": "tazzina",
+            "kind": "user",
+            "badge_count": 3,
+            "unread_counts": {"azzurra": {"#tazzina": {
+                "messages": 2, "events": 1, "severity": "mention", "mentions": 2
+            }}},
+            "read_cursors": {"azzurra": {"#tazzina": 61}},
+            "home_data": {"networks": [], "available_networks": []}
+        }))
+        .unwrap();
+
+        assert_eq!(me.badge_count, 3);
+        assert_eq!(me.read_cursor("azzurra", "#tazzina"), Some(61));
+        let unread = me.unread("azzurra", "#tazzina");
+        assert_eq!(unread.messages, 2);
+        assert_eq!(unread.events, 1);
+        assert_eq!(unread.mentions, 2);
+        assert_eq!(unread.severity, "mention");
+        // A window the server has never counted is zero, not an error.
+        assert_eq!(me.unread("azzurra", "#altra"), Unread::default());
+        assert_eq!(me.read_cursor("azzurra", "#altra"), None);
+    }
+
+    #[test]
+    fn a_me_body_without_the_maps_still_decodes() {
+        let me: Me = serde_json::from_value(serde_json::json!({"kind": "visitor"})).unwrap();
+        assert_eq!(me.badge_count, 0);
+        assert!(me.unread_counts.is_empty());
+    }
 }
 
 /// `AuthJSONSubjectWire`: who the bearer belongs to.
@@ -379,4 +473,5 @@ impl Subject {
             _ => None,
         }
     }
+
 }

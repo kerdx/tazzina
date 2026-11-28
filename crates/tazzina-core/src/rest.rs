@@ -17,7 +17,7 @@ use thiserror::Error;
 use url::Url;
 
 use crate::proto::ServerConfig;
-use crate::wire::{Boot, Subject};
+use crate::wire::{Boot, Me, Row, Subject};
 
 /// The header the server's `:api` pipeline reads on every request.
 pub const CLIENT_ID_HEADER: &str = "x-grappa-client-id";
@@ -231,6 +231,37 @@ impl Rest {
         self.get_value("/me").await
     }
 
+    /// The same request, decoded: the badge, the per-window counters and the
+    /// read cursors. Two decoders over one body would drift, so this one reads
+    /// what `me` returns.
+    pub async fn me_state(&self) -> Result<Me, RestError> {
+        let value = self.me().await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /networks/:slug/channels/:channel_id/messages` — one page of
+    /// scrollback, **newest first**, as a bare array of rows.
+    ///
+    /// One cursor at a time: the server answers `400` to any two of `before`,
+    /// `after`, `around`, `before_time`, `after_time`, `around_time` together.
+    /// Paging back is `before = <oldest id you hold>`; resuming a gap is
+    /// `after = <newest id you hold>`.
+    pub async fn history(
+        &self,
+        network: &str,
+        channel: &str,
+        page: Page,
+    ) -> Result<Vec<Row>, RestError> {
+        let path = format!(
+            "/networks/{}/channels/{}/messages{}",
+            escape_path(network),
+            escape_path(channel),
+            page.query()
+        );
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// Networks + channels + the newest page of each, in one request.
     pub async fn boot(&self) -> Result<Boot, RestError> {
         let value = self.get_value("/boot").await?;
@@ -288,6 +319,41 @@ impl Rest {
         );
         self.post_value(&path, serde_json::json!({ "message_id": message_id }))
             .await
+    }
+}
+
+/// One page of scrollback. At most one cursor is set; `limit` is capped by the
+/// server at 200, and a new client asks for less than that.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Page {
+    /// Rows older than this id — paging back.
+    pub before: Option<i64>,
+    /// Rows newer than this id — resuming a gap after a reconnect.
+    pub after: Option<i64>,
+    pub limit: Option<u32>,
+}
+
+impl Page {
+    /// The query string, leading `?` included, or an empty string.
+    ///
+    /// Only the id cursors are built: the time ones (§5i) are for a client that
+    /// speaks IRCv3 `draft/chathistory`, which this one does not yet.
+    pub fn query(self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(before) = self.before {
+            parts.push(format!("before={before}"));
+        }
+        if let Some(after) = self.after {
+            parts.push(format!("after={after}"));
+        }
+        if let Some(limit) = self.limit {
+            parts.push(format!("limit={limit}"));
+        }
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", parts.join("&"))
+        }
     }
 }
 
@@ -413,5 +479,17 @@ mod tests {
         );
         // A login reply without a token is not a login reply.
         assert!(serde_json::from_value::<Login>(serde_json::json!({"subject": {}})).is_err());
+    }
+
+    #[test]
+    fn a_page_names_one_cursor_and_a_limit() {
+        // Paging back is `before`, resuming is `after`; both at once is the
+        // 400 the contract documents, so `Page` can only build one by choice.
+        assert_eq!(Page { before: Some(41), ..Page::default() }.query(), "?before=41");
+        assert_eq!(
+            Page { after: Some(7), limit: Some(50), ..Page::default() }.query(),
+            "?after=7&limit=50"
+        );
+        assert_eq!(Page::default().query(), "");
     }
 }

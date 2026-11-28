@@ -90,6 +90,20 @@ enum Command {
         #[arg(long)]
         messages_only: bool,
     },
+    /// One page of scrollback, newest first — the `?before=` door the thread pages with.
+    History {
+        /// Channel, with its `#`: `#tazzina`.
+        channel: String,
+        /// Rows older than this id. One cursor at a time, like the server.
+        #[arg(long, conflicts_with = "after")]
+        before: Option<i64>,
+        /// Rows newer than this id — resuming a gap.
+        #[arg(long)]
+        after: Option<i64>,
+        /// The page size. The server caps it at 200.
+        #[arg(long, default_value_t = 30)]
+        limit: u32,
+    },
     /// Send a PRIVMSG through the REST send door and print the echo row.
     Send {
         /// Channel, with its `#`: `#tazzina`.
@@ -223,6 +237,39 @@ async fn run() -> Result<()> {
             messages_only,
         } => {
             tail(&cli, user.as_deref(), *json, *messages_only).await?;
+        }
+
+        Command::History {
+            channel,
+            before,
+            after,
+            limit,
+        } => {
+            let rest = authed(&cli, &rest).await?;
+            let boot = rest.boot().await.map_err(hint)?;
+            let network = pick_network(&boot, cli.network.as_deref())?;
+            let rows = rest
+                .history(
+                    &network.slug,
+                    channel,
+                    tazzina_core::rest::Page {
+                        before: *before,
+                        after: *after,
+                        limit: Some(*limit),
+                    },
+                )
+                .await
+                .map_err(hint)?;
+            println!("{} rows, newest first", rows.len());
+            for row in rows.iter().rev() {
+                println!(
+                    "{:>8}  {:>6}  {:<12}  {}",
+                    row.id,
+                    row.server_time / 1000,
+                    row.sender,
+                    row.body.clone().unwrap_or_default()
+                );
+            }
         }
 
         Command::Send { channel, text } => {

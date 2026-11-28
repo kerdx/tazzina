@@ -136,3 +136,31 @@ describe('the traffic', () => {
     ).toBe(false);
   });
 });
+
+describe('a rename', () => {
+  it('renames the member on the spelling the server uses', () => {
+    const base = room({ members: [{ nick: 'pippo', mode: '' }] });
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'message',
+        payload: {
+          kind: 'message',
+          message: {
+            id: 99,
+            network: 'azzurra',
+            channel: '#tazzina',
+            server_time: 1795000000,
+            kind: 'nick_change',
+            sender: 'pippo',
+            body: null,
+            meta: { args: ['paperino'] },
+          },
+        },
+      } as unknown as LiveLine,
+      [base],
+      'tazzina',
+    );
+    expect(applied.windows[0].members.map((member) => member.nick)).toEqual(['paperino']);
+  });
+});

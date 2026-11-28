@@ -19,10 +19,10 @@ client that shows a bouncer's windows as conversations.
 
 | piece | state |
 |---|---|
-| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **45 tests, verified end-to-end against a local grappa** |
+| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **49 tests, verified end-to-end against a local grappa** |
 | `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
-| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, and `/dev/socket`, a relay that joins the user topic and every channel topic |
-| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list with a member menu, a composer that sends text **and `/op`-style commands** |
+| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, `/dev/me`, `/dev/history`, `/dev/read_cursor`, and `/dev/socket`, a relay that joins the user topic and every window the session draws |
+| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark), no CSS framework — live socket, member list with a member menu, a composer that sends text **and `/op`-style commands**, the badge and the read cursors from `/me`, paging back through the scrollback |
 | `src-tauri/` | Tauri 2 shell, **it builds and launches**: eight commands (`probe`, `login`, `boot`, `send`, `members`, `socket_start`, `verb`, `socket_stop`) and a socket task that streams frames into a `tauri::ipc::Channel` |
 
 ## Where the wire shapes come from
@@ -202,7 +202,11 @@ window state and not one line of traffic.
   posted as the literal text `/me …`. The client says so instead of pretending.
 - **No `/raw` from the browser.** The relay executes eleven named verbs; anything else is the CLI's
   job, and the composer answers with the command that would do it.
-- **`/me` is not wired**, so read cursors, `unread_counts` and the badge stay at zero.
+- **The window-state events are dropped.** `joined`, `join_failed`, `kicked`, `window_pending`
+  and `window_invited` arrive on the user topic and nothing listens: a channel that is joining
+  looks like one that is idle.
+- **No join and no part from the app.** `POST /channels` and `DELETE /channels/:id` exist; the
+  client never calls them, so a channel you are not in cannot be added from the UI.
 - **No keyring**: the token lives in `localStorage` for now.
 - **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are
   planned, not written.
@@ -226,6 +230,8 @@ scripts/               local-grappa.sh
 
 ## Where to read more
 
+- [`docs/PARITY.md`](docs/PARITY.md) — grappa, feature by feature, against this client: what is
+  done, what is missing, and the order the gaps are worth closing in
 - [`docs/STATE.md`](docs/STATE.md) — the project's memory: measured wire facts, decisions, bugs
   already paid for, roadmap with acceptance criteria, and the commands that reproduce every claim.
 - grappa's `docs/CLIENT_PROTOCOL.md` — the contract (authoritative).

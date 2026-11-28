@@ -125,6 +125,22 @@
   letter-spacing: 0.02em;
 }
 
+/* `/me`'s number, not one this client counted: it disappears at zero. */
+.badge-chip {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-11);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .top-spacer {
   flex: 1;
 }
@@ -539,6 +555,39 @@ kbd {
   flex-direction: column;
   gap: 2px;
   margin-top: auto;
+}
+
+.load-older {
+  align-self: center;
+  margin-bottom: var(--space-2);
+}
+
+.load-older button {
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--divider);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--font-11);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+.load-older button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.load-older button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.load-older button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .day-separator {

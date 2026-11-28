@@ -10,6 +10,11 @@ interface Props {
   unread: number;
   note: string;
   theme: Theme;
+  /** True while the page before the oldest row is in flight. */
+  loadingOlder?: boolean;
+  /** False when the scrollback has run out: the button goes away. */
+  hasOlder?: boolean;
+  onLoadOlder?: () => void;
   onReply: (message: Message) => void;
 }
 
@@ -17,7 +22,16 @@ function clockKey(message: Message) {
   return message.kind === 'system' ? `sys-${message.id}` : `${message.author}-${message.id}`;
 }
 
-export function MessageList({ messages, unread, note, theme, onReply }: Props) {
+export function MessageList({
+  messages,
+  unread,
+  note,
+  theme,
+  loadingOlder = false,
+  hasOlder = true,
+  onLoadOlder,
+  onReply,
+}: Props) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
 
@@ -77,6 +91,13 @@ export function MessageList({ messages, unread, note, theme, onReply }: Props) {
         }}
       >
         <div className="thread">
+          {onLoadOlder && hasOlder && messages.length > 0 && (
+            <div className="load-older">
+              <button type="button" onClick={onLoadOlder} disabled={loadingOlder}>
+                {loadingOlder ? 'Sto leggendo…' : 'Carica i precedenti'}
+              </button>
+            </div>
+          )}
           {messages.length > 0 && <div className="day-separator">Oggi</div>}
           {messages.length === 0 && (
             <div className="thread-empty">

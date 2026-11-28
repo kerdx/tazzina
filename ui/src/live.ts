@@ -113,7 +113,10 @@ export function applyLive(
       }
       break;
     }
-    case 'nick': {
+    // A message row's kind, not a push event: §9 lists `nick_change` as one of
+    // the values of `message.kind`. The old spelling here was `nick`, which
+    // never matched a row and left the member list with a name nobody has.
+    case 'nick_change': {
       const who = row.sender;
       const to = meta.args?.[0];
       if (who && to) {

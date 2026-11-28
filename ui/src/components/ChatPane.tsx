@@ -23,6 +23,11 @@ interface Props {
   note: string;
   theme: Theme;
   onSend: (body: string) => void;
+  /** The older page is in flight for this window. */
+  loadingOlder?: boolean;
+  /** False once the server answered with a short page. */
+  hasOlder?: boolean;
+  onLoadOlder?: () => void;
   infoOpen: boolean;
   onToggleInfo: () => void;
 }
@@ -34,6 +39,9 @@ export function ChatPane({
   note,
   theme,
   onSend,
+  loadingOlder = false,
+  hasOlder = true,
+  onLoadOlder,
   infoOpen,
   onToggleInfo,
 }: Props) {
@@ -99,6 +107,9 @@ export function ChatPane({
         unread={window.unread}
         note={note}
         theme={theme}
+        loadingOlder={loadingOlder}
+        hasOlder={hasOlder}
+        onLoadOlder={onLoadOlder}
         onReply={setReply}
       />
 

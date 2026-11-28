@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Onboarding } from './components/Onboarding';
-import { members as fetchMembers, sendMessage } from './api';
+import { history as fetchHistory, members as fetchMembers, me as fetchMe, readCursor, sendMessage } from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, membersFrom } from './live';
 import { openSocket } from './socket';
+import { markRead, newestId, oldestId, pageExhausted, threadPage, withUnread } from './thread';
 import type { Connection } from './socket';
 import { parseSlash } from './slash';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
@@ -59,6 +60,12 @@ export function App() {
   );
   const [stage, setStage] = useState<Stage>({ at: 'door' });
   const [room, setRoom] = useState<Room>({ windows: [], messages: [] });
+  /** `/me`'s badge: the number the server counts, not one this client adds up. */
+  const [badge, setBadge] = useState(0);
+  /** Windows whose older page is being fetched, so the thread can say so. */
+  const [loadingOlder, setLoadingOlder] = useState<string | null>(null);
+  /** Windows whose scrollback has run out: no more «carica i precedenti». */
+  const [noOlder, setNoOlder] = useState<Record<string, boolean>>({});
   /** The socket the composer writes verbs to; null between sessions. */
   const connection = useRef<Connection | null>(null);
 
@@ -104,6 +111,27 @@ export function App() {
       cancelled = true;
     };
     // Only the session start matters here; later changes arrive on the socket.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage]);
+
+  // `/me`, the second request of a cold boot: the badge and the per-window
+  // counters. They are the server's numbers — a client that counts its own rows
+  // cannot know what happened while it was closed.
+  useEffect(() => {
+    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+    let cancelled = false;
+    void fetchMe(stage.identity.server, stage.token)
+      .then((state) => {
+        if (cancelled) return;
+        setBadge(state.badge_count ?? 0);
+        setRoom((current) => ({ ...current, windows: withUnread(current.windows, state) }));
+      })
+      .catch(() => {
+        // A badge that cannot be read is not a reason to hide the session.
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
@@ -164,6 +192,64 @@ export function App() {
     [say],
   );
 
+  /**
+   * A window was opened: tell the server, and clear the badge locally.
+   *
+   * The cursor is written for the newest row we hold, which is what "I have read
+   * up to here" means. A window with no rows writes nothing — there is no id to
+   * point at, and a cursor of zero would claim the whole window unread.
+   */
+  const onRead = useCallback(
+    (window: GrappaWindow) => {
+      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      setRoom((current) => ({ ...current, windows: markRead(current.windows, window.id) }));
+      const id = newestId(room.messages, window.id);
+      if (id === null) return;
+      void readCursor(stage.identity.server, stage.token, window.network, window.name, id).catch(
+        () => {
+          // A refused cursor (a DM with no query window, §5l) is not worth a row.
+        },
+      );
+      setBadge((count) => Math.max(0, count - window.unread));
+    },
+    [room.messages, stage],
+  );
+
+  /**
+   * One page further back. The server answers newest first, so the page is
+   * reversed before it is prepended: the thread is oldest first.
+   */
+  const onLoadOlder = useCallback(
+    (window: GrappaWindow) => {
+      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      const before = oldestId(room.messages, window.id);
+      if (before === null) return;
+      setLoadingOlder(window.id);
+      void fetchHistory(stage.identity.server, stage.token, window.network, window.name, {
+        before,
+        limit: 50,
+      })
+        .then((rows) => {
+          if (pageExhausted(rows, 50)) {
+            setNoOlder((current) => ({ ...current, [window.id]: true }));
+          }
+          setRoom((current) => ({
+            ...current,
+            messages: [
+              ...threadPage(rows, window.id, stage.identity.nick, current.messages),
+              ...current.messages,
+            ],
+          }));
+        })
+        .catch((problem: unknown) => {
+          const text = problem instanceof Error ? problem.message : String(problem);
+          say(window, `non ho potuto leggere più indietro: ${text}`);
+        })
+        .finally(() => setLoadingOlder(null));
+    },
+    [room.messages, say, stage],
+  );
+
   const onSend = useCallback(
     (window: GrappaWindow, body: string) => {
       if (stage.at !== 'chat' || !stage.live || !stage.token) return;
@@ -221,8 +307,13 @@ export function App() {
       live={stage.live}
       theme={theme}
       onTheme={setTheme}
+      badge={badge}
+      loadingOlder={loadingOlder}
+      noOlder={noOlder}
       onSend={onSend}
       onVerb={onVerb}
+      onRead={onRead}
+      onLoadOlder={onLoadOlder}
       onDisconnect={() => setStage({ at: 'door' })}
     />
   );

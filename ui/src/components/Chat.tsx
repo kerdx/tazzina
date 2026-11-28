@@ -30,8 +30,15 @@ interface Props {
   live: boolean;
   theme: Theme;
   onTheme: (theme: Theme) => void;
+  badge: number;
+  /** The window whose older page is in flight, or null. */
+  loadingOlder: string | null;
+  /** Windows whose scrollback has run out. */
+  noOlder: Record<string, boolean>;
   onSend: (window: GrappaWindow, body: string) => void;
   onVerb: (window: GrappaWindow, event: string, payload: Record<string, unknown>) => void;
+  onRead: (window: GrappaWindow) => void;
+  onLoadOlder: (window: GrappaWindow) => void;
   onDisconnect: () => void;
 }
 
@@ -43,8 +50,13 @@ export function Chat({
   live,
   theme,
   onTheme,
+  badge,
+  loadingOlder,
+  noOlder,
   onSend,
   onVerb,
+  onRead,
+  onLoadOlder,
   onDisconnect,
 }: Props) {
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -75,6 +87,13 @@ export function Chat({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Opening a window is reading it. One write per window change, keyed on the
+  // id so a re-render with the same window does not hammer the cursor.
+  useEffect(() => {
+    if (active) onRead(active);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id]);
 
   useEffect(() => {
     localStorage.setItem('tazzina.sidebar', String(sidebarW));
@@ -126,6 +145,7 @@ export function Chat({
       <TopBar
         identity={identity}
         live={live}
+        badge={badge}
         theme={theme}
         onTheme={onTheme}
         onDisconnect={onDisconnect}
@@ -173,6 +193,9 @@ export function Chat({
             note={note}
             theme={theme}
             onSend={(body) => onSend(active, body)}
+            loadingOlder={loadingOlder === active.id}
+            hasOlder={!noOlder[active.id]}
+            onLoadOlder={() => onLoadOlder(active)}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}
           />

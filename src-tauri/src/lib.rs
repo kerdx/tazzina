@@ -114,6 +114,55 @@ async fn members(
         .map_err(|error| error.to_string())
 }
 
+/// `GET /me`: the badge, the per-window counters and the read cursors.
+#[tauri::command]
+async fn me(server: String, token: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.me().await.map_err(|error| error.to_string())
+}
+
+/// One page of scrollback, newest first. At most one cursor, like the server.
+#[tauri::command]
+async fn history(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    before: Option<i64>,
+    after: Option<i64>,
+    limit: Option<u32>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let rows = rest
+        .history(
+            &network,
+            &channel,
+            tazzina_core::rest::Page {
+                before,
+                after,
+                limit,
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(json!(rows))
+}
+
+/// `POST …/read-cursor`.
+#[tauri::command]
+async fn read_cursor(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    message_id: i64,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.read_cursor(&network, &channel, message_id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 /// The session's socket, as seen by the webview: one at a time, because one
 /// webview is one account.
 #[derive(Default)]
@@ -164,9 +213,30 @@ async fn relay(
     let _ = base; // the socket is already opened; the URL only built it
     let mut next_ref = 1usize;
     let mut joins: Vec<String> = vec![event::user_topic(&user)];
-    for (slug, channels) in &boot.channels {
-        for channel in channels {
-            joins.push(event::channel_topic(&user, slug, &channel.name));
+    // What is drawn, not what `/boot` calls a channel: a DM lives only in
+    // `heads`, and `$server` is where a connection hears about itself.
+    let mut slugs: Vec<String> = boot.networks.iter().map(|n| n.slug.clone()).collect();
+    for slug in boot.channels.keys().chain(boot.heads.keys()) {
+        if !slugs.contains(slug) {
+            slugs.push(slug.clone());
+        }
+    }
+    for slug in slugs {
+        joins.push(event::channel_topic(&user, &slug, "$server"));
+        let mut wanted: Vec<String> = boot
+            .channels
+            .get(&slug)
+            .map(|channels| channels.iter().map(|c| c.name.clone()).collect())
+            .unwrap_or_default();
+        if let Some(history) = boot.heads.get(&slug) {
+            for name in history.keys() {
+                if !wanted.contains(name) {
+                    wanted.push(name.clone());
+                }
+            }
+        }
+        for name in wanted {
+            joins.push(event::channel_topic(&user, &slug, &name));
         }
     }
     for topic in joins {
@@ -261,6 +331,9 @@ pub fn run() {
             boot,
             send,
             members,
+            me,
+            history,
+            read_cursor,
             socket_start,
             verb,
             socket_stop
