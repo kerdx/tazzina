@@ -16,6 +16,8 @@ import {
   SmileIcon,
 } from './Icons';
 import { MessageList } from './MessageList';
+import { EMOJI, insertAt } from '../emoji';
+import { searchThread } from '../search';
 
 interface Props {
   window: GrappaWindow;
@@ -31,6 +33,10 @@ interface Props {
   onLoadOlder?: () => void;
   infoOpen: boolean;
   onToggleInfo: () => void;
+  /** A local row in this window, for something the protocol cannot do. */
+  onNotice: (body: string) => void;
+  /** Ask the app to read the member list again. */
+  onRefreshMembers: () => void;
 }
 
 export function ChatPane({
@@ -45,11 +51,25 @@ export function ChatPane({
   onLoadOlder,
   infoOpen,
   onToggleInfo,
+  onNotice,
+  onRefreshMembers,
 }: Props) {
   const tr = useT();
   const [draft, setDraft] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
+  const [search, setSearch] = useState<string | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
+  const searchField = useRef<HTMLInputElement | null>(null);
+  /** Where the caret was when the picker opened: an insertion goes there. */
+  const caret = useRef<number | null>(null);
+
+  // An open search takes the keyboard, and Escape gives it back: the button
+  // that opened it is a header button, not a mode the reader has to leave.
+  useEffect(() => {
+    if (search !== null) searchField.current?.focus();
+  }, [search !== null]);
 
   useEffect(() => {
     const node = field.current;
@@ -65,6 +85,7 @@ export function ChatPane({
     setReply(null);
   };
 
+  const shown = search === null ? messages : searchThread(messages, search);
   const isChannel = window.kind === 'channel';
   const members = window.members.length;
   const membersLabel =
@@ -93,9 +114,11 @@ export function ChatPane({
           <p>{subtitle}</p>
         </div>
         <button
-          className="icon-button"
+          className={`icon-button ${search !== null ? 'is-on' : ''}`}
           aria-label={tr('list.searchInThread')}
-          title={tr('list.search')}
+          aria-pressed={search !== null}
+          title={tr('list.searchInThread')}
+          onClick={() => setSearch(search === null ? '' : null)}
         >
           <SearchIcon size={20} />
         </button>
@@ -108,22 +131,95 @@ export function ChatPane({
         >
           <InfoIcon size={20} />
         </button>
-        <button
-          className="icon-button"
-          aria-label={tr('list.moreActions')}
-          title={tr('list.moreActions')}
-        >
-          <MenuIcon size={20} />
-        </button>
+        <div className="head-menu">
+          <button
+            className={`icon-button ${moreOpen ? 'is-on' : ''}`}
+            aria-label={tr('list.moreActions')}
+            aria-expanded={moreOpen}
+            title={tr('list.moreActions')}
+            onClick={() => setMoreOpen(!moreOpen)}
+          >
+            <MenuIcon size={20} />
+          </button>
+          {moreOpen && (
+            <div className="head-menu-panel" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  // The topic is set by a verb, so the way to type one is the
+                  // composer: the menu hands over a half-written command.
+                  setDraft('/topic ');
+                  setMoreOpen(false);
+                  field.current?.focus();
+                }}
+              >
+                {tr('list.more.topic')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  onRefreshMembers();
+                }}
+              >
+                {tr('list.more.refreshMembers')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!isChannel}
+                onClick={() => {
+                  setMoreOpen(false);
+                  onSend('/part');
+                }}
+              >
+                {tr('list.more.part')}
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
+      {search !== null && (
+        <div className="thread-search">
+          <SearchIcon size={16} />
+          <input
+            ref={searchField}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setSearch(null);
+            }}
+            placeholder={tr('list.searchInThread')}
+            aria-label={tr('list.searchInThread')}
+          />
+          <span className="thread-search-count">
+            {search.trim() === ''
+              ? ''
+              : tr('list.searchInThread.count', {
+                  n: shown.length,
+                  total: messages.length,
+                })}
+          </span>
+          <button
+            className="icon-button"
+            aria-label={tr('list.searchInThread.close')}
+            onClick={() => setSearch(null)}
+          >
+            <CloseIcon size={16} />
+          </button>
+        </div>
+      )}
+
       <MessageList
-        messages={messages}
+        messages={shown}
         unread={window.unread}
         note={note}
         theme={theme}
         loadingOlder={loadingOlder}
-        hasOlder={hasOlder}
+        hasOlder={hasOlder && search === null}
         onLoadOlder={onLoadOlder}
         onReply={setReply}
       />
