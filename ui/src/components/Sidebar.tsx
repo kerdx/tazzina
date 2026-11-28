@@ -1,5 +1,7 @@
 import type { RefObject } from 'react';
 import type { GrappaWindow, Message } from '../types';
+import { groupByNetwork, orderWindows } from '../settings';
+import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
 import { BellOffIcon, CloseIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
 
@@ -14,6 +16,8 @@ interface Props {
   lastSaid: Map<string, Message>;
   searchRef: RefObject<HTMLInputElement | null>;
   nick: string;
+  order: Order;
+  layout: Layout;
 }
 
 function preview(window: GrappaWindow, last: Message | undefined, nick: string) {
@@ -36,15 +40,26 @@ export function Sidebar({
   lastSaid,
   searchRef,
   nick,
+  order,
+  layout,
 }: Props) {
   const networks = ['*', ...Array.from(new Set(windows.map((window) => window.network)))];
-  const visible = windows.filter(
-    (window) =>
-      (network === '*' || window.network === network) &&
-      (query.trim() === '' || window.name.toLowerCase().includes(query.trim().toLowerCase())),
+  const needle = query.trim().toLowerCase();
+  const matching = windows.filter(
+    (window) => needle === '' || window.name.toLowerCase().includes(needle),
   );
+  // In the grouped layout the tabs would filter a single column twice: the
+  // heading already says which network a row belongs to, so every network shows.
+  const visible =
+    layout === 'grouped'
+      ? orderWindows(matching, order)
+      : orderWindows(
+          matching.filter((window) => network === '*' || window.network === network),
+          order,
+        );
   const pinned = visible.filter((window) => window.pinned);
   const rest = visible.filter((window) => !window.pinned);
+  const groups = layout === 'grouped' ? groupByNetwork(matching, order) : [];
 
   const unread = (name: string) =>
     windows
@@ -125,6 +140,7 @@ export function Sidebar({
           )}
         </label>
 
+        {layout === 'tabs' && (
         <div className="folders" role="tablist" aria-label="Reti">
           {networks.map((name) => (
             <button
@@ -139,6 +155,7 @@ export function Sidebar({
             </button>
           ))}
         </div>
+        )}
       </div>
 
       <div
@@ -147,14 +164,28 @@ export function Sidebar({
         aria-label="Conversazioni"
         aria-activedescendant={activeId ? `row-${activeId}` : undefined}
       >
-        {pinned.length > 0 && (
-          <>
-            <div className="list-label">Fissate</div>
-            {pinned.map(row)}
-            {rest.length > 0 && <div className="list-label">Tutte le chat</div>}
-          </>
-        )}
-        {rest.map(row)}
+        {layout === 'grouped'
+          ? groups.map((group) => (
+              <div className="window-group" key={group.network}>
+                <div className="list-label">
+                  {group.network}
+                  {group.unread > 0 && <span className="folder-count">{group.unread}</span>}
+                </div>
+                {group.windows.map(row)}
+              </div>
+            ))
+          : (
+            <>
+              {pinned.length > 0 && (
+                <>
+                  <div className="list-label">Fissate</div>
+                  {pinned.map(row)}
+                  {rest.length > 0 && <div className="list-label">Tutte le chat</div>}
+                </>
+              )}
+              {rest.map(row)}
+            </>
+          )}
         {visible.length === 0 && (
           <div className="list-empty">
             <SearchIcon size={22} />

@@ -168,6 +168,7 @@ export function conversationsFromBoot(boot: WireBoot): Conversation {
         e2e: false,
         presence: null,
         lastActivity: last ? clockOf(last.server_time) : '',
+        ...(last ? { lastAt: last.server_time } : {}),
         members: [],
       });
 

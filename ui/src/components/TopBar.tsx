@@ -10,10 +10,19 @@ interface Props {
   badge?: number;
   theme: Theme;
   onTheme: (theme: Theme) => void;
+  onSettings: () => void;
   onDisconnect: () => void;
 }
 
-export function TopBar({ identity, live, badge = 0, theme, onTheme, onDisconnect }: Props) {
+export function TopBar({
+  identity,
+  live,
+  badge = 0,
+  theme,
+  onTheme,
+  onSettings,
+  onDisconnect,
+}: Props) {
   return (
     <header className="top-bar" data-tauri-drag-region>
       <span className="wordmark">
@@ -35,7 +44,12 @@ export function TopBar({ identity, live, badge = 0, theme, onTheme, onDisconnect
       <span className="top-spacer" />
 
       <ThemePicker theme={theme} onTheme={onTheme} />
-      <button className="icon-button" aria-label="Impostazioni" title="Impostazioni">
+      <button
+        className="icon-button"
+        onClick={onSettings}
+        aria-label="Impostazioni"
+        title="Impostazioni (⌘,)"
+      >
         <SlidersIcon size={18} />
       </button>
       <button className="icon-button" onClick={onDisconnect} aria-label="Disconnetti" title="Esci">

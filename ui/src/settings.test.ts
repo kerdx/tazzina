@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_DISPLAY,
+  groupByNetwork,
+  orderWindows,
+  readDisplay,
+  serialiseDisplay,
+} from './settings';
+import type { GrappaWindow } from './types';
+
+const window_ = (over: Partial<GrappaWindow> = {}): GrappaWindow => ({
+  id: 'azzurra/#a',
+  name: '#a',
+  network: 'azzurra',
+  kind: 'channel',
+  unread: 0,
+  mention: false,
+  muted: false,
+  e2e: false,
+  lastActivity: '',
+  members: [],
+  ...over,
+});
+
+const names = (windows: GrappaWindow[]) => windows.map((window) => window.name);
+
+describe('readDisplay', () => {
+  it('starts from the behaviour a reader already knows', () => {
+    expect(readDisplay(null)).toEqual(DEFAULT_DISPLAY);
+  });
+
+  it('keeps a good field when the other is junk', () => {
+    expect(readDisplay('{"order":"alpha","layout":"boh"}')).toEqual({
+      order: 'alpha',
+      layout: 'tabs',
+    });
+  });
+
+  it('survives a hand-edited store', () => {
+    expect(readDisplay('non json')).toEqual(DEFAULT_DISPLAY);
+    expect(readDisplay('null')).toEqual(DEFAULT_DISPLAY);
+    expect(readDisplay('{"order":42}')).toEqual(DEFAULT_DISPLAY);
+  });
+
+  it('round-trips what it writes', () => {
+    const chosen = { order: 'alpha', layout: 'grouped' } as const;
+    expect(readDisplay(serialiseDisplay(chosen))).toEqual(chosen);
+  });
+});
+
+describe('orderWindows', () => {
+  it('puts the window somebody just wrote in on top', () => {
+    const windows = [
+      window_({ name: '#vecchio', lastAt: 1795000000000 }),
+      window_({ name: '#nuovo', lastAt: 1795000600000 }),
+      window_({ name: '#mai', lastActivity: '' }),
+    ];
+    expect(names(orderWindows(windows, 'activity'))).toEqual(['#nuovo', '#vecchio', '#mai']);
+  });
+
+  it('sorts by the stamp, not by the printed clock', () => {
+    // 23:59 yesterday reads "later" than 00:05 today as text; as time it does not.
+    const windows = [
+      window_({ name: '#ieri', lastAt: Date.parse('2026-11-27T23:59:00Z'), lastActivity: '23:59' }),
+      window_({ name: '#oggi', lastAt: Date.parse('2026-11-28T00:05:00Z'), lastActivity: '00:05' }),
+    ];
+    expect(names(orderWindows(windows, 'activity'))).toEqual(['#oggi', '#ieri']);
+  });
+
+  it('sorts alphabetically when that is what was chosen, case-insensitively', () => {
+    const windows = [
+      window_({ name: '#zeta', lastAt: 9 }),
+      window_({ name: '#Alfa', lastAt: 1 }),
+      window_({ name: '#beta', lastAt: 5 }),
+    ];
+    expect(names(orderWindows(windows, 'alpha'))).toEqual(['#Alfa', '#beta', '#zeta']);
+  });
+
+  it('keeps the pinned windows on top in both orders', () => {
+    const windows = [
+      window_({ name: '#zeta', lastAt: 9 }),
+      window_({ name: '#pinned', lastAt: 1, pinned: true }),
+      window_({ name: '#alfa', lastAt: 5 }),
+    ];
+    expect(names(orderWindows(windows, 'activity'))[0]).toBe('#pinned');
+    expect(names(orderWindows(windows, 'alpha'))[0]).toBe('#pinned');
+    expect(names(orderWindows(windows, 'alpha'))).toEqual(['#pinned', '#alfa', '#zeta']);
+  });
+});
+
+describe('groupByNetwork', () => {
+  it('one heading per network, alphabetical, each group in the chosen order', () => {
+    const windows = [
+      window_({ id: 'libera/#x', name: '#x', network: 'libera', lastAt: 2 }),
+      window_({ id: 'azzurra/#b', name: '#b', network: 'azzurra', lastAt: 1 }),
+      window_({ id: 'azzurra/#a', name: '#a', network: 'azzurra', lastAt: 7 }),
+    ];
+    const groups = groupByNetwork(windows, 'activity');
+    expect(groups.map((group) => group.network)).toEqual(['azzurra', 'libera']);
+    expect(names(groups[0].windows)).toEqual(['#a', '#b']);
+    expect(groups[0].unread).toBe(0);
+  });
+
+  it('counts the unread of a group so a heading can carry it', () => {
+    const windows = [
+      window_({ id: 'azzurra/#a', name: '#a', network: 'azzurra', unread: 3 }),
+      window_({ id: 'azzurra/#b', name: '#b', network: 'azzurra', unread: 2 }),
+    ];
+    expect(groupByNetwork(windows, 'alpha')[0].unread).toBe(5);
+  });
+});

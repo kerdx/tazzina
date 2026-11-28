@@ -72,6 +72,10 @@ The visual grammar is Telegram Desktop's, declared as tokens instead of improvis
 - **Members in rank order** — `~ & @ % +` then everybody else, under three headings with counts;
   an unknown prefix is neither hidden nor promoted, and your own row carries a `TU` chip. The rule
   lives in `ui/src/members.ts` with seven tests.
+- **A list that can be read two ways** — settings (⌘,) pick the order (*latest message first*, or
+  *alphabetical*) and the shape (*per-network tabs*, or *one column with a heading per network*).
+  Both live in `ui/src/settings.ts` with ten tests; the stored choice is read before the first
+  paint and written on every change.
 - **Resizable columns** — handles on the seams: drag, double-click to reset, arrow keys (Shift for
   a coarse step) and `Home`. `role="separator"` with `aria-valuenow`, widths persisted, and a
   clamp in `ui/src/layout.ts` that never lets the conversation fall below 420px.
@@ -90,6 +94,7 @@ cargo run -p tazzina-serve      # http://127.0.0.1:4173
 - `http://127.0.0.1:4173/` — the door: type **your server's address** (a LAN
   `http://IP:PORT` is fine), check it, then log in with a per-client token or nick and password;
 - `http://127.0.0.1:4173/#demo` — the demo, no credentials;
+- `⌘,` (or the sliders button) — settings: order of the list and its shape;
 - `http://127.0.0.1:4173/?theme=light#demo` — pin a theme: `dark`, `light`, `irssi-dark`,
   `irssi-light`, `macos-dark`, `macos-light`.
 

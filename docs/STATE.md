@@ -10,7 +10,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/tazzina` |
 | toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **55 Rust** (`cargo test`: 49 wire + 6 CLI), **70 UI** (`npm --prefix ui test`) |
+| tests | **55 Rust** (`cargo test`: 49 wire + 6 CLI), **80 UI** (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -72,20 +72,25 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    lines, revisit.
 5. **`tazzina-serve` exists only because of (2)** and because this box has no WebKit. When the
    Tauri app builds, the dev shell is still useful for looking at the UI without a GPU.
-6. **Pure logic lives in testable modules**: `boot.ts` (`/boot` → conversations), `layout.ts`
+6. **Display choices are local, and applied on the spot.** Order and shape of the conversation
+   list live in `localStorage` (`tazzina.display`), not in grappa's `display_prefs`: they are how
+   *this* screen is read, and a settings panel with a Save button asks a question the radio group
+   already answered. The order sorts on `lastAt` (the row's `server_time`), never on the printed
+   `HH:MM` — 23:59 yesterday is not after 00:05 today.
+7. **Pure logic lives in testable modules**: `boot.ts` (`/boot` → conversations), `layout.ts`
    (column clamps), `members.ts` (rank order). No `sort` or clamp arithmetic inline in components.
-7. **Nothing is invented.** No fake unread counters, no delivery ticks, no "typing…". IRC has none
+8. **Nothing is invented.** No fake unread counters, no delivery ticks, no "typing…". IRC has none
    of that, and the two places where the UI could have lied (badges, receipts) say nothing instead.
-8. **Six palettes, three skins, two axes.** `data-scheme` (light/dark) and `data-skin`
+9. **Six palettes, three skins, two axes.** `data-scheme` (light/dark) and `data-skin`
    (`classic`/`irssi`/`macos`) are derived from one persisted id by `theme.ts`, and components read
    tokens only — so a skin can change the grammar (radii, selection fill, pill composer) without a
    colour being written twice. The picker's swatches are real: they carry the same three attributes,
    which is why a preview cannot go stale.
-9. **The log skin forced one component to be honest.** A bubble-shaped skin names the first row of
+10. **The log skin forced one component to be honest.** A bubble-shaped skin names the first row of
    a run; irssi names every row. Rather than fork `Row`, the author span is *always* rendered and the
    stylesheet decides who shows it (`.row-line:not(.is-grouped):not(.is-own) .bubble-author`), which
    leaves the bubble skins byte-identical and gives the log skin its `<nick>` on every line.
-10. **A popover is opaque.** `--popover` is a fifth surface, defined per palette exactly because the
+11. **A popover is opaque.** `--popover` is a fifth surface, defined per palette exactly because the
    other four are translucent in the macOS skins. See bug 7.
 
 ## 5. Bugs already paid for — do not re-introduce them
@@ -225,7 +230,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 49 tests: 43 wire + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 70 UI tests
+npm --prefix ui test                         # 80 UI tests
 npm --prefix ui run build                    # tsc --noEmit + vite
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/

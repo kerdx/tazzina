@@ -7,6 +7,8 @@ import { applyLive, membersFrom } from './live';
 import { openSocket } from './socket';
 import { markRead, newestId, oldestId, pageExhausted, threadPage, withUnread } from './thread';
 import type { Connection } from './socket';
+import { DISPLAY_KEY, readDisplay, serialiseDisplay } from './settings';
+import type { Display } from './settings';
 import { parseSlash } from './slash';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
@@ -55,6 +57,11 @@ export function App() {
       prefersDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
     }),
   );
+  // The list's order and shape: read before the first paint, written on every
+  // change, so a reload keeps what a reader chose.
+  const [display, setDisplay] = useState<Display>(() =>
+    readDisplay(localStorage.getItem(DISPLAY_KEY)),
+  );
   const [server, setServer] = useState(
     () => localStorage.getItem(SERVER_KEY) ?? 'http://192.168.1.40:4000',
   );
@@ -73,6 +80,10 @@ export function App() {
     applyTheme(document.documentElement, theme);
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem(DISPLAY_KEY, serialiseDisplay(display));
+  }, [display]);
 
   const openDemo = () => {
     setRoom({ windows: demoWindows, messages: demoMessages });
@@ -308,6 +319,8 @@ export function App() {
       theme={theme}
       onTheme={setTheme}
       badge={badge}
+      display={display}
+      onDisplay={setDisplay}
       loadingOlder={loadingOlder}
       noOlder={noOlder}
       onSend={onSend}

@@ -21,6 +21,8 @@ export interface GrappaWindow {
   pinned?: boolean;
   presence?: 'online' | 'offline' | null;
   lastActivity: string;
+  /** The same instant as `lastActivity`, in ms: what the list sorts on. */
+  lastAt?: number;
   members: Member[];
 }
 

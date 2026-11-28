@@ -1,0 +1,117 @@
+import type { GrappaWindow } from './types';
+
+/**
+ * How the conversation list is drawn.
+ *
+ * Two independent choices, because they answer different questions: *in what
+ * order* (did somebody just say something here?) and *how much of the account
+ * do I want to see at once* (one flat list with per-network tabs, or one column
+ * with a heading per network).
+ */
+export type Order = 'activity' | 'alpha';
+export type Layout = 'tabs' | 'grouped';
+
+export interface Display {
+  order: Order;
+  layout: Layout;
+}
+
+/**
+ * The defaults are the behaviour a reader already knows: newest activity first,
+ * networks as tabs. A settings screen that changes the app on first launch is a
+ * settings screen nobody asked for.
+ */
+export const DEFAULT_DISPLAY: Display = { order: 'activity', layout: 'tabs' };
+
+export const DISPLAY_KEY = 'tazzina.display';
+
+const ORDERS: Order[] = ['activity', 'alpha'];
+const LAYOUTS: Layout[] = ['tabs', 'grouped'];
+
+/**
+ * Read the stored choice, tolerating everything: a missing key, a hand-edited
+ * value, a half-written object. An unknown order falls back on its own, so one
+ * bad field does not throw away the other.
+ */
+export function readDisplay(stored: string | null): Display {
+  if (!stored) return DEFAULT_DISPLAY;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stored);
+  } catch {
+    return DEFAULT_DISPLAY;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return DEFAULT_DISPLAY;
+  const record = parsed as Partial<Record<keyof Display, unknown>>;
+  return {
+    order: ORDERS.includes(record.order as Order) ? (record.order as Order) : DEFAULT_DISPLAY.order,
+    layout: LAYOUTS.includes(record.layout as Layout)
+      ? (record.layout as Layout)
+      : DEFAULT_DISPLAY.layout,
+  };
+}
+
+export function serialiseDisplay(display: Display): string {
+  return JSON.stringify(display);
+}
+
+/** The label a human reads, not the token the code stores. */
+export const ORDER_LABEL: Record<Order, string> = {
+  activity: 'Ultimo messaggio in cima',
+  alpha: 'In ordine alfabetico',
+};
+
+export const LAYOUT_LABEL: Record<Layout, string> = {
+  tabs: 'Schede per rete',
+  grouped: 'Colonna unica, divisa per rete',
+};
+
+/**
+ * Pinned windows first, then the chosen order — inside both halves.
+ *
+ * `activity` sorts by the row's own `server_time` (`lastAt`), not by the printed
+ * clock: `09:05` sorts before `23:59` as text and after it as time, and a thread
+ * last touched yesterday must not outrank one touched a minute ago.
+ */
+export function orderWindows(windows: GrappaWindow[], order: Order): GrappaWindow[] {
+  const byName = (left: GrappaWindow, right: GrappaWindow) =>
+    left.name.localeCompare(right.name, 'it', { sensitivity: 'base' });
+  const byActivity = (left: GrappaWindow, right: GrappaWindow) => {
+    const at = (right.lastAt ?? 0) - (left.lastAt ?? 0);
+    return at !== 0 ? at : byName(left, right);
+  };
+  const compare = order === 'alpha' ? byName : byActivity;
+  const pinned = windows.filter((window) => window.pinned).sort(compare);
+  const rest = windows.filter((window) => !window.pinned).sort(compare);
+  return [...pinned, ...rest];
+}
+
+export interface NetworkGroup {
+  network: string;
+  windows: GrappaWindow[];
+  /** The sum the heading shows: a group you have not read is worth knowing about. */
+  unread: number;
+}
+
+/**
+ * One column, a heading per network.
+ *
+ * The groups are alphabetical — a name is the only stable thing about a network,
+ * and a heading that moves while you scroll is worse than one out of date — while
+ * the windows inside each group follow the chosen order.
+ */
+export function groupByNetwork(windows: GrappaWindow[], order: Order): NetworkGroup[] {
+  const byNetwork = new Map<string, GrappaWindow[]>();
+  for (const window of windows) {
+    const list = byNetwork.get(window.network) ?? [];
+    list.push(window);
+    byNetwork.set(window.network, list);
+  }
+  return [...byNetwork.entries()]
+    .sort(([left], [right]) => left.localeCompare(right, 'it', { sensitivity: 'base' }))
+    .map(([network, list]) => ({
+      network,
+      windows: orderWindows(list, order),
+      unread: list.reduce((total, window) => total + window.unread, 0),
+    }));
+}

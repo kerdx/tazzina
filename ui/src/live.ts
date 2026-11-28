@@ -84,6 +84,10 @@ export function applyLive(
     case 'privmsg':
     case 'action': {
       appended = rowToMessage(row, target.id, nick);
+      // The sortable stamp follows the printed clock: the list is ordered by
+      // what a human just read, not by when the client happened to paint it.
+      next.lastAt = row.server_time;
+      next.lastActivity = appended.time;
       next.lastActivity = clockOf(row.server_time ?? Date.now());
       changed = true;
       break;

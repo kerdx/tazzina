@@ -7,7 +7,9 @@ import { ChatPane } from './ChatPane';
 import { ProfileRail } from './ProfileRail';
 import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
+import { SettingsDialog } from './SettingsDialog';
 import { TopBar } from './TopBar';
+import type { Display } from '../settings';
 
 /** Below this width the stylesheet drops the rail, so the handle must go too. */
 const RAIL_BREAKPOINT = 1181;
@@ -31,6 +33,9 @@ interface Props {
   theme: Theme;
   onTheme: (theme: Theme) => void;
   badge: number;
+  /** The list's order and shape, chosen in the settings panel. */
+  display: Display;
+  onDisplay: (display: Display) => void;
   /** The window whose older page is in flight, or null. */
   loadingOlder: string | null;
   /** Windows whose scrollback has run out. */
@@ -51,6 +56,8 @@ export function Chat({
   theme,
   onTheme,
   badge,
+  display,
+  onDisplay,
   loadingOlder,
   noOlder,
   onSend,
@@ -63,6 +70,7 @@ export function Chat({
   const [query, setQuery] = useState('');
   const [network, setNetwork] = useState('*');
   const [infoOpen, setInfoOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [sidebarW, setSidebarW] = useState(() => readWidth('sidebar', SIDEBAR));
   const [railW, setRailW] = useState(() => readWidth('rail', RAIL));
@@ -82,6 +90,10 @@ export function Chat({
       if (event.key === 'Escape') {
         searchRef.current?.blur();
         setQuery('');
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+        event.preventDefault();
+        setSettingsOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -148,6 +160,7 @@ export function Chat({
         badge={badge}
         theme={theme}
         onTheme={onTheme}
+        onSettings={() => setSettingsOpen(true)}
         onDisconnect={onDisconnect}
       />
 
@@ -182,6 +195,8 @@ export function Chat({
           lastSaid={lastSaid}
           searchRef={searchRef}
           nick={identity.nick}
+          order={display.order}
+          layout={display.layout}
         />
 
         {active ? (
@@ -233,6 +248,14 @@ export function Chat({
           </>
         )}
       </div>
+
+      {settingsOpen && (
+        <SettingsDialog
+          display={display}
+          onChange={onDisplay}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </div>
   );
 }
