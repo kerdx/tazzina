@@ -237,11 +237,16 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `menu.ts` so it flips and clamps inside the viewport. *Proven in the browser*: a right-click on
    `tazzina` in `#menu-2` opened the list at the press point, a right-click at 1430,880 flipped it
    back inside, Enter put the focus on «Dai operatore», and «Dai voice» produced
-   `tazzina ha impostato +v tazzina`. *Left*: Ban host, Kickban, WHOIS, CTCP and Query wait on a
-   USERHOST/WHOIS push and a query window (PARITY.md §4).
-2b. ~~**The nick menu, complete.**~~ **Done**: op/deop/halfop/voice/kick/ban, the two host rows
-   and WHOIS, all in one fixed list (`members.ts`), with the WHOIS card the host rows feed on.
-   *Left*: Query and the CTCP group (see PARITY §4).
+   `tazzina ha impostato +v tazzina`.
+2b. ~~**The nick menu, complete.**~~ **Done**: op/deop/halfop/voice/kick/ban, the two host rows,
+   WHOIS and Query, all in one fixed list (`members.ts`), with the WHOIS card the host rows feed on.
+   The query window is drawn by the client (`App.tsx::onQuery`) because this build answers
+   `open_query_window` with `unknown_event`: the window is named after the peer, its topic is
+   subscribed at once, and the first message makes it real on the server. *Proven in the browser*:
+   right-click → «Query» on our own nick answered with the "not yourself" row, `/query pippo`
+   opened and focused a window called `pippo`, a message sent there stayed (a `202` has no row to
+   settle), and coming back to it cleared the count — the DM read cursor works.
+   *Left*: the CTCP group (see PARITY §4).
 
 3. ~~**The Tauri shell.**~~ **Compiles, launches and draws.** Fourteen commands, the socket as a
    Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts`

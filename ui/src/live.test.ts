@@ -137,6 +137,58 @@ describe('the traffic', () => {
   });
 });
 
+describe('a conversation with one person', () => {
+  const dm = (over: Partial<GrappaWindow> = {}) =>
+    room({ id: 'azzurra/pippo', name: 'pippo', kind: 'dm', topic: undefined, ...over });
+
+  it('files an inbound DM under the peer, not under our own nick', () => {
+    // §5h: the row is addressed to us and names the peer in `dm_with`.
+    const frame: LiveLine = {
+      type: 'frame',
+      payload: {
+        kind: 'message',
+        message: {
+          id: 7,
+          kind: 'privmsg',
+          channel: 'kerd',
+          dm_with: 'pippo',
+          network: 'azzurra',
+          sender: 'pippo',
+          body: 'ci sei?',
+          server_time: 1795868723982,
+        },
+      },
+    };
+    const applied = applyLive(frame, [dm(), room()], 'kerd');
+    expect(applied.row?.windowId).toBe('azzurra/pippo');
+    expect(applied.windows[1].lastActivity).toBe('12:00');
+  });
+
+  it('draws the windows the server lists, and never one twice', () => {
+    // `query_windows_list` is `slug → [window]`: the id of a query window is
+    // the peer's nick, so the window's name is the target.
+    const frame: LiveLine = {
+      type: 'frame',
+      topic: 'grappa:user:kerd',
+      payload: {
+        kind: 'query_windows_list',
+        windows: {
+          azzurra: [
+            { target: 'pippo', kind: 'query', last_activity: '12:01' },
+            { target: 'pluto', kind: 'query', last_activity: '12:02' },
+          ],
+        },
+      },
+    };
+    const once = applyLive(frame, [room()], 'kerd');
+    expect(once.changed).toBe(true);
+    expect(once.windows.map((window) => window.name)).toEqual(['#tazzina', 'pippo', 'pluto']);
+    expect(once.windows[1].kind).toBe('dm');
+    const twice = applyLive(frame, once.windows, 'kerd');
+    expect(twice.changed).toBe(false);
+  });
+});
+
 describe('a rename', () => {
   it('renames the member on the spelling the server uses', () => {
     const base = room({ members: [{ nick: 'pippo', mode: '' }] });

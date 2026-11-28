@@ -11,7 +11,7 @@ import {
   sendMessage,
 } from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
-import { applyLive, membersFrom } from './live';
+import { applyLive, blankWindow, membersFrom } from './live';
 import { rowToMessage } from './boot';
 import { openSocket } from './socket';
 import {
@@ -118,6 +118,9 @@ export function App() {
    * windows as they were at connect time.
    */
   const latest = useRef<Room>({ windows: [], messages: [] });
+  /** A window the app just created and wants shown; `seq` re-fires on a repeat. */
+  const [focus, setFocus] = useState<{ id: string; seq: number } | null>(null);
+  const focusSeq = useRef(0);
   /** The window the last verb was asked from, for a reply that names none. */
   const lastVerb = useRef<GrappaWindow | null>(null);
   /**
@@ -420,6 +423,81 @@ export function App() {
     [room.messages, say, stage],
   );
 
+
+  /** The text of one message, drawn before the server has answered for it. */
+  const sendText = useCallback(
+    (window: GrappaWindow, body: string) => {
+      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      // The line is drawn before the server says anything about it: IRC has no
+      // receipt, grappa answers `201` with the echo row or `202` with nothing at
+      // all, and either way the reader who just pressed Enter is looking at the
+      // bottom of the thread. `settle` swaps the confirmed row in when it comes,
+      // and drops the server's second copy if both doors answer.
+      const drawn = optimisticRow(window.id, stage.identity.nick, body, clock());
+      setRoom((current) => ({
+        windows: current.windows.map((candidate) =>
+          candidate.id === window.id
+            ? { ...candidate, lastActivity: drawn.time, lastAt: Date.now() }
+            : candidate,
+        ),
+        messages: [...current.messages, drawn],
+      }));
+
+      void sendMessage(stage.identity.server, stage.token, window.network, window.name, body)
+        .then((reply) => {
+          const echoed = reply?.row
+            ? rowToMessage(reply.row, window.id, stage.identity.nick)
+            : null;
+          setRoom((current) => ({ ...current, messages: settle(current.messages, echoed) }));
+        })
+        .catch((problem: unknown) => {
+          const text = problem instanceof Error ? problem.message : String(problem);
+          // A line that never left must not stay on screen as if it had.
+          setRoom((current) => ({ ...current, messages: dropRow(current.messages, drawn.id) }));
+          say(window, t('app.sendFailed', { text }));
+        });
+    },
+    [say, stage],
+  );
+
+  /**
+   * A conversation with one person.
+   *
+   * This build of the server answers `open_query_window` with `unknown_event`,
+   * so the window is drawn and subscribed here: its id is the peer's nick
+   * (§5l), it lives on the current network, and the first message is what makes
+   * it real on the server too. `/boot` already carries such a window when one
+   * exists, so a window is never drawn twice.
+   */
+  const onQuery = useCallback(
+    (window: GrappaWindow, nick: string, body?: string) => {
+      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (nick === '' || nick === stage.identity.nick) {
+        say(window, t('app.querySelf'));
+        return;
+      }
+      const id = `${window.network}/${nick}`;
+      const known = latest.current.windows.find((candidate) => candidate.id === id);
+      const target = known ?? blankWindow(window.network, nick);
+      if (!known) {
+        setRoom((current) =>
+          current.windows.some((candidate) => candidate.id === id)
+            ? current
+            : { ...current, windows: [...current.windows, target] },
+        );
+        // The relay joined topics at connect time: without this line a new
+        // window's scrollback would never be carried.
+        connection.current?.send(
+          JSON.stringify({ type: 'open', network: window.network, window: nick }),
+        );
+      }
+      focusSeq.current += 1;
+      setFocus({ id, seq: focusSeq.current });
+      if (body !== undefined && body !== '') sendText(target, body);
+    },
+    [say, sendText, stage],
+  );
+
   const onSend = useCallback(
     (window: GrappaWindow, body: string) => {
       if (stage.at !== 'chat' || !stage.live || !stage.token) return;
@@ -467,38 +545,14 @@ export function App() {
           });
         return;
       }
-      if (parsed.body === '') return;
-
-      // The line is drawn before the server says anything about it: IRC has no
-      // receipt, grappa answers `201` with the echo row or `202` with nothing at
-      // all, and either way the reader who just pressed Enter is looking at the
-      // bottom of the thread. `settle` swaps the confirmed row in when it comes,
-      // and drops the server's second copy if both doors answer.
-      const drawn = optimisticRow(window.id, stage.identity.nick, parsed.body, clock());
-      setRoom((current) => ({
-        windows: current.windows.map((candidate) =>
-          candidate.id === window.id
-            ? { ...candidate, lastActivity: drawn.time, lastAt: Date.now() }
-            : candidate,
-        ),
-        messages: [...current.messages, drawn],
-      }));
-
-      void sendMessage(stage.identity.server, stage.token, window.network, window.name, parsed.body)
-        .then((reply) => {
-          const echoed = reply?.row
-            ? rowToMessage(reply.row, window.id, stage.identity.nick)
-            : null;
-          setRoom((current) => ({ ...current, messages: settle(current.messages, echoed) }));
-        })
-        .catch((problem: unknown) => {
-          const text = problem instanceof Error ? problem.message : String(problem);
-          // A line that never left must not stay on screen as if it had.
-          setRoom((current) => ({ ...current, messages: dropRow(current.messages, drawn.id) }));
-          say(window, t('app.sendFailed', { text }));
-        });
+      if (parsed.kind === 'query') {
+        onQuery(window, parsed.nick, parsed.body);
+        return;
+      }
+      if (parsed.body === '' || parsed.body === undefined) return;
+      sendText(window, parsed.body);
     },
-    [onVerb, say, stage],
+    [onQuery, onVerb, say, sendText, stage],
   );
 
   return stage.at === 'door' ? (
@@ -541,6 +595,8 @@ export function App() {
       noOlder={noOlder}
       onSend={onSend}
       onVerb={onVerb}
+      onQuery={onQuery}
+      focus={focus}
       onRead={onRead}
       onLoadOlder={onLoadOlder}
       onDisconnect={() => setStage({ at: 'door' })}

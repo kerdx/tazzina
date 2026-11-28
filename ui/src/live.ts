@@ -86,7 +86,7 @@ export function parseTopic(topic: string | undefined): Topic | null {
 }
 
 /** A window the client learns about from an event rather than from `/boot`. */
-function blankWindow(network: string, name: string): GrappaWindow {
+export function blankWindow(network: string, name: string): GrappaWindow {
   return {
     id: `${network}/${name}`,
     name,
@@ -141,8 +141,12 @@ function applyRow(
   const row = payload.message as WireRow | undefined;
   if (!row?.channel) return untouched(windows);
 
+  // A DM row is addressed to *our own* nick with the peer in `dm_with`, while
+  // the window is named after the peer: that match has to come first or every
+  // private message would look for a window called like us.
+  const name = row.dm_with ?? row.channel;
   const at = windows.findIndex(
-    (window) => window.name === row.channel && (!row.network || window.network === row.network),
+    (window) => window.name === name && (!row.network || window.network === row.network),
   );
   if (at < 0) return untouched(windows);
 
@@ -277,6 +281,24 @@ function applyEvent(
     const target = typeof payload.target === 'string' ? payload.target : '';
     if (target === '') return untouched(windows);
     return { ...untouched(windows), whois: { target, bundle: payload } };
+  }
+  if (kind === 'query_windows_list') {
+    // The server lists the open conversations as `slug → [window]`; each one
+    // the client does not draw yet is a DM named after its `target` (§5l: the
+    // id of a query window is the peer's nick).
+    const listed = (payload.windows ?? {}) as Record<string, unknown>;
+    const copy = windows.slice();
+    for (const [slug, entries] of Object.entries(listed)) {
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries as { target?: unknown; kind?: unknown }[]) {
+        const target = typeof entry?.target === 'string' ? entry.target : '';
+        if (target === '' || entry.kind === 'channel') continue;
+        if (copy.some((window) => window.network === slug && window.name === target)) continue;
+        copy.push(blankWindow(slug, target));
+      }
+    }
+    if (copy.length === windows.length) return untouched(windows);
+    return { windows: copy, row: null, changed: true };
   }
   if (!network || !name) return untouched(windows);
 

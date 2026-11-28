@@ -30,6 +30,22 @@ describe('parseSlash', () => {
     });
   });
 
+  it('opens a conversation with a nick, message and all', () => {
+    expect(parseSlash('/query pippo', at)).toEqual({ kind: 'query', nick: 'pippo' });
+    // `/msg` is the same window with the first thing to say already in hand.
+    expect(parseSlash('/msg pippo ciao   tu', at)).toEqual({
+      kind: 'query',
+      nick: 'pippo',
+      body: 'ciao   tu',
+    });
+    // Neither command needs a channel, so neither needs a network either.
+    expect(parseSlash('/query pippo', { ...at, network: null })).toEqual({
+      kind: 'query',
+      nick: 'pippo',
+    });
+    expect(parseSlash('/query', at).kind).toBe('notice');
+  });
+
   it('keeps the spaces of a kick reason', () => {
     expect(parseSlash('/kick pippo basta   così', at)).toEqual({
       kind: 'verb',

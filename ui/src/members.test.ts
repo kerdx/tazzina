@@ -77,7 +77,7 @@ describe('member actions', () => {
       .filter((action) => action.enabled)
       .map((action) => action.event);
 
-  it('lists the same eleven rows for everybody, in the same order', () => {
+  it('lists the same twelve rows for everybody, in the same order', () => {
     // Fixed shape is the point: the menu cannot grow or lose rows under the
     // pointer because of a rank.
     const rows = events(member('pippo'), '@');
@@ -92,6 +92,7 @@ describe('member actions', () => {
       'ban',
       'banhost',
       'kickban',
+      'query',
       'whois',
     ]);
     expect(events(member('capo', '~'), '')).toEqual(rows);
@@ -107,18 +108,28 @@ describe('member actions', () => {
       'devoice',
       'kick',
       'ban',
+      'query',
       'whois',
     ]);
   });
 
-  it('stops a halfop at voice, kick, ban and whois', () => {
-    expect(usable(member('pippo'), '%')).toEqual(['voice', 'devoice', 'kick', 'ban', 'whois']);
+  it('stops a halfop at voice, kick, ban, query and whois', () => {
+    expect(usable(member('pippo'), '%')).toEqual([
+      'voice',
+      'devoice',
+      'kick',
+      'ban',
+      'query',
+      'whois',
+    ]);
   });
 
-  it('leaves a plain member only with the whois, which needs no privilege', () => {
-    expect(usable(member('pippo'), '')).toEqual(['whois']);
+  it('leaves a plain member only with the two rows that need no privilege', () => {
+    // A query and a whois are about a person, not about the channel: even a
+    // plain member can ask either.
+    expect(usable(member('pippo'), '')).toEqual(['query', 'whois']);
     // A halfop cannot reach an oper: the rows are there, the verbs are not.
-    expect(usable(member('capo', '@'), '%')).toEqual(['whois']);
+    expect(usable(member('capo', '@'), '%')).toEqual(['query', 'whois']);
   });
 
   it('keeps the two host rows for a whois, and says why they are grey', () => {

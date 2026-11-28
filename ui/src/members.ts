@@ -171,6 +171,14 @@ export function actionsFor(
       ...(host === null ? { hint: t('rail.action.kickbanHint') } : {}),
     },
     {
+      // A conversation with one person: worth a row here because the member
+      // list is the only place a client can learn a nick it can write to.
+      event: 'query',
+      label: t('rail.action.query'),
+      payload: { nick: target.nick },
+      enabled: true,
+    },
+    {
       // Always available, like the reference client's: asking a server about a
       // person needs no channel privilege.
       event: 'whois',

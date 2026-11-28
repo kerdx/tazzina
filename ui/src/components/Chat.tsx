@@ -49,9 +49,13 @@ interface Props {
   noOlder: Record<string, boolean>;
   onSend: (window: GrappaWindow, body: string) => void;
   onVerb: (window: GrappaWindow, event: string, payload: Record<string, unknown>) => void;
+  /** Open a conversation with one person, named by a nick. */
+  onQuery: (window: GrappaWindow, nick: string) => void;
   onRead: (window: GrappaWindow) => void;
   onLoadOlder: (window: GrappaWindow) => void;
   onDisconnect: () => void;
+  /** A window the app wants shown now; `seq` re-fires for the same window. */
+  focus: { id: string; seq: number } | null;
 }
 
 export function Chat({
@@ -72,9 +76,11 @@ export function Chat({
   noOlder,
   onSend,
   onVerb,
+  onQuery,
   onRead,
   onLoadOlder,
   onDisconnect,
+  focus,
 }: Props) {
   const tr = useT();
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -86,6 +92,13 @@ export function Chat({
   const [sidebarW, setSidebarW] = useState(() => readWidth('sidebar', SIDEBAR));
   const [railW, setRailW] = useState(() => readWidth('rail', RAIL));
   const [viewport, setViewport] = useState(() => window.innerWidth);
+
+  // A window created elsewhere (a query opened from a member menu) asks to be
+  // shown: the sequence makes asking twice for the same one work.
+  useEffect(() => {
+    if (!focus) return;
+    if (windows.some((window) => window.id === focus.id)) setActiveId(focus.id);
+  }, [focus?.seq, focus?.id, windows.length]);
 
   const active = windows.find((window) => window.id === activeId) ?? windows[0];
   const railVisible = infoOpen && Boolean(active) && viewport >= RAIL_BREAKPOINT;
@@ -266,7 +279,11 @@ export function Chat({
               nick={identity.nick}
               live={live}
               hosts={hosts}
-              onAction={(event, payload) => onVerb(active, event, payload)}
+              onAction={(event, payload) =>
+                event === 'query'
+                  ? onQuery(active, String(payload.nick ?? ''))
+                  : onVerb(active, event, payload)
+              }
             />
           </>
         )}

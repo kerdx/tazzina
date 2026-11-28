@@ -19,7 +19,9 @@ export type Slash =
   /** A window, not a verb: these two go over REST, never the socket. */
   | { kind: 'join'; channel: string; key?: string }
   | { kind: 'part'; reason?: string }
-  | { kind: 'notice'; body: string };
+  | { kind: 'notice'; body: string }
+  /** A conversation with one person, opened by the client and named by them. */
+  | { kind: 'query'; nick: string; body?: string };
 
 export interface SlashContext {
   /** `/boot`'s numeric network id: the WS verbs are keyed by it, not by the slug. */
@@ -95,6 +97,15 @@ export function parseSlash(input: string, context: SlashContext): Slash {
         modes,
         params: args.slice(1),
       });
+    }
+    case 'query':
+    case 'msg': {
+      // The peer's nick is the whole address: a DM window has no `#` and its id
+      // is the peer (§5l), so nothing here needs the network to be named.
+      const [nick] = args;
+      if (!nick) return { kind: 'notice', body: t('commands.needNick') };
+      const body = tail.slice(nick.length).replace(/^\s+/, '');
+      return { kind: 'query', nick, ...(body === '' ? {} : { body }) };
     }
     case 'join': {
       const channel = args[0];
