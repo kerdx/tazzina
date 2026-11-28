@@ -1,9 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { LAYOUT_LABEL, ORDER_LABEL, type Display, type Layout, type Order } from '../settings';
+import { LAYOUT_COPY, ORDER_COPY, type Display, type Layout, type Order } from '../settings';
+import { LOCALES, useT } from '../i18n';
+import type { Locale } from '../i18n';
 
 interface Props {
   display: Display;
   onChange: (display: Display) => void;
+  locale: Locale;
+  onLocale: (locale: Locale) => void;
   onClose: () => void;
 }
 
@@ -13,12 +17,13 @@ const LAYOUTS: Layout[] = ['tabs', 'grouped'];
 /**
  * The settings a reader can reach today.
  *
- * Only display choices live here, and every one of them is applied the moment it
- * is picked: a settings screen with a "save" button asks a question the radio
+ * Display choices and the language, and every one of them is applied the moment
+ * it is picked: a settings screen with a "save" button asks a question the radio
  * group has already answered. Escape and a click on the backdrop close it, like
  * every other popover in the app.
  */
-export function SettingsDialog({ display, onChange, onClose }: Props) {
+export function SettingsDialog({ display, onChange, locale, onLocale, onClose }: Props) {
+  const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -54,17 +59,20 @@ export function SettingsDialog({ display, onChange, onClose }: Props) {
         ref={panel}
       >
         <header className="settings-head">
-          <h2 id="settings-title">Impostazioni</h2>
-          <button type="button" className="settings-close" onClick={onClose} aria-label="Chiudi">
+          <h2 id="settings-title">{tr('shell.settings.title')}</h2>
+          <button
+            type="button"
+            className="settings-close"
+            onClick={onClose}
+            aria-label={tr('common.close')}
+          >
             Esc
           </button>
         </header>
 
         <section className="settings-block">
-          <h3>Ordine delle conversazioni</h3>
-          <p className="settings-note">
-            Le fissate restano in cima in entrambi i casi.
-          </p>
+          <h3>{tr('shell.order.title')}</h3>
+          <p className="settings-note">{tr('shell.order.note')}</p>
           {ORDERS.map((order) => (
             <label key={order} className="settings-choice">
               <input
@@ -74,22 +82,16 @@ export function SettingsDialog({ display, onChange, onClose }: Props) {
                 onChange={() => onChange({ ...display, order })}
               />
               <span>
-                <strong>{ORDER_LABEL[order]}</strong>
-                <em>
-                  {order === 'activity'
-                    ? 'Chi ha scritto per ultimo sta in alto, come adesso.'
-                    : 'I canali in fila per nome, qualunque cosa sia successa.'}
-                </em>
+                <strong>{tr(ORDER_COPY[order].label)}</strong>
+                <em>{tr(ORDER_COPY[order].hint)}</em>
               </span>
             </label>
           ))}
         </section>
 
         <section className="settings-block">
-          <h3>Disposizione</h3>
-          <p className="settings-note">
-            La stessa lista, guardata in due modi: una rete per volta, o tutte insieme.
-          </p>
+          <h3>{tr('shell.layout.title')}</h3>
+          <p className="settings-note">{tr('shell.layout.note')}</p>
           {LAYOUTS.map((layout) => (
             <label key={layout} className="settings-choice">
               <input
@@ -99,21 +101,35 @@ export function SettingsDialog({ display, onChange, onClose }: Props) {
                 onChange={() => onChange({ ...display, layout })}
               />
               <span>
-                <strong>{LAYOUT_LABEL[layout]}</strong>
-                <em>
-                  {layout === 'tabs'
-                    ? "Le reti come schede in alto, una lista sola sotto."
-                    : 'Una colonna continua con un titolo per rete: si scorre su e giù.'}
-                </em>
+                <strong>{tr(LAYOUT_COPY[layout].label)}</strong>
+                <em>{tr(LAYOUT_COPY[layout].hint)}</em>
+              </span>
+            </label>
+          ))}
+        </section>
+
+        <section className="settings-block">
+          <h3>{tr('shell.language.title')}</h3>
+          <p className="settings-note">{tr('shell.language.note')}</p>
+          {LOCALES.map((option) => (
+            <label key={option.id} className="settings-choice">
+              <input
+                type="radio"
+                name="locale"
+                checked={locale === option.id}
+                onChange={() => onLocale(option.id)}
+              />
+              <span>
+                <strong>{option.label}</strong>
               </span>
             </label>
           ))}
         </section>
 
         <footer className="settings-foot">
-          <span>Le scelte valgono solo sul tuo dispositivo.</span>
+          <span>{tr('shell.footer')}</span>
           <button type="button" className="btn-primary" onClick={onClose}>
-            Fatto
+            {tr('common.done')}
           </button>
         </footer>
       </div>

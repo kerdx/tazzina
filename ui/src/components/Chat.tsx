@@ -5,6 +5,8 @@ import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
 import type { Bounds } from '../layout';
 import { ChatPane } from './ChatPane';
 import { ProfileRail } from './ProfileRail';
+import { useT } from '../i18n';
+import type { Locale } from '../i18n';
 import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
 import { SettingsDialog } from './SettingsDialog';
@@ -36,6 +38,9 @@ interface Props {
   /** The list's order and shape, chosen in the settings panel. */
   display: Display;
   onDisplay: (display: Display) => void;
+  /** The language the shell speaks, chosen in the settings panel or at the door. */
+  locale: Locale;
+  onLocale: (locale: Locale) => void;
   /** The window whose older page is in flight, or null. */
   loadingOlder: string | null;
   /** Windows whose scrollback has run out. */
@@ -58,6 +63,8 @@ export function Chat({
   badge,
   display,
   onDisplay,
+  locale,
+  onLocale,
   loadingOlder,
   noOlder,
   onSend,
@@ -66,6 +73,7 @@ export function Chat({
   onLoadOlder,
   onDisconnect,
 }: Props) {
+  const tr = useT();
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
   const [query, setQuery] = useState('');
   const [network, setNetwork] = useState('*');
@@ -176,7 +184,7 @@ export function Chat({
         <Resizer
           edge="right"
           className="resizer-sidebar"
-          label="Larghezza della lista"
+          label={tr('shell.sidebarWidth')}
           value={sidebarW}
           bounds={SIDEBAR}
           max={sidebarMax}
@@ -217,11 +225,8 @@ export function Chat({
         ) : (
           <section className="chat-pane chat-pane-empty">
             <div className="pane-empty">
-              <h2>Nessuna conversazione</h2>
-              <p>
-                Il server è raggiungibile ma non ha restituito finestre mappabili. La demo, invece,
-                è già vestita.
-              </p>
+              <h2>{tr('shell.emptyTitle')}</h2>
+              <p>{tr('shell.emptyBody')}</p>
             </div>
           </section>
         )}
@@ -231,7 +236,7 @@ export function Chat({
             <Resizer
               edge="left"
               className="resizer-rail"
-              label="Larghezza del pannello"
+              label={tr('shell.railWidth')}
               value={railW}
               bounds={RAIL}
               max={railMax}
@@ -253,6 +258,8 @@ export function Chat({
         <SettingsDialog
           display={display}
           onChange={onDisplay}
+          locale={locale}
+          onLocale={onLocale}
           onClose={() => setSettingsOpen(false)}
         />
       )}

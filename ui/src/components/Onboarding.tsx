@@ -4,6 +4,8 @@ import type { Identity } from '../types';
 import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
+import { LOCALES, t, tc, useT } from '../i18n';
+import type { Locale } from '../i18n';
 import { CheckIcon, InfoIcon, LockIcon } from './Icons';
 import { ThemePicker } from './ThemePicker';
 
@@ -11,6 +13,8 @@ interface Props {
   initialServer: string;
   theme: Theme;
   onTheme: (theme: Theme) => void;
+  locale: Locale;
+  onLocale: (locale: Locale) => void;
   onDemo: () => void;
   onConnected: (
     identity: Identity,
@@ -26,8 +30,20 @@ type Credential = 'token' | 'password';
  * The door. The server address is a first-class field because a grappa instance
  * lives wherever its operator put it — a LAN box, a VPS, localhost — and this
  * client assumes nothing about that.
+ *
+ * It also carries the language switch, because the first screen is where a
+ * reader who cannot read the app needs to fix that, not four menus deep.
  */
-export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected }: Props) {
+export function Onboarding({
+  initialServer,
+  theme,
+  onTheme,
+  locale,
+  onLocale,
+  onDemo,
+  onConnected,
+}: Props) {
+  const tr = useT();
   const [server, setServer] = useState(initialServer);
   const [credential, setCredential] = useState<Credential>('token');
   const [identifier, setIdentifier] = useState('');
@@ -46,9 +62,12 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
     try {
       const info = await probe(normalise(server));
       setProbeResult(
-        `grappa ${info.version} · protocollo ${info.protocol} · floor ${info.floor}${
-          info.push ? ` · push ${info.push}` : ''
-        }`,
+        tr(info.push ? 'door.probeChipPush' : 'door.probeChip', {
+          version: info.version,
+          protocol: info.protocol,
+          floor: info.floor,
+          push: info.push ?? '',
+        }),
       );
     } catch (problem) {
       setError(explain(problem));
@@ -67,15 +86,18 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
       const info = await probe(base);
       const reply = await login(base, credential === 'token' ? identifier || 'token' : identifier, secret);
       let conversation: Conversation | null = null;
-      let note = `connesso a ${base}`;
+      let note = t('door.noteConnected', { server: base });
       try {
         conversation = conversationsFromBoot(await boot(base, reply.token));
         const subjectNick = reply.subject?.kind === 'user' ? reply.subject.name : undefined;
-        note = `${conversation.windows.length} conversazioni · ${conversation.messages.length} righe dallo scrollback`;
+        note = t('door.noteBoot', {
+          windows: tc('door.noteWindows', conversation.windows.length),
+          rows: tc('door.noteRows', conversation.messages.length),
+        });
         onConnected(
           {
             server: base,
-            nick: conversation.nick ?? subjectNick ?? 'tu',
+            nick: conversation.nick ?? subjectNick ?? t('common.you'),
             version: info.version,
             protocol: info.protocol,
           },
@@ -85,10 +107,15 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
         );
         return;
       } catch {
-        note = 'Connesso, ma /boot non ha risposto: nessuna conversazione da mostrare.';
+        note = t('door.noteNoBoot');
       }
       onConnected(
-        { server: base, nick: identifier || 'tu', version: info.version, protocol: info.protocol },
+        {
+          server: base,
+          nick: identifier || t('common.you'),
+          version: info.version,
+          protocol: info.protocol,
+        },
         conversation,
         note,
         reply.token,
@@ -103,6 +130,19 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
   return (
     <main className="door">
       <div className="door-theme">
+        <div className="door-lang" role="group" aria-label={t('shell.language.title')}>
+          {LOCALES.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className={locale === option.id ? 'is-on' : ''}
+              aria-pressed={locale === option.id}
+              onClick={() => onLocale(option.id)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
         <ThemePicker theme={theme} onTheme={onTheme} />
       </div>
 
@@ -119,23 +159,26 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
           <span className="wordmark-xl">
             tazzina<span className="dot">.</span>
           </span>
-          <p>IRC a bolle, sempre connesso.</p>
+          <p>{tr('door.tagline')}</p>
         </div>
       </section>
 
       <section className="door-card">
         <header className="door-head">
           <h1>
-            Accedi al tuo bouncer<span className="dot">.</span>
+            {tr('door.title')}
+            <span className="dot">.</span>
           </h1>
           <p>
-            Un <em>grappa</em> self-hosted, dove l'hai messo tu. Nessun server di terzi in mezzo.
+            {tr('door.pitch.before')}
+            <em>grappa</em>
+            {tr('door.pitch.after')}
           </p>
         </header>
 
         <form className="door-form" onSubmit={onConnect}>
           <label className="field">
-            <span className="field-label">Indirizzo del server</span>
+            <span className="field-label">{tr('door.server')}</span>
             <div className="input-shell">
               <InfoIcon size={17} className="input-icon" />
               <input
@@ -148,7 +191,9 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
               />
             </div>
             <small>
-              In LAN va bene <code>http://IP:PORTA</code> — è il tuo, e il TLS lo decide la tua rete.
+              {tr('door.serverHint.before')}
+              <code>{tr('door.serverHintExample')}</code>
+              {tr('door.serverHint.after')}
             </small>
           </label>
 
@@ -159,7 +204,7 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
               onClick={onProbe}
               disabled={busy !== null || normalise(server).length === 0}
             >
-              {busy === 'probe' ? 'Verifico…' : 'Verifica server'}
+              {busy === 'probe' ? tr('door.probing') : tr('door.probe')}
             </button>
             {probeResult && (
               <span className="probe-chip">
@@ -169,7 +214,7 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
             )}
           </div>
 
-          <div className="segmented" role="tablist" aria-label="Tipo di credenziale">
+          <div className="segmented" role="tablist" aria-label={tr('door.credential')}>
             <button
               type="button"
               role="tab"
@@ -177,7 +222,7 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
               className={credential === 'token' ? 'is-on' : ''}
               onClick={() => setCredential('token')}
             >
-              Token per-client
+              {tr('door.token')}
             </button>
             <button
               type="button"
@@ -186,18 +231,18 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
               className={credential === 'password' ? 'is-on' : ''}
               onClick={() => setCredential('password')}
             >
-              Nick e password
+              {tr('door.password')}
             </button>
           </div>
 
           {credential === 'password' && (
             <label className="field">
-              <span className="field-label">Nick o email</span>
+              <span className="field-label">{tr('door.identifier')}</span>
               <div className="input-shell">
                 <input
                   value={identifier}
                   onChange={(event) => setIdentifier(event.target.value)}
-                  placeholder="kerd"
+                  placeholder={tr('door.identifierPlaceholder')}
                   autoComplete="username"
                   spellCheck={false}
                 />
@@ -207,7 +252,7 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
 
           <label className="field">
             <span className="field-label">
-              {credential === 'token' ? 'Token' : 'Password'}
+              {credential === 'token' ? tr('door.tokenLabel') : tr('door.passwordLabel')}
             </span>
             <div className="input-shell">
               <LockIcon size={17} className="input-icon" />
@@ -215,14 +260,17 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
                 type="password"
                 value={secret}
                 onChange={(event) => setSecret(event.target.value)}
-                placeholder={credential === 'token' ? 'incolla il token' : '••••••••••'}
+                placeholder={
+                  credential === 'token' ? tr('door.tokenPlaceholder') : '••••••••••'
+                }
                 autoComplete="current-password"
               />
             </div>
             {credential === 'token' && (
               <small>
-                Si crea dal browser con <code>POST /me/client-tokens</code>. Non scade da fermo e
-                non può amministrare.
+                {tr('door.tokenHint.before')}
+                <code>POST /me/client-tokens</code>
+                {tr('door.tokenHint.after')}
               </small>
             )}
           </label>
@@ -235,10 +283,10 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
 
           <div className="door-actions">
             <button type="submit" className="btn btn-primary" disabled={!ready || busy !== null}>
-              {busy === 'connect' ? 'Connetto…' : 'Connetti'}
+              {busy === 'connect' ? tr('door.connecting') : tr('door.connect')}
             </button>
             <button type="button" className="btn btn-link" onClick={onDemo}>
-              Guarda la demo
+              {tr('door.demo')}
             </button>
           </div>
         </form>
@@ -250,13 +298,13 @@ export function Onboarding({ initialServer, theme, onTheme, onDemo, onConnected 
 function explain(problem: unknown): string {
   const text = problem instanceof Error ? problem.message : String(problem);
   if (/failed to fetch|networkerror|load failed|error sending request/i.test(text)) {
-    return `Non raggiungo il server. Controlla l'indirizzo: da qui dev'essere raggiungibile, e in LAN serve http://IP:PORTA. (${text})`;
+    return t('door.errorUnreachable', { text });
   }
   if (/\b401\b|invalid_credentials/.test(text)) {
-    return `Credenziale rifiutata: il token è stato revocato, o non è un token per-client. (${text})`;
+    return t('door.errorRejected', { text });
   }
   if (/\b403\b|client_token_scope/.test(text)) {
-    return `Questa operazione richiede una sessione browser: un token per-client non amministra. (${text})`;
+    return t('door.errorScope', { text });
   }
   return text;
 }

@@ -17,6 +17,8 @@ import { openSocket } from './socket';
 import { appendRow, markRead, newestId, oldestId, pageExhausted, threadPage, withUnread } from './thread';
 import type { Connection } from './socket';
 import { DISPLAY_KEY, readDisplay, serialiseDisplay } from './settings';
+import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
+import type { Locale } from './i18n';
 import type { Display } from './settings';
 import { parseSlash } from './slash';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
@@ -42,7 +44,10 @@ interface Room {
 }
 
 function clock(): string {
-  return new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  // 24 hours in both languages: `en-GB` keeps `09:05`, and a row has the width
+  // for that, not for `9:05 AM`.
+  const tag = currentLocale() === 'en' ? 'en-GB' : 'it-IT';
+  return new Date().toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit' });
 }
 
 /** A line the client writes itself — never a message, and shaped like one so the
@@ -70,6 +75,15 @@ export function App() {
   // change, so a reload keeps what a reader chose.
   const [display, setDisplay] = useState<Display>(() =>
     readDisplay(localStorage.getItem(DISPLAY_KEY)),
+  );
+  // The language the app speaks. Read before the first paint, and written back
+  // on every change, like the theme: the door must already be translated.
+  const [locale, setLocaleState] = useState<Locale>(() =>
+    initialLocale({
+      fromUrl: new URLSearchParams(window.location.search).get('lang'),
+      stored: localStorage.getItem(LOCALE_KEY),
+      fromBrowser: navigator.language,
+    }),
   );
   const [server, setServer] = useState(
     () => localStorage.getItem(SERVER_KEY) ?? 'http://192.168.1.40:4000',
@@ -107,6 +121,12 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(DISPLAY_KEY, serialiseDisplay(display));
   }, [display]);
+
+  useEffect(() => {
+    setLocale(locale);
+    localStorage.setItem(LOCALE_KEY, locale);
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const openDemo = () => {
     setRoom({ windows: demoWindows, messages: demoMessages });
@@ -227,7 +247,7 @@ export function App() {
   const onVerb = useCallback(
     (window: GrappaWindow, event: string, payload: Record<string, unknown>) => {
       if (window.networkId === undefined) {
-        say(window, `«${event}» non è partito: nessun id di rete per ${window.network}.`);
+        say(window, t('app.verbNoNetwork', { event, network: window.network }));
         return;
       }
       lastVerb.current = window;
@@ -238,7 +258,7 @@ export function App() {
         payload,
       });
       if (!connection.current?.send(line)) {
-        say(window, `«${event}» non è partito: il socket è chiuso, riprova tra un istante.`);
+        say(window, t('app.verbNoSocket', { event }));
       }
     },
     [say],
@@ -295,7 +315,7 @@ export function App() {
         })
         .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
-          say(window, `non ho potuto leggere più indietro: ${text}`);
+          say(window, t('app.olderFailed', { text }));
         })
         .finally(() => setLoadingOlder(null));
     },
@@ -327,10 +347,10 @@ export function App() {
           parsed.channel,
           parsed.key,
         )
-          .then(() => say(window, `ho chiesto di entrare in ${parsed.channel}`))
+          .then(() => say(window, t('commands.joinAsked', { channel: parsed.channel })))
           .catch((problem: unknown) => {
             const text = problem instanceof Error ? problem.message : String(problem);
-            say(window, `${parsed.channel}: join rifiutato — ${text}`);
+            say(window, t('app.joinRefused', { channel: parsed.channel, text }));
           });
         return;
       }
@@ -342,10 +362,10 @@ export function App() {
           window.name,
           parsed.reason,
         )
-          .then(() => say(window, `ho chiesto di uscire da ${window.name}`))
+          .then(() => say(window, t('commands.partAsked', { window: window.name })))
           .catch((problem: unknown) => {
             const text = problem instanceof Error ? problem.message : String(problem);
-            say(window, `${window.name}: part rifiutato — ${text}`);
+            say(window, t('app.partRefused', { window: window.name, text }));
           });
         return;
       }
@@ -357,7 +377,7 @@ export function App() {
           // The same line will also arrive on the channel topic; `appendRow`
           // drops that copy instead of showing the message twice.
           if (!reply?.row) {
-            say(window, '202 accettato: il server non ha restituito la riga');
+            say(window, t('app.echoNoRow'));
             return;
           }
           const echoed = rowToMessage(reply.row, window.id, stage.identity.nick);
@@ -368,7 +388,7 @@ export function App() {
         })
         .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
-          say(window, `non è partito: ${text}`);
+          say(window, t('app.sendFailed', { text }));
         });
     },
     [onVerb, say, stage],
@@ -379,6 +399,8 @@ export function App() {
       initialServer={server}
       theme={theme}
       onTheme={setTheme}
+      locale={locale}
+      onLocale={setLocaleState}
       onDemo={openDemo}
       onConnected={(identity, conversation, note, token) => {
         localStorage.setItem(SERVER_KEY, identity.server);
@@ -402,6 +424,8 @@ export function App() {
       live={stage.live}
       theme={theme}
       onTheme={setTheme}
+      locale={locale}
+      onLocale={setLocaleState}
       badge={badge}
       display={display}
       onDisplay={setDisplay}

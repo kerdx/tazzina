@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HELP, maskOf, parseSlash } from './slash';
+import { helpText, maskOf, parseSlash } from './slash';
 
 const at = { network: 1, channel: '#tazzina', nick: 'tazzina' };
 
@@ -78,7 +78,7 @@ describe('parseSlash', () => {
     const unknown = parseSlash('/ns identify x', at);
     const help = parseSlash('/help', at);
     for (const parsed of [raw, me, unknown, help]) expect(parsed.kind).toBe('notice');
-    expect(help).toEqual({ kind: 'notice', body: HELP });
+    expect(help).toEqual({ kind: 'notice', body: helpText() });
     expect(unknown.kind === 'notice' && unknown.body).toContain('/ns');
   });
 

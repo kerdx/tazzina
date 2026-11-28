@@ -1,3 +1,5 @@
+import { t } from './i18n';
+import type { Key } from './i18n';
 import type { Member } from './types';
 
 /**
@@ -35,10 +37,11 @@ export function bucketOf(mode: string): Bucket {
   return 'member';
 }
 
-const BUCKET_LABEL: Record<Bucket, string> = {
-  staff: 'Operatori',
-  voice: 'Voice',
-  member: 'Membri',
+// The catalog keys, not the words: the language is read when a group is made.
+const BUCKET_LABEL: Record<Bucket, Key> = {
+  staff: 'rail.group.staff',
+  voice: 'rail.group.voice',
+  member: 'rail.group.member',
 };
 
 const BUCKET_ORDER: Bucket[] = ['staff', 'voice', 'member'];
@@ -62,7 +65,7 @@ export function groupMembers(members: Member[]): MemberGroup[] {
   const sorted = sortMembers(members);
   return BUCKET_ORDER.map((bucket) => ({
     bucket,
-    label: BUCKET_LABEL[bucket],
+    label: t(BUCKET_LABEL[bucket]),
     members: sorted.filter((member) => bucketOf(member.mode) === bucket),
   })).filter((group) => group.members.length > 0);
 }
@@ -110,15 +113,15 @@ export function actionsFor(target: Member, myMode: string, channel: string): Mem
   });
 
   return [
-    grant('op', 'Dai operatore', asStaff),
-    grant('deop', 'Togli operatore', asStaff),
-    grant('halfop', 'Dai halfop', asStaff),
-    grant('dehalfop', 'Togli halfop', asStaff),
-    grant('voice', 'Dai voice', asHalfop),
-    grant('devoice', 'Togli voice', asHalfop),
+    grant('op', t('rail.action.op'), asStaff),
+    grant('deop', t('rail.action.deop'), asStaff),
+    grant('halfop', t('rail.action.halfop'), asStaff),
+    grant('dehalfop', t('rail.action.dehalfop'), asStaff),
+    grant('voice', t('rail.action.voice'), asHalfop),
+    grant('devoice', t('rail.action.devoice'), asHalfop),
     {
       event: 'kick',
-      label: 'Espelli',
+      label: t('rail.action.kick'),
       payload: { channel, nick: target.nick, reason: '' },
       enabled: asHalfop,
       danger: true,
@@ -128,7 +131,7 @@ export function actionsFor(target: Member, myMode: string, channel: string): Mem
       // resolving the host is a USERHOST round trip, and a ban that bans
       // `nick!*@*` is honest about being the weak one.
       event: 'ban',
-      label: 'Banna il nick',
+      label: t('rail.action.ban'),
       payload: { channel, mask: `${target.nick}!*@*` },
       enabled: asHalfop,
       danger: true,

@@ -8,6 +8,7 @@
  * a pure function, so it is testable without a browser or a server.
  */
 import { clockOf, rowToMessage } from './boot';
+import { t } from './i18n';
 import type { WireRow } from './boot';
 import type { GrappaWindow, Member, Message, WindowState } from './types';
 
@@ -298,18 +299,18 @@ function applyEvent(
       next.state = state as WindowState;
       changed = true;
       if (kind === 'join_failed') {
-        const reason = typeof payload.reason === 'string' ? payload.reason : 'rifiutato';
+        const reason = typeof payload.reason === 'string' ? payload.reason : t('live.refused');
         const numeric = payload.numeric === undefined ? '' : ` (${String(payload.numeric)})`;
-        say(`${name}: non sono entrato — ${reason}${numeric}`);
+        say(t('live.joinFailed', { name, reason, numeric }));
       }
       if (kind === 'kicked') {
-        const by = typeof payload.by === 'string' ? payload.by : 'qualcuno';
+        const by = typeof payload.by === 'string' ? payload.by : t('live.someone');
         const reason = typeof payload.reason === 'string' && payload.reason ? `: ${payload.reason}` : '';
-        say(`${by} ti ha espulso da ${name}${reason}`);
+        say(t('live.kicked', { by, name, reason }));
       }
       if (kind === 'window_invited') {
-        const inviter = typeof payload.inviter === 'string' ? payload.inviter : 'qualcuno';
-        say(`${inviter} ti ha invitato in ${name}`);
+        const inviter = typeof payload.inviter === 'string' ? payload.inviter : t('live.someone');
+        say(t('live.invited', { inviter, name }));
       }
       break;
     }

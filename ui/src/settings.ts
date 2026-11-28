@@ -1,4 +1,5 @@
 import type { GrappaWindow } from './types';
+import type { Key } from './i18n';
 
 /**
  * How the conversation list is drawn.
@@ -55,15 +56,18 @@ export function serialiseDisplay(display: Display): string {
   return JSON.stringify(display);
 }
 
-/** The label a human reads, not the token the code stores. */
-export const ORDER_LABEL: Record<Order, string> = {
-  activity: 'Ultimo messaggio in cima',
-  alpha: 'In ordine alfabetico',
+/**
+ * What a human reads per choice, as catalog keys: the stored token stays
+ * language-free, so a reader who switches language keeps their settings.
+ */
+export const ORDER_COPY: Record<Order, { label: Key; hint: Key }> = {
+  activity: { label: 'shell.order.activity.label', hint: 'shell.order.activity.hint' },
+  alpha: { label: 'shell.order.alpha.label', hint: 'shell.order.alpha.hint' },
 };
 
-export const LAYOUT_LABEL: Record<Layout, string> = {
-  tabs: 'Schede per rete',
-  grouped: 'Colonna unica, divisa per rete',
+export const LAYOUT_COPY: Record<Layout, { label: Key; hint: Key }> = {
+  tabs: { label: 'shell.layout.tabs.label', hint: 'shell.layout.tabs.hint' },
+  grouped: { label: 'shell.layout.grouped.label', hint: 'shell.layout.grouped.hint' },
 };
 
 /**

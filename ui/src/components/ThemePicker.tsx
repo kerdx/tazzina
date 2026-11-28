@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { THEMES, themeAttributes, themeMeta } from '../theme';
+import { THEMES, THEME_COPY, themeAttributes, themeMeta } from '../theme';
+import { useT } from '../i18n';
 import type { Theme } from '../theme';
 import { CheckIcon, PaletteIcon } from './Icons';
 
@@ -18,6 +19,7 @@ interface Props {
  * the trigger. Clicking anywhere else closes it.
  */
 export function ThemePicker({ theme, onTheme }: Props) {
+  const tr = useT();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement | null>(null);
   const options = useRef<Array<HTMLButtonElement | null>>([]);
@@ -59,6 +61,7 @@ export function ThemePicker({ theme, onTheme }: Props) {
   };
 
   const current = themeMeta(theme);
+  const currentLabel = tr(THEME_COPY[current.id].label);
 
   return (
     <div className="theme-picker" ref={wrap}>
@@ -68,14 +71,19 @@ export function ThemePicker({ theme, onTheme }: Props) {
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={`Tema: ${current.label}`}
-        title={`Tema: ${current.label}`}
+        aria-label={tr('shell.theme.aria', { name: currentLabel })}
+        title={tr('shell.theme.aria', { name: currentLabel })}
       >
         <PaletteIcon size={18} />
       </button>
 
       {open && (
-        <div className="theme-menu" role="radiogroup" aria-label="Tema" onKeyDown={onMenuKey}>
+        <div
+          className="theme-menu"
+          role="radiogroup"
+          aria-label={tr('shell.theme.group')}
+          onKeyDown={onMenuKey}
+        >
           {THEMES.map((option, index) => (
             <button
               key={option.id}
@@ -104,8 +112,8 @@ export function ThemePicker({ theme, onTheme }: Props) {
                 </span>
               </span>
               <span className="theme-text">
-                <b>{option.label}</b>
-                <small>{option.hint}</small>
+                <b>{tr(THEME_COPY[option.id].label)}</b>
+                <small>{tr(THEME_COPY[option.id].hint)}</small>
               </span>
               <span className="theme-check">{option.id === theme && <CheckIcon size={15} />}</span>
             </button>

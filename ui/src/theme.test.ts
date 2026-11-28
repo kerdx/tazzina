@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  THEME_COPY,
   THEMES,
   applyTheme,
   initialTheme,
@@ -9,6 +10,7 @@ import {
   themeMeta,
 } from './theme';
 import type { Theme, ThemeRoot } from './theme';
+import { t } from './i18n';
 
 function stubRoot(): ThemeRoot & { attributes: Record<string, string> } {
   const attributes: Record<string, string> = {};
@@ -60,8 +62,11 @@ describe('the six themes', () => {
 
   it('keeps a label and a hint for every entry, so the picker never renders a blank', () => {
     for (const theme of THEMES) {
-      expect(theme.label.length).toBeGreaterThan(0);
-      expect(theme.hint.length).toBeGreaterThan(0);
+      const copy = THEME_COPY[theme.id];
+      expect(t(copy.label).length).toBeGreaterThan(0);
+      expect(t(copy.hint).length).toBeGreaterThan(0);
+      // A key that resolved to itself would print `shell.theme.…` in the menu.
+      expect(t(copy.label)).not.toBe(copy.label);
     }
   });
 });
@@ -125,7 +130,7 @@ describe('nextTheme', () => {
 
 describe('themeMeta', () => {
   it('never throws on an id that is no longer a theme', () => {
-    expect(themeMeta('dark').label).toBe('Notte');
+    expect(t(THEME_COPY[themeMeta('dark').id].label)).toBe('Notte');
     expect(themeMeta('gone' as Theme).id).toBe('dark');
   });
 });

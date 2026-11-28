@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { GrappaWindow, Message } from '../types';
+import { useT } from '../i18n';
 import { Avatar } from './Avatar';
 import {
   BackIcon,
@@ -45,6 +46,7 @@ export function ChatPane({
   infoOpen,
   onToggleInfo,
 }: Props) {
+  const tr = useT();
   const [draft, setDraft] = useState('');
   const [reply, setReply] = useState<Message | null>(null);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -64,16 +66,21 @@ export function ChatPane({
   };
 
   const isChannel = window.kind === 'channel';
+  const members = window.members.length;
+  const membersLabel =
+    members === 1
+      ? tr('list.members.one', { n: members })
+      : tr('list.members.other', { n: members });
   const subtitle = isChannel
-    ? `${window.members.length} membri${window.topic ? ` · ${window.topic}` : ''}`
-    : `${window.network}${window.e2e ? ' · cifrata end-to-end' : ''}${
-        window.presence === 'online' ? ' · online' : ''
+    ? `${membersLabel}${window.topic ? ` · ${window.topic}` : ''}`
+    : `${window.network}${window.e2e ? ` · ${tr('list.encrypted')}` : ''}${
+        window.presence === 'online' ? ` · ${tr('list.online')}` : ''
       }`;
 
   return (
     <section className="chat-pane">
       <header className="chat-head">
-        <button className="icon-button back" aria-label="Torna alle conversazioni">
+        <button className="icon-button back" aria-label={tr('list.back')}>
           <BackIcon size={20} />
         </button>
         <Avatar name={window.name} size={40} presence={window.presence ?? null} />
@@ -85,19 +92,27 @@ export function ChatPane({
           </h2>
           <p>{subtitle}</p>
         </div>
-        <button className="icon-button" aria-label="Cerca nella conversazione" title="Cerca">
+        <button
+          className="icon-button"
+          aria-label={tr('list.searchInThread')}
+          title={tr('list.search')}
+        >
           <SearchIcon size={20} />
         </button>
         <button
           className={`icon-button ${infoOpen ? 'is-on' : ''}`}
-          aria-label="Pannello informazioni"
+          aria-label={tr('list.infoPanel')}
           aria-pressed={infoOpen}
-          title="Informazioni"
+          title={tr('list.info')}
           onClick={onToggleInfo}
         >
           <InfoIcon size={20} />
         </button>
-        <button className="icon-button" aria-label="Altre azioni" title="Altre azioni">
+        <button
+          className="icon-button"
+          aria-label={tr('list.moreActions')}
+          title={tr('list.moreActions')}
+        >
           <MenuIcon size={20} />
         </button>
       </header>
@@ -124,7 +139,7 @@ export function ChatPane({
             <button
               className="icon-button"
               onClick={() => setReply(null)}
-              aria-label="Annulla la risposta"
+              aria-label={tr('list.cancelReply')}
             >
               <CloseIcon size={16} />
             </button>
@@ -132,7 +147,11 @@ export function ChatPane({
         )}
 
         <div className={`composer ${live ? '' : 'is-demo'}`}>
-          <button className="icon-button" aria-label="Allega un file" title="Allega">
+          <button
+            className="icon-button"
+            aria-label={tr('list.attachFile')}
+            title={tr('list.attach')}
+          >
             <PaperclipIcon size={20} />
           </button>
 
@@ -148,20 +167,20 @@ export function ChatPane({
               }
             }}
             placeholder={
-              live ? `Scrivi in ${window.name}` : 'Demo — l’invio si accende con la connessione'
+              live ? tr('list.compose.placeholder', { name: window.name }) : tr('list.compose.demo')
             }
-            aria-label={`Scrivi in ${window.name}`}
+            aria-label={tr('list.compose.placeholder', { name: window.name })}
           />
 
-          <button className="icon-button" aria-label="Emoji" title="Emoji">
+          <button className="icon-button" aria-label={tr('list.emoji')} title={tr('list.emoji')}>
             <SmileIcon size={20} />
           </button>
           <button
             className="send-button"
             onClick={send}
             disabled={!live || draft.trim() === ''}
-            aria-label="Invia"
-            title={live ? 'Invia' : 'Serve una connessione'}
+            aria-label={tr('list.send')}
+            title={live ? tr('list.send') : tr('list.sendNeedsConnection')}
           >
             <SendIcon size={19} />
           </button>
@@ -169,11 +188,12 @@ export function ChatPane({
 
         <div className="composer-hint">
           <span>
-            <kbd>Invio</kbd> invia · <kbd>Shift</kbd>+<kbd>Invio</kbd> va a capo
+            <kbd>{tr('list.key.enter')}</kbd> {tr('list.hint.send')} · <kbd>Shift</kbd>+
+            <kbd>{tr('list.key.enter')}</kbd> {tr('list.hint.newline')}
             {live && (
               <>
                 {' · '}
-                <kbd>/</kbd> comandi
+                <kbd>/</kbd> {tr('list.hint.commands')}
               </>
             )}
           </span>

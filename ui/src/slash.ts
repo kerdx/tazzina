@@ -11,6 +11,8 @@
  * a line for the thread, or the text to post.
  */
 
+import { t } from './i18n';
+
 export type Slash =
   | { kind: 'text'; body: string }
   | { kind: 'verb'; event: string; payload: Record<string, unknown> }
@@ -31,12 +33,10 @@ export interface SlashContext {
 /** `/op` and friends: a grant word and the nicks it applies to. */
 export const GRANTS = ['op', 'deop', 'halfop', 'dehalfop', 'voice', 'devoice'] as const;
 
-export const HELP = [
-  '/join #canale [chiave] · /part [motivo]',
-  '/op, /deop, /halfop, /dehalfop, /voice, /devoice [nick…] — senza nick: tu',
-  '/kick nick [motivo] · /ban, /unban maschera (un nick diventa nick!*@*)',
-  '/mode +i · /topic testo (senza testo: si cancella) · /help',
-].join(' · ');
+/** The whole list, one line per family; translated in `locales/commands.ts`. */
+export function helpText(): string {
+  return t('commands.help');
+}
 
 /** A bare nick is what a human means by «banna quello»: expand it to a mask. */
 export function maskOf(argument: string): string {
@@ -53,12 +53,12 @@ export function parseSlash(input: string, context: SlashContext): Slash {
   const args = tail === '' ? [] : tail.split(/\s+/);
 
   if (word === '') {
-    return { kind: 'notice', body: 'Comando vuoto. /help per l’elenco.' };
+    return { kind: 'notice', body: t('commands.empty') };
   }
 
   const verb = (event: string, payload: Record<string, unknown>): Slash => {
     if (context.network === null) {
-      return { kind: 'notice', body: `«/${word}» non è partito: nessuna rete mappata.` };
+      return { kind: 'notice', body: t('commands.noNetwork', { word }) };
     }
     return { kind: 'verb', event, payload };
   };
@@ -73,7 +73,7 @@ export function parseSlash(input: string, context: SlashContext): Slash {
   switch (word) {
     case 'kick': {
       const [nick] = args;
-      if (!nick) return { kind: 'notice', body: 'Serve un nick: /kick nick motivo' };
+      if (!nick) return { kind: 'notice', body: t('commands.needNick') };
       // The reason is taken from the raw tail, not from the split arguments: a
       // reason is a sentence, and `basta   così` is not `basta così`.
       const reason = tail.slice(nick.length).replace(/^\s+/, '');
@@ -82,12 +82,12 @@ export function parseSlash(input: string, context: SlashContext): Slash {
     case 'ban':
     case 'unban': {
       const mask = args[0];
-      if (!mask) return { kind: 'notice', body: `Serve una maschera: /${word} nick!*@*` };
+      if (!mask) return { kind: 'notice', body: t('commands.needMask', { word }) };
       return verb(word, { channel: context.channel, mask: maskOf(mask) });
     }
     case 'mode': {
       const modes = args[0];
-      if (!modes) return { kind: 'notice', body: 'Serve un modo: /mode +i' };
+      if (!modes) return { kind: 'notice', body: t('commands.needMode') };
       // The target is the window: `/mode #altro +o nick` is not a thing here,
       // and a stray channel argument would be applied to the wrong window.
       return verb('mode', {
@@ -98,9 +98,9 @@ export function parseSlash(input: string, context: SlashContext): Slash {
     }
     case 'join': {
       const channel = args[0];
-      if (!channel) return { kind: 'notice', body: 'Serve un canale: /join #canale' };
+      if (!channel) return { kind: 'notice', body: t('commands.needChannel') };
       if (!channel.startsWith('#') && !channel.startsWith('&')) {
-        return { kind: 'notice', body: `«${channel}» non è un canale: ci vuole il #` };
+        return { kind: 'notice', body: t('commands.notChannel', { channel }) };
       }
       return { kind: 'join', channel, ...(args[1] ? { key: args[1] } : {}) };
     }
@@ -111,18 +111,18 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       // An empty tail clears it: `topic_clear` on the wire, not a message.
       return verb('topic', { channel: context.channel, text: tail === '' ? null : tail });
     case 'help':
-      return { kind: 'notice', body: HELP };
+      return { kind: 'notice', body: helpText() };
     case 'raw':
       return {
         kind: 'notice',
-        body: '«/raw» non passa dal webview: usa la CLI (`tazzina -- raw …`).',
+        body: t('commands.raw'),
       };
     case 'me':
       return {
         kind: 'notice',
-        body: '«/me» non è ancora inviato: il protocollo accetta solo il testo del messaggio.',
+        body: t('commands.me'),
       };
     default:
-      return { kind: 'notice', body: `Comando sconosciuto: /${word}. /help per l’elenco.` };
+      return { kind: 'notice', body: t('commands.unknown', { word }) };
   }
 }

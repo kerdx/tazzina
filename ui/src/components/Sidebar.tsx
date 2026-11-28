@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import type { GrappaWindow, Message } from '../types';
+import { t, tc, useT } from '../i18n';
 import { groupByNetwork, orderWindows } from '../settings';
 import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
@@ -20,12 +21,16 @@ interface Props {
   layout: Layout;
 }
 
+// A plain helper, so `t`/`tc` rather than a hook: the language is read at call
+// time, and `Sidebar` re-renders on a change through its own `useT()`.
 function preview(window: GrappaWindow, last: Message | undefined, nick: string) {
   if (!last) {
-    return window.kind === 'channel' ? `${window.members.length} membri` : 'nessun messaggio';
+    return window.kind === 'channel'
+      ? tc('list.members', window.members.length)
+      : t('list.noMessages');
   }
-  const who = last.own ? 'Tu' : last.author === nick ? 'Tu' : last.author;
-  const what = last.body || last.attachment?.name || 'allegato';
+  const who = last.own ? t('list.you') : last.author === nick ? t('list.you') : last.author;
+  const what = last.body || last.attachment?.name || t('list.attachment');
   return { who, what };
 }
 
@@ -43,6 +48,7 @@ export function Sidebar({
   order,
   layout,
 }: Props) {
+  const tr = useT();
   const networks = ['*', ...Array.from(new Set(windows.map((window) => window.network)))];
   const needle = query.trim().toLowerCase();
   const matching = windows.filter(
@@ -89,15 +95,15 @@ export function Sidebar({
             </span>
             <span className="chat-row-time">
               {window.state === 'pending'
-                ? 'in corso'
+                ? tr('list.state.pending')
                 : window.state === 'invited'
-                  ? 'invito'
+                  ? tr('list.state.invited')
                   : window.state === 'failed'
-                    ? 'fallito'
+                    ? tr('list.state.failed')
                     : window.state === 'kicked'
-                      ? 'espulso'
+                      ? tr('list.state.kicked')
                       : window.state === 'left'
-                        ? 'fuori'
+                        ? tr('list.state.left')
                         : window.lastActivity}
             </span>
           </span>
@@ -135,8 +141,8 @@ export function Sidebar({
             ref={searchRef}
             value={query}
             onChange={(event) => onQuery(event.target.value)}
-            placeholder="Cerca"
-            aria-label="Cerca conversazioni"
+            placeholder={tr('list.search')}
+            aria-label={tr('list.searchAria')}
             spellCheck={false}
           />
           {query ? (
@@ -144,7 +150,7 @@ export function Sidebar({
               type="button"
               className="search-clear"
               onClick={() => onQuery('')}
-              aria-label="Cancella la ricerca"
+              aria-label={tr('list.searchClear')}
             >
               <CloseIcon size={14} />
             </button>
@@ -154,7 +160,7 @@ export function Sidebar({
         </label>
 
         {layout === 'tabs' && (
-        <div className="folders" role="tablist" aria-label="Reti">
+        <div className="folders" role="tablist" aria-label={tr('list.networks')}>
           {networks.map((name) => (
             <button
               key={name}
@@ -163,7 +169,7 @@ export function Sidebar({
               className={network === name ? 'is-on' : ''}
               onClick={() => onNetwork(name)}
             >
-              {name === '*' ? 'Tutte' : name}
+              {name === '*' ? tr('list.allNetworks') : name}
               {unread(name) > 0 && <span className="folder-count">{unread(name)}</span>}
             </button>
           ))}
@@ -174,7 +180,7 @@ export function Sidebar({
       <div
         className="chat-rows"
         role="listbox"
-        aria-label="Conversazioni"
+        aria-label={tr('list.conversations')}
         aria-activedescendant={activeId ? `row-${activeId}` : undefined}
       >
         {layout === 'grouped'
@@ -191,9 +197,9 @@ export function Sidebar({
             <>
               {pinned.length > 0 && (
                 <>
-                  <div className="list-label">Fissate</div>
+                  <div className="list-label">{tr('list.pinned')}</div>
                   {pinned.map(row)}
-                  {rest.length > 0 && <div className="list-label">Tutte le chat</div>}
+                  {rest.length > 0 && <div className="list-label">{tr('list.allChats')}</div>}
                 </>
               )}
               {rest.map(row)}
@@ -202,7 +208,7 @@ export function Sidebar({
         {visible.length === 0 && (
           <div className="list-empty">
             <SearchIcon size={22} />
-            <p>Nessuna conversazione per «{query}»</p>
+            <p>{tr('list.emptyQuery', { query })}</p>
           </div>
         )}
       </div>

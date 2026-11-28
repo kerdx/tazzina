@@ -183,6 +183,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts, who may do what (halfop reaches voice and kick, nobody reaches upward) |
 | `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces |
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
+| `i18n.test.ts` | every Italian key has an English one and nothing else, no key claimed by two areas, the same `{placeholders}` in both, no empty text, `?lang=` over storage over browser over Italian, `tc` one/other |
 
 ## 7. Roadmap, with acceptance criteria
 
@@ -232,6 +233,16 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 8. **End-to-end encryption.** vodozemac, pairing, SAS, and the JSON conformance corpus from
    `cicchetto/src/lib/e2e/vectors/`. *Done when*: the corpus is green and a DM with a second
    account decrypts.
+
+9. ~~**Le lingue.**~~ **Done**: every visible string lives in `ui/src/locales/*` as an
+   Italian/English pair (`i18n.ts`, `useT()` in components, `t()`/`tc()` elsewhere), the door
+   carries a two-word pill and the settings panel a «Lingua» block, the choice is stored under
+   `tazzina.locale` and sets `<html lang>`. *Proven in the browser*: `?lang=en` opened the door in
+   English («Sign in to your bouncer»), the pill switched it back live, the settings block switched
+   the shell to «protocol 68 · Message #menu-2 · Enter to send · Shift+Enter for a new line», and a
+   reload kept English. *Left*: the system lines already sitting in a thread (`boot.ts`, `live.ts`)
+   were written in the language active when they arrived — they are messages, not chrome, and
+   re-translating them needs the row's `kind`/`meta` kept on `Message`.
 
 ## 8. Unknowns worth resolving first
 
@@ -292,7 +303,10 @@ the `#demo` hash.
 
 ## 10. Conventions
 
-- **Code and comments in English; commit messages in Italian** (imperative); **UI copy in Italian**.
+- **Code and comments in English; commit messages in Italian** (imperative); **UI copy in Italian
+  and English**, never inline: every visible string is a key in `ui/src/locales/*`, added to both
+  languages in the same commit (`i18n.test.ts` fails otherwise), read through `useT()` in a
+  component and `t()`/`tc()` outside one.
 - Wire identifiers keep the server's spelling forever (`server_time`, `dm_with`): a field is never
   repurposed and an unknown one is ignored.
 - Never gate on the release `version` string: only `protocol_version >= N`.

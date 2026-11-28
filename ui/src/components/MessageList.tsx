@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Message } from '../types';
+import { useT } from '../i18n';
 import { Avatar, authorColor } from './Avatar';
 import { ArrowDownIcon, CopyIcon, FileIcon, LockIcon, ReplyIcon } from './Icons';
 import { RichText } from './RichText';
@@ -32,6 +33,7 @@ export function MessageList({
   onLoadOlder,
   onReply,
 }: Props) {
+  const tr = useT();
   const scroller = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
 
@@ -77,6 +79,8 @@ export function MessageList({
   }, [theme]);
 
   const dividerAt = unread > 0 ? Math.max(messages.length - unread, 0) : -1;
+  const unreadLabel =
+    unread === 1 ? tr('list.unread.one', { n: unread }) : tr('list.unread.other', { n: unread });
 
   return (
     <div className="messages-wrap">
@@ -94,18 +98,15 @@ export function MessageList({
           {onLoadOlder && hasOlder && messages.length > 0 && (
             <div className="load-older">
               <button type="button" onClick={onLoadOlder} disabled={loadingOlder}>
-                {loadingOlder ? 'Sto leggendo…' : 'Carica i precedenti'}
+                {loadingOlder ? tr('list.loadingOlder') : tr('list.loadOlder')}
               </button>
             </div>
           )}
-          {messages.length > 0 && <div className="day-separator">Oggi</div>}
+          {messages.length > 0 && <div className="day-separator">{tr('list.today')}</div>}
           {messages.length === 0 && (
             <div className="thread-empty">
               <strong>{note}</strong>
-              <p>
-                Lo scrollback di questa finestra non è ancora mappato: la forma delle righe è del
-                server, e questo client non la inventa.
-              </p>
+              <p>{tr('list.emptyThread')}</p>
             </div>
           )}
 
@@ -123,7 +124,7 @@ export function MessageList({
               <div key={clockKey(message)}>
                 {index === dividerAt && (
                   <div className="unread-divider">
-                    <span>{unread} messaggi non letti</span>
+                    <span>{unreadLabel}</span>
                   </div>
                 )}
                 {message.kind === 'system' ? (
@@ -144,7 +145,7 @@ export function MessageList({
       </div>
 
       {!atBottom && (
-        <button className="jump-latest" onClick={jump} aria-label="Vai ai messaggi più recenti">
+        <button className="jump-latest" onClick={jump} aria-label={tr('list.jumpLatest')}>
           <ArrowDownIcon size={18} />
         </button>
       )}
@@ -161,6 +162,7 @@ function Row({
   grouped: boolean;
   onReply: () => void;
 }) {
+  const tr = useT();
   return (
     <div
       className={`row-line ${message.own ? 'is-own' : ''} ${grouped ? 'is-grouped' : ''} ${
@@ -201,14 +203,14 @@ function Row({
         </span>
 
         <span className="bubble-actions">
-          <button type="button" onClick={onReply} aria-label="Rispondi" title="Rispondi">
+          <button type="button" onClick={onReply} aria-label={tr('list.reply')} title={tr('list.reply')}>
             <ReplyIcon size={15} />
           </button>
           <button
             type="button"
             onClick={() => void navigator.clipboard?.writeText(message.body)}
-            aria-label="Copia il testo"
-            title="Copia"
+            aria-label={tr('list.copyText')}
+            title={tr('list.copy')}
           >
             <CopyIcon size={15} />
           </button>

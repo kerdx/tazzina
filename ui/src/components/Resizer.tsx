@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { clampWidth, stepWidth } from '../layout';
+import { useT } from '../i18n';
 import type { Bounds } from '../layout';
 
 interface Props {
@@ -33,6 +34,7 @@ export function Resizer({
   style,
   className,
 }: Props) {
+  const tr = useT();
   const start = useRef<{ x: number; width: number } | null>(null);
   const [active, setActive] = useState(false);
 
@@ -62,7 +64,7 @@ export function Resizer({
       aria-valuemin={bounds.min}
       aria-valuemax={max}
       aria-valuenow={value}
-      title={`${label} — trascina, doppio click per il default`}
+      title={tr('shell.resizerHint', { label })}
       tabIndex={0}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useT } from '../i18n';
 import type { MemberAction } from '../members';
 import { menuPosition } from '../menu';
 import type { Placement } from '../menu';
@@ -25,6 +26,7 @@ interface Props {
  * survives a click somewhere else is a popover that swallows the next one.
  */
 export function MemberMenu({ nick, actions, at, autofocus = false, onPick, onClose }: Props) {
+  const tr = useT();
   const wrap = useRef<HTMLDivElement | null>(null);
   const first = useRef<HTMLButtonElement | null>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
@@ -77,7 +79,7 @@ export function MemberMenu({ nick, actions, at, autofocus = false, onPick, onClo
     <div
       className="member-menu"
       role="menu"
-      aria-label={`Azioni su ${nick}`}
+      aria-label={tr('rail.menu.label', { nick })}
       ref={wrap}
       style={{
         left: placement?.left ?? 0,

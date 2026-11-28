@@ -11,6 +11,8 @@
  * root as an argument.
  */
 
+import type { Key } from './i18n';
+
 export type Scheme = 'dark' | 'light';
 export type Skin = 'classic' | 'macos' | 'irssi';
 export type Theme =
@@ -23,8 +25,6 @@ export type Theme =
 
 export interface ThemeMeta {
   id: Theme;
-  label: string;
-  hint: string;
   scheme: Scheme;
   skin: Skin;
 }
@@ -33,13 +33,27 @@ export const THEME_KEY = 'tazzina.theme';
 
 /** Ordered as the picker shows them: the flat pair, the terminal pair, the vibrant pair. */
 export const THEMES: readonly ThemeMeta[] = [
-  { id: 'dark', label: 'Notte', hint: 'scuro, pieno', scheme: 'dark', skin: 'classic' },
-  { id: 'light', label: 'Giorno', hint: 'chiaro, pieno', scheme: 'light', skin: 'classic' },
-  { id: 'irssi-dark', label: 'irssi scuro', hint: 'niente bolle', scheme: 'dark', skin: 'irssi' },
-  { id: 'irssi-light', label: 'irssi chiaro', hint: 'niente bolle', scheme: 'light', skin: 'irssi' },
-  { id: 'macos-dark', label: 'macOS scuro', hint: 'vibranza', scheme: 'dark', skin: 'macos' },
-  { id: 'macos-light', label: 'macOS chiaro', hint: 'vibranza', scheme: 'light', skin: 'macos' },
+  { id: 'dark', scheme: 'dark', skin: 'classic' },
+  { id: 'light', scheme: 'light', skin: 'classic' },
+  { id: 'irssi-dark', scheme: 'dark', skin: 'irssi' },
+  { id: 'irssi-light', scheme: 'light', skin: 'irssi' },
+  { id: 'macos-dark', scheme: 'dark', skin: 'macos' },
+  { id: 'macos-light', scheme: 'light', skin: 'macos' },
 ];
+
+/**
+ * The two words the picker prints per palette, as catalog keys rather than
+ * text: a theme has one name in every language, and `THEMES` stays a pure
+ * description of the palette.
+ */
+export const THEME_COPY: Record<Theme, { label: Key; hint: Key }> = {
+  dark: { label: 'shell.theme.dark.label', hint: 'shell.theme.dark.hint' },
+  light: { label: 'shell.theme.light.label', hint: 'shell.theme.light.hint' },
+  'irssi-dark': { label: 'shell.theme.irssiDark.label', hint: 'shell.theme.irssiDark.hint' },
+  'irssi-light': { label: 'shell.theme.irssiLight.label', hint: 'shell.theme.irssiLight.hint' },
+  'macos-dark': { label: 'shell.theme.macosDark.label', hint: 'shell.theme.macosDark.hint' },
+  'macos-light': { label: 'shell.theme.macosLight.label', hint: 'shell.theme.macosLight.hint' },
+};
 
 const BY_ID = new Map<Theme, ThemeMeta>(THEMES.map((theme) => [theme.id, theme]));
 
