@@ -28,7 +28,13 @@ const MODE_LABEL: Record<string, string> = {
 export function ProfileRail({ window, nick, live = false, onAction }: Props) {
   const [tab, setTab] = useState<Tab>(window.kind === 'channel' ? 'members' : 'info');
   const [filter, setFilter] = useState('');
-  const [menu, setMenu] = useState<string | null>(null);
+  // Which nick has a menu, and where it was asked for. The point is the
+  // pointer for a right-click and the row's own corner for the keyboard.
+  const [menu, setMenu] = useState<{
+    nick: string;
+    at: { x: number; y: number };
+    autofocus: boolean;
+  } | null>(null);
   // Your own prefix decides what the menu may offer; the server has the last
   // word, and its `:mode` row is what the list believes.
   const myMode = window.members.find((member) => member.nick === nick)?.mode ?? '';
@@ -129,10 +135,14 @@ export function ProfileRail({ window, nick, live = false, onAction }: Props) {
               </h4>
               <ul className="members">
                 {group.members.map((member) => {
-                  const actions = live
-                    ? actionsFor(member, myMode, member.nick === nick, window.name)
-                    : [];
-                  const open = menu === member.nick;
+                  const actions = live ? actionsFor(member, myMode, window.name) : [];
+                  const open = menu?.nick === member.nick;
+                  // Ask for a place to open the menu, or do nothing at all when
+                  // there is no socket to carry the verb.
+                  const openAt = (at: { x: number; y: number }, autofocus = false) => {
+                    if (actions.length === 0) return;
+                    setMenu({ nick: member.nick, at, autofocus });
+                  };
                   return (
                     <li key={member.nick} className={open ? 'is-open' : ''}>
                       <button
@@ -141,7 +151,22 @@ export function ProfileRail({ window, nick, live = false, onAction }: Props) {
                         disabled={actions.length === 0}
                         aria-haspopup={actions.length > 0 ? 'menu' : undefined}
                         aria-expanded={actions.length > 0 ? open : undefined}
-                        onClick={() => setMenu(open ? null : member.nick)}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          openAt({ x: event.clientX, y: event.clientY });
+                        }}
+                        onClick={(event) => {
+                          // Left-click keeps the old door open; a right-click is
+                          // the one a mouse expects on a nick.
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          openAt({ x: rect.left + 12, y: rect.bottom });
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter' && event.key !== ' ') return;
+                          event.preventDefault();
+                          const rect = event.currentTarget.getBoundingClientRect();
+                          openAt({ x: rect.left + 12, y: rect.bottom }, true);
+                        }}
                       >
                         <Avatar name={member.nick} size={28} />
                         <span className="member-name">
@@ -157,10 +182,12 @@ export function ProfileRail({ window, nick, live = false, onAction }: Props) {
                           </span>
                         )}
                       </button>
-                      {open && (
+                      {open && menu !== null && (
                         <MemberMenu
                           nick={member.nick}
                           actions={actions}
+                          at={menu.at}
+                          autofocus={menu.autofocus}
                           onClose={() => setMenu(null)}
                           onPick={(action: MemberAction) => onAction?.(action.event, action.payload)}
                         />

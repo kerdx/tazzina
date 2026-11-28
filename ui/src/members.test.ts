@@ -68,45 +68,53 @@ describe('groupMembers', () => {
 });
 
 describe('member actions', () => {
-  const events = (target: Member, myMode: string, self = false) =>
-    actionsFor(target, myMode, self, '#tazzina').map((action) => action.event);
+  const events = (target: Member, myMode: string) =>
+    actionsFor(target, myMode, '#tazzina').map((action) => action.event);
+  const usable = (target: Member, myMode: string) =>
+    actionsFor(target, myMode, '#tazzina')
+      .filter((action) => action.enabled)
+      .map((action) => action.event);
 
-  it('offers an oper the whole reach on a plain member', () => {
-    expect(events(member('pippo'), '@')).toEqual(['op', 'halfop', 'voice', 'kick', 'ban']);
-  });
-
-  it('offers the opposite direction on somebody who already holds it', () => {
-    expect(events(member('pippo', '@'), '@')).toEqual([
+  it('lists the same eight rows for everybody, in the same order', () => {
+    // Fixed shape is the point: the menu cannot grow or lose rows under the
+    // pointer because of a rank.
+    const rows = events(member('pippo'), '@');
+    expect(rows).toEqual([
+      'op',
       'deop',
       'halfop',
+      'dehalfop',
       'voice',
+      'devoice',
       'kick',
       'ban',
     ]);
-    expect(events(member('pippo', '+'), '@')).toContain('devoice');
+    expect(events(member('capo', '~'), '')).toEqual(rows);
   });
 
-  it('stops a halfop at voice and kick', () => {
-    expect(events(member('pippo'), '%')).toEqual(['voice', 'kick', 'ban']);
+  it('lets an oper use all eight on a plain member', () => {
+    expect(usable(member('pippo'), '@')).toEqual(events(member('pippo'), '@'));
   });
 
-  it('offers nothing to a plain member, or on yourself, or upward', () => {
-    expect(events(member('pippo'), '')).toEqual([]);
-    expect(events(member('pippo'), '@', true)).toEqual([]);
-    expect(events(member('capo', '@'), '')).toEqual([]);
-    // A halfop cannot reach an oper: a menu that cannot succeed is not a menu.
-    expect(events(member('capo', '@'), '%')).toEqual([]);
+  it('stops a halfop at voice, kick and ban', () => {
+    expect(usable(member('pippo'), '%')).toEqual(['voice', 'devoice', 'kick', 'ban']);
+  });
+
+  it('greys everything out for a plain member, and for anyone above their rung', () => {
+    expect(usable(member('pippo'), '')).toEqual([]);
+    // A halfop cannot reach an oper: the rows are there, the verbs are not.
+    expect(usable(member('capo', '@'), '%')).toEqual([]);
   });
 
   it('carries the payload the relay reads, including the ban mask', () => {
-    const ban = actionsFor(member('pippo'), '@', false, '#tazzina').find(
-      (action) => action.event === 'ban',
-    );
+    const actions = actionsFor(member('pippo'), '@', '#tazzina');
+    const ban = actions.find((action) => action.event === 'ban');
     expect(ban?.payload).toEqual({ channel: '#tazzina', mask: 'pippo!*@*' });
-    const kick = actionsFor(member('pippo'), '@', false, '#tazzina').find(
-      (action) => action.event === 'kick',
-    );
+    expect(ban?.danger).toBe(true);
+    const kick = actions.find((action) => action.event === 'kick');
     expect(kick?.payload).toEqual({ channel: '#tazzina', nick: 'pippo', reason: '' });
     expect(kick?.danger).toBe(true);
+    const op = actions.find((action) => action.event === 'op');
+    expect(op?.payload).toEqual({ channel: '#tazzina', nicks: ['pippo'] });
   });
 });

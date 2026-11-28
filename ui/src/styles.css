@@ -1485,12 +1485,15 @@ kbd {
   background: var(--surface-active);
 }
 
+/* Placed by `menuPosition` in viewport coordinates, so it is fixed and its
+ * left/top come from the style attribute: the row it belongs to cannot scroll
+ * it away, and every theme gets the same box. */
 .member-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
+  position: fixed;
   z-index: 60;
   min-width: 208px;
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
   padding: 6px;
   display: grid;
   gap: 2px;
@@ -1526,15 +1529,21 @@ kbd {
   cursor: pointer;
 }
 
-.member-menu-item:hover {
+.member-menu-item:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+/* Drawn, not clickable: your rank is what is missing, not the row. */
+.member-menu-item:disabled {
+  color: var(--text-tertiary);
+  cursor: default;
 }
 
 .member-menu-item.is-danger {
   color: var(--danger);
 }
 
-.member-menu-item.is-danger:hover {
+.member-menu-item.is-danger:hover:not(:disabled) {
   background: var(--danger-soft);
 }
 

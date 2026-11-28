@@ -68,73 +68,70 @@ export function groupMembers(members: Member[]): MemberGroup[] {
 }
 
 /**
- * What a member menu may offer.
+ * What the menu on a member offers.
  *
- * The rule is the client's reading of a policy the server can always refuse, so
- * every action here ends as a verb whose result arrives as a `:mode` row — the
- * row is the truth, this is only what to put in the menu. Nobody acts on
- * themselves, a halfop only reaches voice and kick, and an equal-or-higher rank
- * is untouchable.
+ * The list is fixed and both directions are always on it, as in the reference
+ * client: the rows you may not use are greyed out, never hidden, so the menu
+ * teaches what your rank can do instead of changing shape under the pointer.
+ * Which rows can be used is the client's reading of a policy the server can
+ * always refuse — every action ends as a verb whose result arrives as a `:mode`
+ * row, and that row is the truth.
+ *
+ * Rank ceilings, from the prefix ladder above: staff may op and half-op,
+ * half-op may voice, kick and ban, and nobody reaches above their own rung.
  */
 export interface MemberAction {
   /** The relay's event name (`crates/tazzina-serve/src/main.rs`, `verb_from`). */
   event: string;
   label: string;
   payload: Record<string, unknown>;
+  /** False means drawn but not clickable. */
+  enabled: boolean;
   danger?: boolean;
 }
 
 const STAFF = 2;
 const HALFOP = 3;
 
-export function actionsFor(
-  target: Member,
-  myMode: string,
-  self: boolean,
-  channel: string,
-): MemberAction[] {
-  if (self) return [];
+export function actionsFor(target: Member, myMode: string, channel: string): MemberAction[] {
   const mine = myMode === '' ? PLAIN : rankOf(myMode);
-  if (mine > HALFOP) return [];
   const theirs = rankOf(target.mode);
-  if (mine > theirs) return [];
+  // A row that cannot succeed is a lie the ircd would tell us about a second
+  // later, as a `$server` notice.
+  const reach = mine <= theirs;
+  const asStaff = reach && mine <= STAFF;
+  const asHalfop = reach && mine <= HALFOP;
 
-  const grant = (event: string, label: string, danger = false): MemberAction => ({
+  const grant = (event: string, label: string, enabled: boolean): MemberAction => ({
     event,
     label,
     payload: { channel, nicks: [target.nick] },
-    ...(danger ? { danger } : {}),
+    enabled,
   });
 
-  const actions: MemberAction[] = [];
-  // One direction per rank: offering both "dai" and "togli" makes the menu a
-  // puzzle about the current state, which the prefix already answers.
-  if (mine <= STAFF) {
-    actions.push(
-      target.mode === '@'
-        ? grant('deop', 'Togli operatore')
-        : grant('op', 'Dai operatore'),
-      target.mode === '%'
-        ? grant('dehalfop', 'Togli halfop')
-        : grant('halfop', 'Dai halfop'),
-    );
-  }
-  actions.push(
-    target.mode === '+'
-      ? grant('devoice', 'Togli voice')
-      : grant('voice', 'Dai voice'),
+  return [
+    grant('op', 'Dai operatore', asStaff),
+    grant('deop', 'Togli operatore', asStaff),
+    grant('halfop', 'Dai halfop', asStaff),
+    grant('dehalfop', 'Togli halfop', asStaff),
+    grant('voice', 'Dai voice', asHalfop),
+    grant('devoice', 'Togli voice', asHalfop),
     {
       event: 'kick',
       label: 'Espelli',
       payload: { channel, nick: target.nick, reason: '' },
+      enabled: asHalfop,
       danger: true,
     },
     {
+      // The nick mask, which is what a right-click can build without a host:
+      // resolving the host is a USERHOST round trip, and a ban that bans
+      // `nick!*@*` is honest about being the weak one.
       event: 'ban',
-      label: 'Banna',
+      label: 'Banna il nick',
       payload: { channel, mask: `${target.nick}!*@*` },
+      enabled: asHalfop,
       danger: true,
     },
-  );
-  return actions;
+  ];
 }

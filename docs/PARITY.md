@@ -203,3 +203,39 @@ after connect), refused verbs and `web_session_severed` reaching the UI, live
 `lib/grappa/session/wire.ex` and `channels_controller.ex`, and a capture on the local bouncer
 confirmed them before any code was written. Closed earlier: paging back and read state
 (`App.tsx::onRead`).
+
+## 4. The reference client's nick menu
+
+Read for this section on 2026-11-28, from `vjt/grappa-irc` at `main`:
+`cicchetto/src/UserContextMenu.tsx` (the item list), `cicchetto/src/lib/opsMenu.ts` (the
+three ban rows), `cicchetto/src/lib/menuPosition.ts` (the placement arithmetic) and
+`cicchetto/src/lib/socket.ts` (the pushes each row sends). No shape is quoted from memory.
+
+The shape to copy is not the list, it is the rule around it: **one fixed list, every row
+always drawn, and a row your rank cannot reach is disabled — never hidden.** Op, deop and
+the rest therefore sit in the same place on every nick, and a plain member learns what a
+channel oper can do by opening the menu.
+
+| Row | cicchetto | tazzina today |
+| --- | --- | --- |
+| Op, Deop | `pushChannelOp`/`Deop`, gated on own `@` | same, gated on your own prefix being `~`, `&` or `@` |
+| Halfop, Dehalfop | not on the menu (upstream has no such verb; `MODE +h` is grappa's spelling) | present, shipped in `command.rs::Grant` |
+| Voice, Devoice | `pushChannelVoice`/`Devoice`, own `@` gates them | same, and a half-op may use them |
+| Kick | bare `KICK`, empty reason — a menu has nowhere to type one | same |
+| Ban nick | `buildBanMask("nick")` → `nick!*@*` | `nick!*@*`, the same mask |
+| Ban host | `resolveUserhost` then `*!*@host`; a cache miss is `not_cached`, surfaced as "run /whois first" | **missing**: `command.rs` has no USERHOST push |
+| Kickban | resolves the host at click time, bans in the subject's ban type, then kicks | **missing**: same USERHOST gap |
+| WHOIS | `pushWhois(network_id, nick, null)`, always enabled; the reply paints a `WhoisCard` | **missing**: no `whois` command, and `whois_bundle` is not folded |
+| CTCP ▸ VERSION, TIME, PING, CLIENTINFO, USERINFO, SOURCE | `sendCtcpQuery` per verb, in a submenu | **missing** |
+| Encrypted query | opens the encrypted window; disabled on your own nick | out of scope until STATE §7 item 8 |
+| Query | opens the DM window, canonicalises the nick case-insensitively, focuses it | **missing**: the UI has no query window yet |
+
+Two consequences for the client, both now implemented:
+
+- `ui/src/menu.ts` is the placement seam: prefer below-right of the press point, flip at the
+  far edge, clamp when a flip would underflow, pin a menu taller than the viewport and let
+  the stylesheet scroll it. Pure, so `ui/src/menu.test.ts` covers the arithmetic without a
+  layout engine.
+- `ui/src/members.ts::actionsFor` returns the fixed row list with `enabled` per row, and
+  `ui/src/components/ProfileRail.tsx` opens it on `contextmenu` at the pointer, with the
+  row's own corner for Enter and Space.

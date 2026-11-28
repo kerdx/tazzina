@@ -195,9 +195,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `/dehalfop`, `/voice`, `/devoice`, `/kick`, `/ban`, `/unban`, `/mode`, `/topic`, `/help`, and
    the member menu offers what `actionsFor` allows. *Proven in the browser*: `/voice tazzina`
    produced `ha impostato +v tazzina`, `/topic ciao dal webview` appeared in the header, `/help`
-   and an unknown command became local rows, plain text posted a message. *Left*: the menu has
-   not been clicked on a second person (only `tazzina` is in `#tazzina`), so its appearance is
-   wired but unexercised; `actionsFor` has five tests.
+   and an unknown command became local rows, plain text posted a message. The member menu was
+   then rebuilt on the reference client's rule (PARITY.md §4): a fixed eight-row list — op, deop,
+   halfop, dehalfop, voice, devoice, kick, ban — with the rows your rank cannot reach drawn and
+   disabled, opened by right-click at the pointer and by Enter or Space on the row, and placed by
+   `menu.ts` so it flips and clamps inside the viewport. *Proven in the browser*: a right-click on
+   `tazzina` in `#menu-2` opened the list at the press point, a right-click at 1430,880 flipped it
+   back inside, Enter put the focus on «Dai operatore», and «Dai voice» produced
+   `tazzina ha impostato +v tazzina`. *Left*: Ban host, Kickban, WHOIS, CTCP and Query wait on a
+   USERHOST/WHOIS push and a query window (PARITY.md §4).
 3. ~~**The Tauri shell.**~~ **Compiles and launches.** Eight commands, the socket as a Rust task
    feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts` picks
    one). *Left*: log in from the app and press send — the IPC path has not been exercised by a
