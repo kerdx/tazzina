@@ -32,6 +32,31 @@ pub enum RestError {
     Api(ApiError),
 }
 
+impl RestError {
+    /// Every layer of the failure, joined with «: ».
+    ///
+    /// `Display` stops at the outermost sentence («error sending request for url
+    /// (…)»), which names the request and nothing about why it failed: a name
+    /// that does not resolve, a port with nobody on it and an expired
+    /// certificate all reach the door as the same line. The cause chain already
+    /// says which one it is; this refuses to throw it away.
+    pub fn detail(&self) -> String {
+        detail(self)
+    }
+}
+
+/// The layers of an error, from the outermost to the root cause.
+pub fn detail(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = std::error::Error::source(cause);
+    }
+    text
+}
+
 /// A non-2xx answer, kept in the shape the contract documents.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ApiError {
@@ -480,6 +505,41 @@ impl From<serde_json::Error> for RestError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A failure with a cause, which is the shape `reqwest` hands us: the
+    /// outer sentence says what was attempted, the source says what went wrong.
+    #[derive(Debug)]
+    struct Wrapped(&'static str, Option<Box<Wrapped>>);
+
+    impl std::fmt::Display for Wrapped {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str(self.0)
+        }
+    }
+
+    impl std::error::Error for Wrapped {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.1.as_deref().map(|inner| inner as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn a_failure_is_reported_with_the_cause_that_explains_it() {
+        let nested = Wrapped(
+            "error sending request for url (https://grappa.example/api/config)",
+            Some(Box::new(Wrapped(
+                "dns error: failed to lookup address information",
+                None,
+            ))),
+        );
+        assert_eq!(
+            detail(&nested),
+            "error sending request for url (https://grappa.example/api/config): \
+             dns error: failed to lookup address information"
+        );
+        // A failure with nothing under it stays one sentence: no dangling «: ».
+        assert_eq!(detail(&Wrapped("nothing underneath", None)), "nothing underneath");
+    }
 
     #[test]
     fn a_channel_hash_is_escaped_and_nothing_else_is_mangled() {

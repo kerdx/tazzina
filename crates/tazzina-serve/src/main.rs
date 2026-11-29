@@ -526,7 +526,7 @@ impl Failure {
     }
 
     fn rest(error: RestError) -> Self {
-        Self(StatusCode::BAD_GATEWAY, format!("{error}"))
+        Self(StatusCode::BAD_GATEWAY, error.detail())
     }
 }
 

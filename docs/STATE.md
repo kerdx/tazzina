@@ -265,6 +265,27 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2i. ~~**A failed login says why, and to which host.**~~ **Done.** `RestError` is
+   `#[error(transparent)]` around `reqwest::Error`, whose `Display` stops at «error sending
+   request for url (…)»: a name that does not resolve, a port with nobody on it and an expired
+   certificate all reached the door as that one line, so «non mi fa fare il login» had no
+   diagnosis in it. `tazzina_core::rest::detail` (and `RestError::detail`) walks the cause chain
+   and joins it with «: » — the desktop commands and the dev shell's `Failure::rest` both print
+   that now, so the wire keeps `{"error": "… : dns error: failed to lookup address
+   information: …"}`. `ui/src/doorError.ts::explain` then reads the chain: a name that does not
+   resolve gets its own sentence (renew the dynamic record; `http://127.0.0.1:PORTA` for the box
+   at home), anything else transport-shaped gets the old one, and **both name the host**
+   (`hostOf`), because the address field is remembered from the last session and a stale name in
+   it is the most likely reason a login does not happen.
+   *Proven in the browser*, with `localStorage['tazzina.server']` set to a name that no longer
+   resolves: the door printed «grappa.kerd.dedyn.io non risolve: il DNS non conosce quel nome…»
+   and the same form, with the address corrected to `http://127.0.0.1:4000`, logged in without a
+   reload. *Measured*: `POST /dev/probe {"server":"https://grappa.kerd.dedyn.io"}` answers
+   `{"error":"error sending request for url (…): client error (Connect): dns error: failed to
+   lookup address information: No address associated with hostname"}`. *Tests*:
+   `doorError.test.ts` (host extraction, dns vs unreachable, 401/403, the untouched fallback,
+   English) and `rest.rs::a_failure_is_reported_with_the_cause_that_explains_it`.
+
 2h. ~~**A channel name in a thread can be reached.**~~ **Done.** `ui/src/channels.ts::channelsIn`
    reads `#canale` and `&canale` out of a body with a rule narrow enough to leave prose alone: a
    name only starts at the beginning of the text or after a space, `(`, `[`, `<`, `"`, `'`, and it

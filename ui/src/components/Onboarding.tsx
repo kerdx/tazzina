@@ -5,6 +5,7 @@ import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
+import { explain } from '../doorError';
 import type { Locale } from '../i18n';
 import { CheckIcon, InfoIcon, LockIcon } from './Icons';
 import { LanguagePicker } from './LanguagePicker';
@@ -73,7 +74,7 @@ export function Onboarding({
         }),
       );
     } catch (problem) {
-      setError(explain(problem));
+      setError(explain(problem, server));
     } finally {
       setBusy(null);
     }
@@ -124,7 +125,7 @@ export function Onboarding({
         reply.token,
       );
     } catch (problem) {
-      setError(explain(problem));
+      setError(explain(problem, server));
     } finally {
       setBusy(null);
     }
@@ -284,18 +285,4 @@ export function Onboarding({
       </section>
     </main>
   );
-}
-
-function explain(problem: unknown): string {
-  const text = problem instanceof Error ? problem.message : String(problem);
-  if (/failed to fetch|networkerror|load failed|error sending request/i.test(text)) {
-    return t('door.errorUnreachable', { text });
-  }
-  if (/\b401\b|invalid_credentials/.test(text)) {
-    return t('door.errorRejected', { text });
-  }
-  if (/\b403\b|client_token_scope/.test(text)) {
-    return t('door.errorScope', { text });
-  }
-  return text;
 }

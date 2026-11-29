@@ -50,7 +50,7 @@ pub struct LoginReply {
 #[tauri::command(rename_all = "snake_case")]
 async fn probe(server: String) -> Result<Probe, String> {
     let rest = client(&server)?;
-    let config = rest.config().await.map_err(|error| error.to_string())?;
+    let config = rest.config().await.map_err(|error| error.detail())?;
     Ok(Probe {
         server: config.server,
         version: config.version,
@@ -68,7 +68,7 @@ async fn login(server: String, identifier: String, password: String) -> Result<L
     let reply = rest
         .login(&identifier, &password)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.detail())?;
     // Re-spelled, not serialised from the enum: the `unknown` fallback has no
     // JSON form worth inventing.
     let subject = match &reply.subject {
@@ -92,7 +92,7 @@ async fn login(server: String, identifier: String, password: String) -> Result<L
 #[tauri::command(rename_all = "snake_case")]
 async fn boot(server: String, token: String) -> Result<tazzina_core::wire::Boot, String> {
     let rest = client(&server)?.with_token(token);
-    rest.boot().await.map_err(|error| error.to_string())
+    rest.boot().await.map_err(|error| error.detail())
 }
 
 /// `POST …/messages`. The echo comes back here *and* on the channel topic; the
@@ -109,7 +109,7 @@ async fn send(
     let row = rest
         .send_message(&network, &channel, &body)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.detail())?;
     // Wrapped in `row`, exactly as the dev shell's `/dev/send` answers: the UI
     // reads one shape for both transports, and a bare row here was read as "the
     // server sent nothing", which turned every message into a warning line.
@@ -130,7 +130,7 @@ async fn notice(
     let row = rest
         .send_notice(&network, &channel, &target, &body)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.detail())?;
     Ok(json!({ "row": row }))
 }
 
@@ -146,7 +146,7 @@ async fn members(
     let rest = client(&server)?.with_token(token);
     rest.members(&network, &channel)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.detail())
 }
 
 /// `POST /networks/:slug/channels` — the join door. `202` means "asked", not
@@ -162,7 +162,7 @@ async fn join(
     let rest = client(&server)?.with_token(token);
     rest.join_channel(&network, &channel, key.as_deref())
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.detail())
 }
 
 /// `DELETE /networks/:slug/channels/:id` — the PART, and off the autojoin list.
@@ -177,14 +177,14 @@ async fn part(
     let rest = client(&server)?.with_token(token);
     rest.part_channel(&network, &channel, reason.as_deref())
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.detail())
 }
 
 /// `GET /me`: the badge, the per-window counters and the read cursors.
 #[tauri::command(rename_all = "snake_case")]
 async fn me(server: String, token: String) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
-    rest.me().await.map_err(|error| error.to_string())
+    rest.me().await.map_err(|error| error.detail())
 }
 
 /// One page of scrollback, newest first. At most one cursor, like the server.
@@ -210,7 +210,7 @@ async fn history(
             },
         )
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.detail())?;
     Ok(json!(rows))
 }
 
@@ -226,7 +226,7 @@ async fn read_cursor(
     let rest = client(&server)?.with_token(token);
     rest.read_cursor(&network, &channel, message_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.detail())
 }
 
 /// The session's socket, as seen by the webview: one at a time, because one
@@ -278,7 +278,7 @@ async fn socket_start(
     live: State<'_, Live>,
 ) -> Result<(), String> {
     let rest = client(&server)?.with_token(token.clone());
-    let boot = rest.boot().await.map_err(|error| error.to_string())?;
+    let boot = rest.boot().await.map_err(|error| error.detail())?;
     let base = Url::parse(server.trim()).map_err(|error| format!("indirizzo non valido: {error}"))?;
 
     let (upstream, frames) = ws::connect(&ws::Connect {
@@ -580,7 +580,7 @@ fn silence_black_window() {
 
 fn client(server: &str) -> Result<Rest, String> {
     let base = Url::parse(server.trim()).map_err(|error| format!("indirizzo non valido: {error}"))?;
-    Rest::new(base).map_err(|error| error.to_string())
+    Rest::new(base).map_err(|error| error.detail())
 }
 
 #[cfg(all(test, target_os = "linux"))]
