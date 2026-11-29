@@ -62,6 +62,15 @@ describe('parseSlash', () => {
     expect(parseSlash('/whois', at).kind).toBe('notice');
   });
 
+  it('rejoins the window it is typed in, and can say the key again', () => {
+    // Out and back in is one word, because it is one intention: the two
+    // requests behind it are the client's business, not the reader's.
+    expect(parseSlash('/rejoin', at)).toEqual({ kind: 'rejoin' });
+    // A PART takes the channel off autojoin with its key, so a `+k` channel
+    // needs it said again — the one argument this command takes.
+    expect(parseSlash('/rejoin parola', at)).toEqual({ kind: 'rejoin', key: 'parola' });
+  });
+
   it('asks who a nick was, and what a channel refuses', () => {
     // `whowas` is a person's question with one field fewer than `whois`.
     expect(parseSlash('/whowas pippo', at)).toEqual({

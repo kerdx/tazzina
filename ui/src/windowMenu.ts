@@ -18,7 +18,7 @@ import type { GrappaWindow } from './types';
  */
 export interface WindowAction {
   /** The row this is, and the slash command it stands for. */
-  id: 'join' | 'part';
+  id: 'join' | 'rejoin' | 'part';
   label: string;
   /** What the composer would have sent, had the reader typed it. */
   command: string;
@@ -31,12 +31,17 @@ export function windowActions(window: GrappaWindow): WindowAction[] {
   if (window.kind !== 'channel') return [];
   const out = window.state === 'left' || window.state === 'kicked';
   return [
-    {
-      id: 'join',
-      label: t('list.menu.join'),
-      command: `/join ${window.name}`,
-      ...(out ? {} : { hint: t('list.menu.joinHint') }),
-    },
+    // In a channel the way "back in" can only be a PART and a JOIN: a JOIN for
+    // a channel the session already holds is a `202` that does nothing
+    // (`rejoin.ts`). Out of one, it is the plain JOIN.
+    out
+      ? { id: 'join' as const, label: t('list.menu.join'), command: `/join ${window.name}` }
+      : {
+          id: 'rejoin' as const,
+          label: t('list.menu.join'),
+          command: '/rejoin',
+          hint: t('list.menu.rejoinHint'),
+        },
     {
       id: 'part',
       label: t('list.menu.part'),

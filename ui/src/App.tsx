@@ -17,6 +17,7 @@ import {
 import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage } from './boot';
+import { rejoin } from './rejoin';
 import { mergeBoot } from './resync';
 import {
   TOPIC_KEY,
@@ -734,6 +735,70 @@ export function App() {
             const text = problem instanceof Error ? problem.message : String(problem);
             say(window, t('app.partRefused', { window: window.name, text }));
           });
+        return;
+      }
+      if (parsed.kind === 'rejoin') {
+        // Out and back in is two requests and the order between them is the
+        // whole feature: a JOIN while the session still holds the channel is a
+        // `202` that does nothing, which is what «il rejoin non funziona» was.
+        // `rejoin.ts` owns that order, and the test pins it.
+        if (window.kind !== 'channel') {
+          say(window, t('app.rejoinNotChannel'));
+          return;
+        }
+        const server = stage.identity.server;
+        const token = stage.token;
+        void rejoin(
+          {
+            part: (network, channel) => partChannel(server, token, network, channel),
+            join: (network, channel, key) => joinChannel(server, token, network, channel, key),
+          },
+          window.network,
+          window.name,
+          parsed.key,
+        ).then((outcome) => {
+          if (outcome.ok) {
+            say(window, t('commands.rejoinAsked', { channel: window.name }));
+            // The relay subscribed the channel's topic at connect time, and a
+            // PART ends that subscription upstream. Without asking again the
+            // window would come back deaf: no `joined`, no members, no lines —
+            // a channel that looks re-entered and says nothing, which is the
+            // other half of «il rejoin non funziona».
+            connection.current?.send(
+              JSON.stringify({ type: 'open', network: window.network, window: window.name }),
+            );
+            // The subscription is new, so it carries what happens from now on
+            // and not the PART and JOIN that just happened. Reading the newest
+            // page is what puts them in the thread — the same request the
+            // scrollback already uses, and the server's rows, not ours.
+            void fetchHistory(server, token, window.network, window.name, { limit: 30 })
+              .then((rows) => {
+                setRoom((current) => ({
+                  ...current,
+                  messages: [
+                    ...current.messages,
+                    ...threadPage(rows, window.id, stage.identity.nick, current.messages),
+                  ],
+                }));
+              })
+              .catch(() => {
+                // The channel is back either way: a page nobody read is not a
+                // line to invent. The next line in the window fills the gap.
+              });
+            return;
+          }
+          if (outcome.step === 'part') {
+            say(window, t('app.partRefused', { window: window.name, text: outcome.text }));
+            return;
+          }
+          // The part went through and the join did not: the window is out, and
+          // saying so is the honest state until the wire says otherwise.
+          setRoom((current) => ({
+            ...current,
+            windows: markLeft(current.windows, window.id),
+          }));
+          say(window, t('app.joinRefused', { channel: window.name, text: outcome.text }));
+        });
         return;
       }
       if (parsed.kind === 'query') {

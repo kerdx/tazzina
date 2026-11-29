@@ -19,6 +19,8 @@ export type Slash =
   /** A window, not a verb: these two go over REST, never the socket. */
   | { kind: 'join'; channel: string; key?: string }
   | { kind: 'part'; reason?: string }
+  /** Out of the channel and straight back in — `/rejoin [key]`. */
+  | { kind: 'rejoin'; key?: string }
   | { kind: 'notice'; body: string }
   /** A conversation with one person, opened by the client and named by them. */
   | { kind: 'query'; nick: string; body?: string }
@@ -64,6 +66,7 @@ export const COMMANDS: readonly string[] = [
   'msg',
   'join',
   'part',
+  'rejoin',
   'topic',
   'help',
   'raw',
@@ -193,6 +196,13 @@ export function parseSlash(input: string, context: SlashContext): Slash {
     case 'part':
       // No channel argument: a PART is about the window you are typing in.
       return { kind: 'part', ...(tail === '' ? {} : { reason: tail }) };
+    case 'rejoin': {
+      // Also about this window. The optional word is the channel key, not a
+      // reason: a PART takes the channel off autojoin with its key, so a `+k`
+      // channel comes back only if it is said again.
+      const key = args[0] ?? '';
+      return { kind: 'rejoin', ...(key === '' ? {} : { key }) };
+    }
     case 'topic':
       // An empty tail clears it: `topic_clear` on the wire, not a message.
       return verb('topic', { channel: context.channel, text: tail === '' ? null : tail });

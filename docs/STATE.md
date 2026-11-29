@@ -69,6 +69,8 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `GET /me` **is** the subject: `{"kind":"user","id":…,"name":"tazzina",…}` — there is no `/subject/nick` | the CLI failed every verb with "cannot find the account nick" | `subject_nick` | `the_account_nick_is_the_subject_name…` |
 | half-op has no verb upstream (`op`/`deop`/`voice`/`devoice` do); `+h`/`-h` go through `mode` | the verb list has 33 entries, none of them `halfop` | `Grant::Halfop → Command::Mode` | `halfop_is_a_mode_because…` |
 | `whowas` is `{network_id, nick}` on the user topic; the answer is `whowas_bundle` = `{target, user?, host?, realname?, server?, logoff_time?, not_found}`, and a nick the server forgot comes back as `not_found: true` with **every other field `null`** | `wire.ex`'s bundle doc, then the local grappa: `tazzina` answered, `nessuno-cosi` did not | `command::Command::Whowas`, `live.ts::applyLive`, `systemLine.ts` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
+| `POST /networks/:slug/channels` for a channel the session **already holds** is answered `202 {"ok":true}` and does nothing; `DELETE …/channels/:chan` is answered the same way for a channel it holds, for one it does not hold and for one it never heard of, and `/boot` has already dropped the row when the answer is read | the local grappa, with `/boot` read before and after every call; the JOIN asked right after a PART is back within 200 ms | `rejoin.ts` | `rejoin.test.ts` |
+| a channel's topic subscription **ends with the PART**: the relay joined it at connect time, so after a part+join the window hears nothing until the topic is joined again — and what it then hears is what happens from that moment, not the pair that just went by | the browser: the rejoin went through on the server (the channel's own rows 330/331), the thread showed neither, and the next line posted to the channel arrived while the pair never did | `App.tsx` (`open` + newest page after a rejoin) | — |
 | `query_windows_list` is `{windows: {"<network_id>": [{network_id, target_nick, opened_at}]}}` — the map is keyed by the network's **numeric id as a string**, and the nick is `target_nick`. Pushed at every user-topic join and after every open or close, so it is the whole list, not a delta | the local grappa, through a scratch socket: empty `{}` at join, then one entry per `open_query_window` | `live.ts::applyLive` | `live.test.ts` |
 | `open_query_window` / `close_query_window` are `{network_id, target_nick}` on the **user** topic, answered `{:reply, :ok}` — so they are verbs a webview may send, whatever an earlier note here said | the same scratch socket: both answered `ok` and each broadcast a fresh `query_windows_list` | `command::Command::OpenQuery`, `App.tsx::onQuery` | `command::tests` |
 | `banlist` is `{network_id, channel, mode?}`; `mode` is a **type-A letter** and optional — absent means `b` — and the answer is `banlist_bundle` = `{channel, mode, entries:[{mask, setter?, set_ts?}]}`. A letter the network never published is refused with the token `unsupported_list_mode` | `wire.ex`/`router.ex` (`#376`/`#1251`), then the local grappa: `b` on `#prova` answered `mode: "b"` and no entries, `z` was refused | `command::Command::Banlist`, `command::ERROR_TOKENS`, `live.ts`, `App.tsx::answerRow` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
@@ -242,6 +244,16 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     one tick (`joined`, then `members_seeded`) both start from the same array and the second
     undoes the first.
 
+28. **A rejoin that joins instead of leaving first.** «Rientra nel canale» sent `/join #chan`, and a
+    JOIN for a channel the session already holds is the `202` above: accepted, and nothing happens.
+    Reported as «il rejoin non funziona ancora». Fix: the row sends `/rejoin`, which PARTs and then
+    JOINs, each request only after the other answered (`rejoin.ts`); the key is optional because a
+    PART takes the channel off autojoin with it (`/rejoin la-chiave`). Two more halves were needed
+    for the channel to be *usable* again, not just listed: the relay's topic subscription dies with
+    the part, so the rejoin asks for `open` again, and the thread then reads the newest page,
+    because a fresh subscription carries only what happens from then on — without it the PART and
+    JOIN that did happen left no row to see.
+
 ## 6. What the tests protect
 
 | file | protects |
@@ -259,7 +271,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open, the two lookup bundles, and `query_windows_list` — its numeric map key, the `target_nick` spelling, the network id kept on the window it draws, and no window invented for a network it cannot name |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |
 | `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts, who may do what (halfop reaches voice and kick, nobody reaches upward) |
-| `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces, and `COMMANDS` being exactly the parser's own `case` list — read out of the file, the way `lib.rs` reads itself |
+| `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces, `/rejoin` taking no argument but a key, and `COMMANDS` being exactly the parser's own `case` list — read out of the file, the way `lib.rs` reads itself |
+| `rejoin.test.ts` | a rejoin PARTS before it JOINs (the order is the feature), asks nothing back when the part was refused, names the step that failed with the server's own words, and gives the key to the join only |
+| `windowMenu.test.ts` | the channel menu's two rows: nothing is ever disabled, the hover says what the state is, «back in» means `/rejoin` when the client believes it is inside (a plain `/join` there is the `202` that does nothing) and `/join #chan` when it believes it is out, and a conversation gets no menu at all |
 | `complete.test.ts` | Tab completes the word under the caret (not the last one), addresses a nick at the head of the line, leaves the punctuation alone (`anna,` not `anna ,`), gives only the shared prefix when several names fit, and answers `null` — so the key keeps its own meaning — when there is nothing to finish |
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
 | `i18n.test.ts` | every Italian key has an English one and nothing else, no key claimed by two areas, the same `{placeholders}` in both, no empty text, `?lang=` over storage over browser over Italian, `tc` one/other |

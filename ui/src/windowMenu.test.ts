@@ -40,6 +40,20 @@ describe('windowActions', () => {
     expect(outside[0].command).toBe('/join #tazzina');
   });
 
+  // A JOIN for a channel the session already holds is a `202` that does
+  // nothing. Inside a channel, «back in» therefore means out first.
+  it('asks a part before a join when it believes the reader is inside', () => {
+    const inside = windowActions(channel({ state: 'joined' }))[0];
+    expect(inside.id).toBe('rejoin');
+    expect(inside.command).toBe('/rejoin');
+    // A window that came from `/boot` has no state event yet: the client still
+    // reads it as inside, and that is exactly the case the reported rejoin hit.
+    expect(windowActions(channel())[0].command).toBe('/rejoin');
+    expect(windowActions(channel({ state: 'kicked' }))[0]).toEqual(
+      expect.objectContaining({ id: 'join', command: '/join #tazzina' }),
+    );
+  });
+
   it('has nothing to say about a conversation with one person', () => {
     expect(windowActions(channel({ kind: 'dm', name: 'pippo' }))).toEqual([]);
   });
