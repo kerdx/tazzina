@@ -93,6 +93,23 @@ export function withTopic(book: TopicBook, server: string, network: string, chan
   return { ...book, [server]: pruned };
 }
 
+/**
+ * Would a second `phx_join` be the only way to hear this window's topic?
+ *
+ * `undefined` is «nobody has said yet»; `''` is the server saying «no topic»,
+ * which is an answer and must not be asked again. Only channels carry topics: a
+ * DM's join reply never has one.
+ *
+ * Re-joining is what makes this worth asking: measured on grappa 1.7.0, a second
+ * `phx_join` on a topic the socket already holds is answered `ok` and re-sends
+ * the whole cold snapshot — `topic_changed` with `{text, set_by, set_at}`,
+ * `members_seeded`, `joined` — so a snapshot lost in the connect-time burst can
+ * be asked for again without a single HTTP request.
+ */
+export function needsTopicAsk(window: GrappaWindow | undefined): boolean {
+  return window !== undefined && window.kind === 'channel' && window.topic === undefined;
+}
+
 export function knownTopic(book: TopicBook, server: string, network: string, channel: string): Topic | undefined {
   return book[server]?.[topicKey(network, channel)];
 }

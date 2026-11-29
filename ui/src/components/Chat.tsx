@@ -15,6 +15,7 @@ import { SettingsSheet } from './SettingsSheet';
 import { TopBar } from './TopBar';
 import type { Display } from '../settings';
 import { channelTarget, sameChannel } from '../channels';
+import { needsTopicAsk } from '../topics';
 
 /** Below this width the stylesheet drops the rail, so the handle must go too. */
 const RAIL_BREAKPOINT = 1181;
@@ -65,6 +66,12 @@ interface Props {
   onDisconnect: () => void;
   /** A window the app wants shown now; `seq` re-fires for the same window. */
   focus: { id: string; seq: number } | null;
+  /**
+   * Subscribe a channel's topic again. The cold snapshot rides the join and it
+   * is the only thing that ever carries a topic, so a bar that never heard one
+   * has to ask.
+   */
+  onAskTopic: (window: GrappaWindow) => void;
 }
 
 export function Chat({
@@ -93,6 +100,7 @@ export function Chat({
   onLoadOlder,
   onDisconnect,
   focus,
+  onAskTopic,
 }: Props) {
   const tr = useT();
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -164,6 +172,21 @@ export function Chat({
 
   // Opening a window is reading it. One write per window change, keyed on the
   // id so a re-render with the same window does not hammer the cursor.
+  // A channel whose topic nobody has said yet: one more `open` makes the relay
+  // subscribe it again, and the wire answers with the snapshot that carries it
+  // (topic, members, modes). After a beat, so a burst already in flight lands
+  // first; once per window, which App's own set enforces.
+  const asking = live && needsTopicAsk(active) ? active : null;
+  const askingId = asking?.id ?? null;
+  useEffect(() => {
+    if (asking === null) return;
+    const timer = setTimeout(() => onAskTopic(asking), 800);
+    return () => clearTimeout(timer);
+    // Keyed on the id: a re-render with the same window must not re-arm the
+    // timer, and the answer arriving turns the id null and cancels it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askingId, live, onAskTopic]);
+
   useEffect(() => {
     if (active) onRead(active);
     // eslint-disable-next-line react-hooks/exhaustive-deps

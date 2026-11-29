@@ -4,6 +4,7 @@ import {
   nickOf,
   parseBook,
   topicKey,
+  needsTopicAsk,
   topicsToRemember,
   withKnownTopics,
   withTopic,
@@ -112,5 +113,17 @@ describe('topicsToRemember', () => {
     expect(topicsToRemember(windows, 'srv', book)).toEqual([
       { network: 'azzurra', channel: '#nuovo', topic: { text: 'fresco', by: 'kerd' } },
     ]);
+  });
+});
+
+describe('needsTopicAsk', () => {
+  it('asks only for a channel nobody has answered for', () => {
+    // `undefined` is «nobody said»; `''` is the server saying «no topic».
+    expect(needsTopicAsk(channel())).toBe(true);
+    expect(needsTopicAsk(channel({ topic: '' }))).toBe(false);
+    expect(needsTopicAsk(channel({ topic: 'ciao' }))).toBe(false);
+    // A DM's join reply never carries a topic, so asking would be noise.
+    expect(needsTopicAsk(channel({ kind: 'dm', name: 'pippo' }))).toBe(false);
+    expect(needsTopicAsk(undefined)).toBe(false);
   });
 });

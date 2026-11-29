@@ -433,8 +433,12 @@ export function App() {
           setRoom((current) => withLine(current, frame, nick));
         },
         // The first open is this session's own; a later one is a socket that
-        // went away and came back, and the session has a hole to fill.
-        onReopen: resync,
+        // went away and came back, and the session has a hole to fill. The
+        // topics asked for are asked again: a reconnect has the same hole.
+        onReopen: () => {
+          askedTopic.current.clear();
+          resync();
+        },
       },
     );
     connection.current = live;
@@ -449,6 +453,29 @@ export function App() {
       ...current,
       messages: [...current.messages, systemRow(window.id, body)],
     }));
+  }, []);
+
+  /**
+   * Ask the wire again for a channel's topic.
+   *
+   * A topic is only ever said on the per-channel snapshot, and that snapshot
+   * rides the join: a connect-time burst the page was not ready for, or one the
+   * relay lost, leaves the bar empty for good — the server has nothing else to
+   * send. Measured on grappa 1.7.0: a second `phx_join` on a topic the socket
+   * already holds is answered `ok` and re-sends `topic_changed` (members and
+   * modes with it), so asking costs one control line and no request at all.
+   *
+   * Once per window per session: the id goes in a set, so a bar that stays empty
+   * because the server really has no topic does not ask on every render, and a
+   * reconnect clears the set because it has the same hole.
+   */
+  const askedTopic = useRef<Set<string>>(new Set());
+  const askTopic = useCallback((window: GrappaWindow) => {
+    if (askedTopic.current.has(window.id)) return;
+    const sent = connection.current?.send(
+      JSON.stringify({ type: 'open', network: window.network, window: window.name }),
+    );
+    if (sent) askedTopic.current.add(window.id);
   }, []);
 
   /**
@@ -915,6 +942,7 @@ export function App() {
       onRead={onRead}
       onLoadOlder={onLoadOlder}
       onDisconnect={() => setStage({ at: 'door' })}
+      onAskTopic={askTopic}
     />
   );
 }
