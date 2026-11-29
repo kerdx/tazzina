@@ -157,6 +157,12 @@ export function ChatPane({
         ]
           .filter((part) => part !== '')
           .join(' · ');
+  // The bar gives the topic two lines and says nothing more: the hover carries
+  // the whole text, so a long one can still be read without opening the info.
+  const topicTitle =
+    window.topic === undefined
+      ? undefined
+      : [window.topic, topicNote].filter((part) => Boolean(part)).join(' · ') || undefined;
 
   return (
     <section className="chat-pane">
@@ -173,7 +179,7 @@ export function ChatPane({
           </h2>
           <p>{subtitle}</p>
           {isChannel && (
-            <p className="chat-topic" title={topicNote}>
+            <p className="chat-topic" title={topicTitle}>
               {window.topic === undefined ? null : window.topic === '' ? (
                 <span className="chat-topic-none">{tr('list.topicNone')}</span>
               ) : (

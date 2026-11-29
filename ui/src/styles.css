@@ -784,7 +784,9 @@ kbd {
 .chat-pane {
   position: relative;
   display: grid;
-  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  /* The head carries a name, a subtitle and the topic: the first row is a floor,
+     not a fixed height, or the third line lands on the border. */
+  grid-template-rows: minmax(var(--header), auto) minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
   background: var(--canvas-glow), var(--canvas);
@@ -815,7 +817,10 @@ kbd {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-3);
+  /* A window with no topic keeps the same bar; a channel with one gets the room
+     its line needs. */
+  min-height: var(--header);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--divider);
   background: var(--surface);
 }
@@ -855,12 +860,19 @@ kbd {
 }
 
 /* The topic is a line of its own, not a tail on the member count: it is what
-   the channel is about, and it can be long. */
+   the channel is about, and it can be long. The bar gives it two lines; what
+   does not fit is in the hover, not cut in the middle of a word. */
 .chat-head-title p.chat-topic {
   color: var(--text-tertiary);
   font-size: var(--font-12);
   line-height: 1.35;
   min-height: 16px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
 .chat-topic .chan,
