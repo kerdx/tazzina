@@ -3,7 +3,7 @@
 export const it = {
   'shell.protocol': 'protocollo {n}',
   'shell.unreadChip': '{n} non letti',
-  'shell.settingsHint': 'Impostazioni (⌘,)',
+  'shell.settingsHint': 'Impostazioni ({mod},)',
   'shell.signOut': 'Esci',
   'shell.disconnect': 'Disconnetti',
   'shell.theme.aria': 'Tema: {name}',
@@ -71,7 +71,7 @@ export const it = {
 export const en: Record<keyof typeof it, string> = {
   'shell.protocol': 'protocol {n}',
   'shell.unreadChip': '{n} unread',
-  'shell.settingsHint': 'Settings (⌘,)',
+  'shell.settingsHint': 'Settings ({mod},)',
   'shell.signOut': 'Sign out',
   'shell.disconnect': 'Disconnect',
   'shell.theme.aria': 'Theme: {name}',

@@ -7,6 +7,7 @@ import { windowActions } from '../windowMenu';
 import { WindowMenu } from './WindowMenu';
 import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
+import { modLabel } from '../keys';
 import { BellOffIcon, CloseIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
 
 interface Props {
@@ -182,7 +183,7 @@ export function Sidebar({
               <CloseIcon size={14} />
             </button>
           ) : (
-            <kbd>⌘K</kbd>
+            <kbd>{modLabel()}K</kbd>
           )}
         </label>
 

@@ -254,6 +254,40 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     because a fresh subscription carries only what happens from then on — without it the PART and
     JOIN that did happen left no row to see.
 
+29. **A centring that cannot work because the parent hugs the note.** `.thread-empty` carries
+    `margin: auto`, but `.thread` is only as tall as its children and is itself pinned to the
+    bottom by `margin-top: auto`: in a 900 px window the note sat at y=759 with 600 px of nothing
+    above it, a hair off the composer. Fix: the thread takes the reading area when there are no
+    rows (`is-empty` → `flex: 1`, no `margin-top`, `justify-content: center`). The bottom anchor
+    is still what a thread with rows needs — see 1.
+
+30. **`⌘` printed on a machine without a command key.** The search chip said `⌘K` and the settings
+    tooltip `(⌘,)` everywhere, while the handlers listen for `metaKey || ctrlKey`: a Linux reader
+    was told about a key the keyboard does not have. Fix: `keys.ts::modLabel` names the modifier
+    the platform actually has (`⌘` on a Mac, `Ctrl+` elsewhere); the locale string takes it as
+    `{mod}`.
+31. **A deadline honoured by half the screen.** `PROBE_SECONDS` lived only in `checkAddress`,
+    so the address line gave up at 8 s while «Connetti» on a dead host spent **30,46 s** with a
+    disabled button nobody could stop — and then said «entro 8 secondi». The label was also at
+    2,75:1 (light 2,05:1) because `.btn:disabled` halves the opacity of the one action a thumb
+    has to hit. Fix: the sign-in builds its own `AbortController` and the same 8 s deadline
+    around probe *and* login (`login` now takes a signal; in Tauri the command finishes on its
+    own and only the waiting stops), `.door-go:disabled` keeps `opacity: 1` with a drawn
+    spinner, and `.door-wait` names the host and carries «annulla». A check still in flight is
+    cancelled when the sign-in starts: one wait at a time.
+32. **One `401`, two different sentences.** `door.errorRejected` told a reader who typed a
+    password that their *token* had been revoked, while the technical detail said
+    `invalid_credentials`. Fix: `explain()` takes the credential mode and picks
+    `door.errorRejectedPassword` or `door.errorRejectedToken`; `isCredentialRefusal()` marks
+    `.field.is-invalid` on the secret and puts the caret back there.
+33. **Two centred grid rows that do not fit overlap.** Below 1000px `.door-panels` kept
+    `align-content: center` and the implicit rows shrank to `0px`/529px: at 800×600 the card
+    covered 12px of the tagline and the primary action sat at y=611 on a 600px window. Fix: one
+    flex column, form first, brand line last, `overflow-y: auto` on the panels (a grid row
+    collapsed to zero, flex does not), plus `@media (max-height: 620px)` giving back 24px of
+    padding and gaps so the primary stays in view at 720×560.
+
+
 ## 6. What the tests protect
 
 | file | protects |

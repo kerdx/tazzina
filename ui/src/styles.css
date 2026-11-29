@@ -1075,6 +1075,12 @@ kbd {
 
 /* `margin-top: auto` on the thread anchors a short conversation to the bottom
  * without the flex-end overflow trap, where the oldest rows become unreachable. */
+.thread.is-empty {
+  flex: 1;
+  margin-top: 0;
+  justify-content: center;
+}
+
 .thread {
   display: flex;
   flex-direction: column;
@@ -2161,11 +2167,11 @@ kbd {
 }
 
 .door-tagline {
-  font-size: var(--font-20);
+  font-size: var(--font-24);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.15;
-  max-width: 15ch;
+  max-width: 17ch;
   text-wrap: balance;
 }
 
@@ -2195,14 +2201,6 @@ kbd {
 .door-points svg {
   flex: none;
   color: var(--accent-ink);
-}
-
-/* The brand half sits on the canvas, not on a card, and the canvas is darker in
-   the light scheme: the secondary ink drops to 3.35:1 there, so the prose takes
-   the primary one and the hierarchy comes from size instead. */
-[data-scheme='light'] .door-lead,
-[data-scheme='light'] .door-points li {
-  color: var(--text-primary);
 }
 
 /* The form half scrolls on its own: a card taller than the window has to move,
@@ -2266,6 +2264,51 @@ kbd {
   width: 100%;
   height: 44px;
   font-size: var(--font-14);
+}
+
+/* The one button a thumb has to hit does not fade while it works: at half
+   opacity its label measured 2.75:1 in the dark theme and 2.05:1 in the light
+   one, on the screen where the reader is already unsure whether the click
+   landed. The spinner and the line under it carry the busy state instead. */
+.door-form .door-go:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+/* Drawn, not typed: a character standing in for a spinner animates nothing and
+   reads as a bug the moment it lands mid-word. */
+.spinner {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: spinner-turn 700ms linear infinite;
+}
+
+@keyframes spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2s;
+  }
+}
+
+/* The wait, under the action that started it: names the host so a long silence
+   still says which server is being asked, and keeps the way out in reach. */
+.door-wait {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-top: calc(var(--space-2) * -1);
+  font-size: var(--font-12);
+  color: var(--text-secondary);
 }
 
 .door-foot {
@@ -2535,17 +2578,42 @@ kbd {
    came for. The panel folds into a line instead of vanishing — the cup and the
    sentence are the only place this window says what the program is. */
 @media (max-width: 1000px) {
+  /* Two centred grid rows whose content does not fit made the card sit on the
+     tagline (12px covered at 800x600) and pushed the primary action out of the
+     window. Flex does not shrink a row to zero the way the implicit grid rows
+     did, so one column starts at the top and scrolls as one thing — and the form
+     comes first, because that is what the window is for. */
   .door-panels {
-    grid-template-columns: minmax(0, 408px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
     gap: var(--space-4);
     padding: var(--space-4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .door-side {
+    order: 1;
+    width: 100%;
+    max-width: 408px;
+    overflow: visible;
+    min-height: auto;
   }
   .door-art {
+    order: 2;
+    flex: none;
+    width: 100%;
+    max-width: 408px;
     grid-auto-flow: column;
     justify-content: start;
     align-items: center;
     gap: var(--space-3);
     overflow: visible;
+    padding-bottom: var(--space-2);
+  }
+  .door-card {
+    margin-block: 0;
   }
   .door-icon {
     width: 40px;
@@ -2561,6 +2629,24 @@ kbd {
   }
   .door-top {
     padding: var(--space-3) var(--space-4);
+  }
+}
+
+/* A window this short is a laptop at 200% zoom. The card gives back the space
+   around its own content until the primary action is the last thing visible
+   without scrolling, instead of making a reader hunt for it. */
+@media (max-height: 620px) {
+  .door-top {
+    padding-block: var(--space-2);
+  }
+  .door-card {
+    padding: var(--space-4);
+  }
+  .door-form {
+    gap: var(--space-3);
+  }
+  .door-head {
+    margin-bottom: var(--space-3);
   }
 }
 

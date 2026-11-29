@@ -2,7 +2,6 @@
 export const it = {
   'door.wordmark': 'tazzina',
   'door.tagline': 'IRC a bolle, sempre connesso.',
-  'door.point.any': 'Qualsiasi grappa: il tuo, o uno pubblico.',
   'door.point.stay': 'Con un bouncer resti dentro anche quando chiudi.',
   'door.point.nets': 'Tutte le tue reti in una finestra sola.',
   'door.title': 'Accedi al tuo bouncer',
@@ -43,15 +42,16 @@ export const it = {
   'door.tokenShow': 'Mostra il token',
   'door.tokenHide': 'Nascondi il token',
   'door.tokenHint.before': 'Si crea dal browser con ',
-  'door.tokenHint.after': ' Non scade da fermo e non può amministrare.',
+  'door.tokenHint.after': '. Non scade da fermo e non può amministrare.',
   'door.missingIdentifier': 'Inserisci il nick: senza, il server non sa chi sei.',
   'door.missingSecret': 'Inserisci la password.',
   'door.missingToken': 'Inserisci il token.',
   'door.details': 'Dettagli tecnici',
   'door.connect': 'Connetti',
   'door.connecting': 'Connetto…',
+  'door.connectingTo': 'Connetto a {host}…',
   'door.noteConnected': 'connesso a {server}',
-  'door.noteBoot': '{windows} · {rows} righe dallo scrollback',
+  'door.noteBoot': '{windows} · {rows} dallo scrollback',
   'door.noteWindows.one': '{n} conversazione',
   'door.noteWindows.other': '{n} conversazioni',
   'door.noteRows.one': '{n} riga',
@@ -63,8 +63,10 @@ export const it = {
     "{host} non risolve: il DNS non conosce quel nome. Un indirizzo dinamico (DuckDNS e simili) va rinnovato; se il grappa è in casa, punta all'indirizzo locale http://127.0.0.1:PORTA.",
   'door.errorUnreachable':
     "Non raggiungo {host}. Controlla l'indirizzo: da qui dev'essere raggiungibile, e in LAN serve http://IP:PORTA.",
-  'door.errorRejected':
-    'Credenziale rifiutata: il token è stato revocato, o non è un token per-client.',
+  'door.errorRejectedPassword':
+    'Nick o password non riconosciuti. Controlla il nick, poi la password: se l’hai dimenticata, la può reimpostare chi amministra il tuo grappa.',
+  'door.errorRejectedToken':
+    'Token rifiutato: è stato revocato, o non è un token per-client.',
   'door.errorScope':
     'Questa operazione richiede una sessione browser: un token per-client non amministra.',
 } as const;
@@ -72,7 +74,6 @@ export const it = {
 export const en: Record<keyof typeof it, string> = {
   'door.wordmark': 'tazzina',
   'door.tagline': 'IRC in bubbles, always connected.',
-  'door.point.any': 'Any grappa: yours, or a public one.',
   'door.point.stay': 'Your bouncer keeps you in after you close.',
   'door.point.nets': 'Every network in one window.',
   'door.title': 'Sign in to your bouncer',
@@ -113,13 +114,14 @@ export const en: Record<keyof typeof it, string> = {
   'door.tokenShow': 'Show the token',
   'door.tokenHide': 'Hide the token',
   'door.tokenHint.before': 'Created from the browser with ',
-  'door.tokenHint.after': ' It does not expire while idle and cannot administer.',
+  'door.tokenHint.after': '. It does not expire while idle and cannot administer.',
   'door.missingIdentifier': 'Enter your nick: without it the server does not know who you are.',
   'door.missingSecret': 'Enter your password.',
   'door.missingToken': 'Enter the token.',
   'door.details': 'Technical details',
   'door.connect': 'Connect',
   'door.connecting': 'Connecting…',
+  'door.connectingTo': 'Connecting to {host}…',
   'door.noteConnected': 'connected to {server}',
   'door.noteBoot': '{windows} · {rows} from the scrollback',
   'door.noteWindows.one': '{n} conversation',
@@ -133,7 +135,9 @@ export const en: Record<keyof typeof it, string> = {
     '{host} does not resolve: the DNS does not know that name. A dynamic address (DuckDNS and the like) has to be renewed; if the grappa is at home, point at the local address http://127.0.0.1:PORT.',
   'door.errorUnreachable':
     'I cannot reach {host}. Check the address: it has to be reachable from here, and on a LAN that means http://IP:PORT.',
-  'door.errorRejected': 'Credential refused: the token was revoked, or it is not a per-client token.',
+  'door.errorRejectedPassword':
+    'Nick or password not recognised. Check the nick, then the password: if you have lost it, whoever administers your grappa can reset it.',
+  'door.errorRejectedToken': 'Token refused: it was revoked, or it is not a per-client token.',
   'door.errorScope':
     'This operation needs a browser session: a per-client token does not administer.',
 };

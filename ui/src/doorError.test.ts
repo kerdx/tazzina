@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { blamesAddress, explain, hostOf } from './doorError';
+import { blamesAddress, explain, isCredentialRefusal, hostOf } from './doorError';
 import { setLocale, translateFor } from './i18n';
 
 afterEach(() => setLocale('it'));
@@ -56,11 +56,24 @@ describe('explain', () => {
 
   it('still tells a refusal from a transport failure', () => {
     expect(explain(new Error('http 401'), 'http://box:4000').text).toBe(
-      translateFor('it', 'door.errorRejected', {}),
+      translateFor('it', 'door.errorRejectedPassword', {}),
+    );
+    expect(explain(new Error('http 401'), 'http://box:4000', undefined, 'token').text).toBe(
+      translateFor('it', 'door.errorRejectedToken', {}),
     );
     expect(explain(new Error('403 client_token_scope'), 'http://box:4000').text).toBe(
       translateFor('it', 'door.errorScope', {}),
     );
+  });
+
+  it('never says «token» to a reader who typed a password', () => {
+    const password = explain(new Error('http 401'), 'http://box:4000').text;
+    expect(password).not.toMatch(/token/i);
+  });
+
+  it('tells the two refusals apart for the field that has to take the blame', () => {
+    expect(isCredentialRefusal(new Error('http 401'))).toBe(true);
+    expect(isCredentialRefusal(new Error('timeout after 8s'))).toBe(false);
   });
 
   it('leaves an unrecognised failure alone rather than dressing it up', () => {

@@ -110,7 +110,7 @@ export function MessageList({
           setAtBottom(node.scrollHeight - node.scrollTop - node.clientHeight < 80);
         }}
       >
-        <div className="thread">
+        <div className={messages.length === 0 ? 'thread is-empty' : 'thread'}>
           {onLoadOlder && hasOlder && messages.length > 0 && (
             <div className="load-older">
               <button type="button" onClick={onLoadOlder} disabled={loadingOlder}>

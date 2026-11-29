@@ -54,8 +54,12 @@ async function call<T>(
 export const probe = (server: string, signal?: AbortSignal) =>
   call<Probe>('probe', { server }, signal);
 
-export const login = (server: string, identifier: string, password: string) =>
-  call<LoginReply>('login', { server, identifier, password });
+export const login = (
+  server: string,
+  identifier: string,
+  password: string,
+  signal?: AbortSignal,
+) => call<LoginReply>('login', { server, identifier, password }, signal);
 
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });

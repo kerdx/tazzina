@@ -2,6 +2,7 @@ import type { Theme } from '../theme';
 import type { Identity } from '../types';
 import { LogoutIcon, SlidersIcon } from './Icons';
 import { useT } from '../i18n';
+import { modLabel } from '../keys';
 import { ThemePicker } from './ThemePicker';
 
 interface Props {
@@ -48,7 +49,7 @@ export function TopBar({
         className="icon-button"
         onClick={onSettings}
         aria-label={tr('common.settings')}
-        title={tr('shell.settingsHint')}
+        title={tr('shell.settingsHint', { mod: modLabel() })}
       >
         <SlidersIcon size={18} />
       </button>

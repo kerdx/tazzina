@@ -7,7 +7,8 @@ import { conversationsFromBoot } from '../boot';
 import { topicUserOf } from '../identity';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
-import { blamesAddress, explain, PROBE_SECONDS } from '../doorError';
+import { modLabel } from '../keys';
+import { blamesAddress, explain, hostOf, isCredentialRefusal, PROBE_SECONDS } from '../doorError';
 import type { Locale } from '../i18n';
 import {
   CheckIcon,
@@ -112,6 +113,12 @@ export function Onboarding({
   const probeAbort = useRef<AbortController | null>(null);
   const probeTimedOut = useRef(false);
   const cancelled = useRef(false);
+  // The sign-in is the longer job of the two and the one a reader is most
+  // likely to want to stop, so it carries the same deadline and the same way
+  // out as the address check rather than a promise nobody keeps.
+  const connectAbort = useRef<AbortController | null>(null);
+  const connectTimedOut = useRef(false);
+  const connectCancelled = useRef(false);
   const identifierInput = useRef<HTMLInputElement | null>(null);
   const secretInput = useRef<HTMLInputElement | null>(null);
 
@@ -129,7 +136,18 @@ export function Onboarding({
         : null;
   // `tr`, not `t`: the module-level language changes one render after this one,
   // and an error left on screen has to flip with the rest of the door.
-  const error = problem === null ? null : explain(problem, server, tr);
+  const secretBad = problemFrom === 'connect' && problem !== null && isCredentialRefusal(problem);
+  const error =
+    problem === null
+      ? null
+      : explain(problem, server, tr, credential === 'token' ? 'token' : 'password');
+
+  useEffect(() => {
+    if (!secretBad) return;
+    // Not selected: a password is retyped from the start anyway, and selecting
+    // it would hide how many characters the reader just replaced.
+    secretInput.current?.focus();
+  }, [secretBad]);
 
   useEffect(() => {
     if (problemFrom !== 'connect' || problem === null || !blamesAddress(problem)) return;
@@ -206,6 +224,12 @@ export function Onboarding({
     probeAbort.current?.abort();
   }
 
+  /** The same, for a sign-in: eight seconds of nothing is already too long. */
+  function cancelConnect() {
+    connectCancelled.current = true;
+    connectAbort.current?.abort();
+  }
+
   // Once, on the address the door was opened with: a live instance answers with
   // its version before the reader has touched anything, which is the cheapest
   // proof that the address is the right one.
@@ -244,12 +268,27 @@ export function Onboarding({
       return;
     }
     setMissing(null);
+    // The sign-in asks the same address again, so a check still in flight is
+    // superseded: two «sto aspettando» lines at once say the screen is unsure
+    // of itself, and the second answer is the one that matters.
+    if (probing) cancelProbe();
     setConnecting(true);
     setProblem(null);
+    const controller = new AbortController();
+    connectAbort.current = controller;
+    const deadline = setTimeout(() => {
+      controller.abort();
+      connectTimedOut.current = true;
+    }, PROBE_SECONDS * 1000);
     try {
       const base = normalise(server);
-      const info = await probe(base);
-      const reply = await login(base, credential === 'token' ? identifier || 'token' : identifier, secret);
+      const info = await probe(base, controller.signal);
+      const reply = await login(
+        base,
+        credential === 'token' ? identifier || 'token' : identifier,
+        secret,
+        controller.signal,
+      );
       // An address that answered is an address worth keeping, even if the
       // reader never saved it: the list is what they have been to.
       keepServer(base);
@@ -302,9 +341,19 @@ export function Onboarding({
         reply.token,
       );
     } catch (failure) {
-      setProblem(failure);
-      setProblemFrom('connect');
+      // A cancelled sign-in is the reader's own doing: it clears the wait and
+      // blames nobody, exactly like the address check.
+      if (!connectCancelled.current) {
+        setProblem(
+          connectTimedOut.current ? new Error(`timeout after ${PROBE_SECONDS}s`) : failure,
+        );
+        setProblemFrom('connect');
+      }
     } finally {
+      clearTimeout(deadline);
+      connectTimedOut.current = false;
+      connectCancelled.current = false;
+      if (connectAbort.current === controller) connectAbort.current = null;
       setConnecting(false);
     }
   }
@@ -337,7 +386,7 @@ export function Onboarding({
             type="button"
             className="icon-button door-settings"
             aria-label={tr('common.settings')}
-            title={tr('shell.settingsHint')}
+            title={tr('shell.settingsHint', { mod: modLabel() })}
             onClick={() => setSettingsOpen(true)}
           >
             <SlidersIcon size={18} />
@@ -349,7 +398,7 @@ export function Onboarding({
         <section className="door-art">
           {/* The program's own icon, not a drawing of one: the door and the dock
               show the same cup, and neither can drift from the other. */}
-          <img className="door-icon" src={cup} alt="" width={88} height={88} />
+          <img className="door-icon" src={cup} alt="" width={72} height={72} />
           <p className="door-tagline">{tr('door.tagline')}</p>
           <p className="door-lead">
             {tr('door.pitch.before')}
@@ -357,10 +406,6 @@ export function Onboarding({
             {tr('door.pitch.after')}
           </p>
           <ul className="door-points">
-            <li>
-              <LockIcon size={16} />
-              <span>{tr('door.point.any')}</span>
-            </li>
             <li>
               <UsersIcon size={16} />
               <span>{tr('door.point.stay')}</span>
@@ -381,15 +426,17 @@ export function Onboarding({
               </h1>
             </header>
 
-            <form className="door-form" onSubmit={onConnect}>
+            <form className="door-form" onSubmit={onConnect} aria-busy={connecting || undefined}>
               <label className={`field ${addressBad || addressMissing ? 'is-invalid' : ''}`}>
                 <span className="field-label">{tr('door.server')}</span>
                 <div className="input-shell">
                   <GlobeIcon size={17} className="input-icon" />
                   <input
                     ref={serverInput}
+                    id="door-server"
                     value={server}
-                    aria-invalid={addressBad || undefined}
+                    aria-describedby="door-server-note"
+                    aria-invalid={addressBad || addressMissing || undefined}
                     onChange={(event) => {
                       setServer(event.target.value);
                       // A new address is not the address the line below answered
@@ -422,19 +469,19 @@ export function Onboarding({
                 {probeResult !== null && !addressBad ? (
                   // `role="status"`: the one good news of this screen has to be
                   // announced, not only drawn.
-                  <small className="probe-chip" role="status">
+                  <small className="probe-chip" role="status" id="door-server-note">
                     <CheckIcon size={14} />
                     {tr('door.probeChip', probeResult)}
                   </small>
                 ) : probing ? (
-                  <small className="probe-wait" role="status">
+                  <small className="probe-wait" role="status" id="door-server-note">
                     {tr('door.probing')}
                     <button type="button" className="probe-cancel" onClick={cancelProbe}>
                       {tr('door.probeCancel')}
                     </button>
                   </small>
                 ) : (
-                  <small>
+                  <small id="door-server-note">
                     {tr('door.serverHint.before')}
                     <code>{tr('door.serverHintExample')}</code>
                     {tr('door.serverHint.after')}
@@ -508,7 +555,9 @@ export function Onboarding({
                   <div className="input-shell">
                     <input
                       ref={identifierInput}
+                      id="door-identifier"
                       value={identifier}
+                      aria-invalid={identifierMissing || undefined}
                       onChange={(event) => setIdentifier(event.target.value)}
                       placeholder={tr('door.identifierPlaceholder')}
                       autoComplete="username"
@@ -519,7 +568,7 @@ export function Onboarding({
                 </label>
               )}
 
-              <label className={`field ${secretMissing ? 'is-invalid' : ''}`}>
+              <label className={`field ${secretMissing || secretBad ? 'is-invalid' : ''}`}>
                 <span className="field-label">
                   {credential === 'token' ? tr('door.tokenLabel') : tr('door.passwordLabel')}
                 </span>
@@ -527,6 +576,9 @@ export function Onboarding({
                   <LockIcon size={17} className="input-icon" />
                   <input
                     ref={secretInput}
+                    id="door-secret"
+                    aria-describedby={credential === 'token' ? 'door-token-note' : undefined}
+                    aria-invalid={secretMissing || secretBad || undefined}
                     type={revealed ? 'text' : 'password'}
                     value={secret}
                     onChange={(event) => setSecret(event.target.value)}
@@ -553,7 +605,7 @@ export function Onboarding({
                   </button>
                 </div>
                 {credential === 'token' && (
-                  <small>
+                  <small id="door-token-note">
                     {tr('door.tokenHint.before')}
                     <code>POST /me/client-tokens</code>
                     {tr('door.tokenHint.after')}
@@ -573,9 +625,20 @@ export function Onboarding({
                 type="submit"
                 className="btn btn-primary door-go"
                 disabled={connecting}
+                aria-busy={connecting || undefined}
               >
+                {connecting && <span className="spinner" aria-hidden="true" />}
                 {connecting ? tr('door.connecting') : tr('door.connect')}
               </button>
+
+              {connecting && (
+                <p className="door-wait" role="status">
+                  {tr('door.connectingTo', { host: hostOf(normalise(server)) })}
+                  <button type="button" className="probe-cancel" onClick={cancelConnect}>
+                    {tr('door.probeCancel')}
+                  </button>
+                </p>
+              )}
 
             </form>
           </section>

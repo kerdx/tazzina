@@ -31,7 +31,12 @@ export interface Explanation {
   detail?: string;
 }
 
-export function explain(problem: unknown, server: string, say: Say = t): Explanation {
+export function explain(
+  problem: unknown,
+  server: string,
+  say: Say = t,
+  credential: 'password' | 'token' = 'password',
+): Explanation {
   const raw = textOf(problem);
   const host = hostOf(server);
   switch (kindOf(raw)) {
@@ -44,7 +49,16 @@ export function explain(problem: unknown, server: string, say: Say = t): Explana
     case 'timeout':
       return { text: say('door.errorTimeout', { host, seconds: PROBE_SECONDS }), detail: raw };
     case 'rejected':
-      return { text: say('door.errorRejected', {}), detail: raw };
+      // The same 401 signs two different failures. Telling a reader who typed a
+      // password that their token was revoked is the wrong sentence in the
+      // moment they are most likely to need the right one.
+      return {
+        text: say(
+          credential === 'token' ? 'door.errorRejectedToken' : 'door.errorRejectedPassword',
+          {},
+        ),
+        detail: raw,
+      };
     case 'scope':
       return { text: say('door.errorScope', {}), detail: raw };
     default:
@@ -60,6 +74,11 @@ export function explain(problem: unknown, server: string, say: Say = t): Explana
  * working, and the reader's reflex is to retype the nick: the field has to take
  * the blame visibly, or the same wrong address is submitted again.
  */
+/** True when the server refused the credential, not the address. */
+export function isCredentialRefusal(problem: unknown): boolean {
+  return kindOf(textOf(problem)) === 'rejected';
+}
+
 export function blamesAddress(problem: unknown): boolean {
   const kind = kindOf(textOf(problem));
   return kind === 'nodata' || kind === 'dns' || kind === 'unreachable' || kind === 'timeout';
