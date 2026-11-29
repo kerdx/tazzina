@@ -96,6 +96,26 @@ describe('openSocket in Tauri', () => {
     opened.close();
   });
 
+  it('unwraps the envelope the shell wraps a frame in, not just a bare string', async () => {
+    // Measured in a real webview: the callback gets `{index, message}` with
+    // `message` holding the frame as a JSON string. Passing that envelope to
+    // the reducer left `payload` undefined and every frame was dropped.
+    const lines: unknown[] = [];
+    const callback = install();
+
+    const opened = openSocket(
+      { server: 'http://localhost:4000', token: 't', user: 'tazzina' },
+      { onLine: (line) => lines.push(line) },
+    );
+    await Promise.resolve();
+
+    const frame = { type: 'frame', event: 'event', payload: { kind: 'query_windows_list' } };
+    callback()?.({ index: 3, message: JSON.stringify(frame) });
+
+    expect(lines).toEqual([frame]);
+    opened.close();
+  });
+
   it('dials again when the first socket_start fails', async () => {
     // The shell re-dials only a socket it has already opened: a first dial that
     // failed left the session deaf for as long as the window stayed open — no
