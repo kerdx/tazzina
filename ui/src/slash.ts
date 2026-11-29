@@ -55,6 +55,8 @@ export const COMMANDS: readonly string[] = [
   'mode',
   'whois',
   'who',
+  'whowas',
+  'banlist',
   'names',
   'notice',
   'list',
@@ -138,6 +140,21 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       const [nick] = args;
       if (!nick) return { kind: 'notice', body: t('commands.needNick') };
       return verb('whois', { nick });
+    }
+    case 'whowas': {
+      // The same person question as `/whois`, about someone who is not here.
+      // One field fewer on the wire: no server, no source.
+      const [nick] = args;
+      if (!nick) return { kind: 'notice', body: t('commands.needNick') };
+      return verb('whowas', { nick });
+    }
+    case 'banlist': {
+      // The list is the window you are typing in, so no channel argument. An
+      // optional letter asks for another type-A list (`e`, `I`, …); a letter the
+      // network never published is refused by the server (`unsupported_list_mode`),
+      // and its own default is `b`.
+      const [mode] = args;
+      return verb('banlist', { channel: context.channel, ...(mode ? { mode } : {}) });
     }
     case 'names':
       return { kind: 'names' };

@@ -131,6 +131,20 @@ pub enum Command {
         network: i64,
         nick: String,
     },
+    /// `whowas`: the same question about a nick that is gone. One field fewer
+    /// than `whois` — no `server`, no `source` (`do_handle_in("whowas", …)`).
+    Whowas {
+        network: i64,
+        nick: String,
+    },
+    /// `banlist`: one of the channel's type-A list modes. `mode` is the letter
+    /// and it is OPTIONAL (#1251): absent means `b`, the list every ircd has and
+    /// what a client that never heard of the field asks for.
+    Banlist {
+        network: i64,
+        channel: String,
+        mode: Option<String>,
+    },
     /// The escape hatch: one line of IRC, handed to the server verbatim.
     Raw { network: i64, line: String },
 }
@@ -148,6 +162,8 @@ impl Command {
             Command::Topic { text: None, .. } => "topic_clear",
             Command::Invite { .. } => "invite",
             Command::Whois { .. } => "whois",
+            Command::Whowas { .. } => "whowas",
+            Command::Banlist { .. } => "banlist",
             Command::Raw { .. } => "raw",
         }
     }
@@ -228,6 +244,24 @@ impl Command {
                 "server": null,
                 "source": "user",
             }),
+            Command::Whowas { network, nick } => json!({
+                "network_id": network,
+                "nick": nick,
+            }),
+            Command::Banlist {
+                network,
+                channel,
+                mode,
+            } => {
+                // The field is left out when no letter was asked for: the
+                // server's own default is `b`, and a null would be a letter it
+                // has to refuse (`unsupported_list_mode`).
+                let mut payload = json!({ "network_id": network, "channel": channel });
+                if let Some(letter) = mode {
+                    payload["mode"] = json!(letter);
+                }
+                payload
+            }
             Command::Invite {
                 network,
                 channel,
@@ -255,6 +289,8 @@ impl Command {
             | Command::Topic { network, .. }
             | Command::Invite { network, .. }
             | Command::Whois { network, .. }
+            | Command::Whowas { network, .. }
+            | Command::Banlist { network, .. }
             | Command::Raw { network, .. } => *network,
         }
     }
@@ -268,11 +304,12 @@ impl Command {
             | Command::Unban { channel, .. }
             | Command::Topic { channel, .. }
             | Command::Invite { channel, .. }
+            | Command::Banlist { channel, .. }
             | Command::Kick { channel, .. } => Some(channel),
             Command::Mode { target, .. } => Some(target),
             // A whois names a person, not a window: the answer lands where the
             // question was asked, which the caller knows and this does not.
-            Command::Whois { .. } | Command::Raw { .. } => None,
+            Command::Whois { .. } | Command::Whowas { .. } | Command::Raw { .. } => None,
         }
     }
 
@@ -291,8 +328,8 @@ impl Command {
 /// {"type":"verb","event":"voice","network":1,"payload":{"channel":"#x","nicks":["a"]}}
 /// ```
 ///
-/// `raw` and `invite` are **not** here. A webview gets the eleven verbs a member
-/// menu and a slash command need; a line the client would have to compose itself
+/// `raw` and `invite` are **not** here. A webview gets the verbs a member menu
+/// and a slash command need; a line the client would have to compose itself
 /// is the CLI's job. Anything unknown, or missing a field the verb cannot do
 /// without, is `None` — the caller answers, it does not send.
 pub fn from_json(value: &Value) -> Option<Command> {
@@ -349,6 +386,17 @@ pub fn from_json(value: &Value) -> Option<Command> {
             network,
             nick: text("nick")?,
         },
+        "whowas" => Command::Whowas {
+            network,
+            nick: text("nick")?,
+        },
+        "banlist" => Command::Banlist {
+            network,
+            channel: text("channel")?,
+            // One letter or nothing: a longer field is not a list mode, and
+            // passing it on would only earn an `unsupported_list_mode`.
+            mode: text("mode").filter(|letter| letter.chars().count() == 1),
+        },
         "topic" => Command::Topic {
             network,
             channel: text("channel")?,
@@ -372,6 +420,8 @@ pub const ERROR_TOKENS: &[&str] = &[
     "not_explicit",
     "forbidden",
     "rate_limited",
+    // `banlist` with a letter this network never published (§5c, #1251).
+    "unsupported_list_mode",
 ];
 
 /// The `error` token of a refused command, read out of a `phx_reply` payload.
@@ -413,6 +463,51 @@ mod tests {
         // A whois with no nick has nothing to ask about.
         let empty = json!({"type": "verb", "event": "whois", "network": 3, "payload": {}});
         assert_eq!(from_json(&empty), None);
+    }
+
+    #[test]
+    fn a_whowas_asks_about_a_nick_and_nothing_else() {
+        let line = json!({"type": "verb", "event": "whowas", "network": 3,
+                          "payload": {"nick": "alice"}});
+        let command = from_json(&line).expect("whowas is a verb");
+        assert_eq!(command.event(), "whowas");
+        // One field fewer than `whois`: no server, no source.
+        assert_eq!(command.payload(), json!({"network_id": 3, "nick": "alice"}));
+        assert_eq!(command.channel(), None);
+        // A whowas names a person, so it needs one.
+        let empty = json!({"type": "verb", "event": "whowas", "network": 3, "payload": {}});
+        assert_eq!(from_json(&empty), None);
+    }
+
+    #[test]
+    fn a_banlist_leaves_out_a_letter_nobody_asked_for() {
+        let plain = json!({"type": "verb", "event": "banlist", "network": 3,
+                           "payload": {"channel": "#it-opers"}});
+        let command = from_json(&plain).expect("banlist is a verb");
+        assert_eq!(command.event(), "banlist");
+        // Absent, not null: the server's default is `b`, and a null would be a
+        // letter it has to refuse.
+        assert_eq!(
+            command.payload(),
+            json!({"network_id": 3, "channel": "#it-opers"})
+        );
+        assert_eq!(command.channel(), Some("#it-opers"));
+
+        let exempts = json!({"type": "verb", "event": "banlist", "network": 3,
+                             "payload": {"channel": "#it-opers", "mode": "e"}});
+        assert_eq!(
+            from_json(&exempts).expect("a list mode").payload(),
+            json!({"network_id": 3, "channel": "#it-opers", "mode": "e"})
+        );
+
+        // Two letters are not a list mode: the field is dropped, and the server
+        // answers for `b` itself.
+        let long = json!({"type": "verb", "event": "banlist", "network": 3,
+                          "payload": {"channel": "#it-opers", "mode": "bq"}});
+        assert_eq!(
+            from_json(&long).expect("still a banlist").payload(),
+            json!({"network_id": 3, "channel": "#it-opers"})
+        );
     }
 
     fn op() -> Command {
@@ -572,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn a_control_line_outside_the_eleven_is_refused() {
+    fn a_control_line_the_webview_may_not_send_is_refused() {
         let raw = json!({"type": "verb", "event": "raw", "network": 1, "payload": {"line": "JOIN #x"}});
         assert_eq!(from_json(&raw), None);
         let invite = json!({"type": "verb", "event": "invite", "network": 1,

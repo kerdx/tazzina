@@ -68,6 +68,8 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | the **integer** `network_id` is what a WS verb carries; every REST path carries the **slug** | `/boot` has both, the verbs refused the slug | `pick_network` + `Boot` | `a_network_that_is_not_there_is_named_not_guessed` |
 | `GET /me` **is** the subject: `{"kind":"user","id":…,"name":"tazzina",…}` — there is no `/subject/nick` | the CLI failed every verb with "cannot find the account nick" | `subject_nick` | `the_account_nick_is_the_subject_name…` |
 | half-op has no verb upstream (`op`/`deop`/`voice`/`devoice` do); `+h`/`-h` go through `mode` | the verb list has 33 entries, none of them `halfop` | `Grant::Halfop → Command::Mode` | `halfop_is_a_mode_because…` |
+| `whowas` is `{network_id, nick}` on the user topic; the answer is `whowas_bundle` = `{target, user?, host?, realname?, server?, logoff_time?, not_found}`, and a nick the server forgot comes back as `not_found: true` with **every other field `null`** | `wire.ex`'s bundle doc, then the local grappa: `tazzina` answered, `nessuno-cosi` did not | `command::Command::Whowas`, `live.ts::applyLive`, `systemLine.ts` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
+| `banlist` is `{network_id, channel, mode?}`; `mode` is a **type-A letter** and optional — absent means `b` — and the answer is `banlist_bundle` = `{channel, mode, entries:[{mask, setter?, set_ts?}]}`. A letter the network never published is refused with the token `unsupported_list_mode` | `wire.ex`/`router.ex` (`#376`/`#1251`), then the local grappa: `b` on `#prova` answered `mode: "b"` and no entries, `z` was refused | `command::Command::Banlist`, `command::ERROR_TOKENS`, `live.ts`, `App.tsx::answerRow` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
 `bundle_hash`, `server_settings_changed`, `query_windows_list`, `umode_changed`,
@@ -247,7 +249,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `proto.rs` | `protocol_version >= N` comparison, `min_protocol_version` as the only refusal |
 | `rest.rs` | documented error tokens (`invalid_credentials`, `client_token_scope`, 426, 429), URL joins |
 | `ws.rs` | upgrade URL shape, `client_proto`, the base64 bearer, the refused-upgrade status |
-| `command.rs` (`from_json`) | the eleven verbs a webview may send, `raw`/`invite` refused, a verb missing its channel refused |
+| `command.rs` (`from_json`) | the verbs a webview may send, `raw`/`invite` refused, a verb missing a field it cannot do without (a `banlist` without its channel, a `whowas` without its nick) refused |
+| `tazzina/src/main.rs` (`verb_hint`) | every token in `command::ERROR_TOKENS` has a sentence of its own — a new refusal added to the list without one fails the build's tests, which is how `unsupported_list_mode` was caught |
+| `systemLine.test.ts` | the sentences a system line prints: a `whowas` answer as read out of its bundle (mask, realname, logoff time), a forgotten nick naming itself rather than the mask it lacks, one row per ban with its setter, and `null` — no sentence at all — for a ban entry with no mask |
 | `wire.rs` | `/boot` decode, bare-network object, `MessageKind` round-trip, `Subject` |
 | `boot.test.ts` | `/boot` → windows + threads, system lines, mode letters, "don't invent counters", junk payloads |
 | `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open |

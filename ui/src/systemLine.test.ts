@@ -26,6 +26,42 @@ describe('systemLine', () => {
     expect(systemLine('bounce', 'x')).toBe(null);
   });
 
+  it('reads out a whowas answer, and says so when there is nothing to read', () => {
+    // Every field the bundle may carry, in the order a reader wants them.
+    const meta = {
+      user: 'pippo',
+      host: 'host.example',
+      realname: 'Pippo',
+      logoff_time: 'Thu Nov 27 21:14:02 2026',
+    };
+    expect(systemLine('whowas', 'pippo', meta)).toBe(
+      'pippo era pippo!pippo@host.example · (Pippo) · uscito Thu Nov 27 21:14:02 2026',
+    );
+    // A server that remembers the nick but not the host still gets a sentence,
+    // and it names the nick rather than inventing a mask.
+    expect(systemLine('whowas', 'pippo', { not_found: false })).toBe('pippo era pippo');
+    expect(systemLine('whowas', 'pippo', { not_found: true })).toBe(
+      'pippo: nessun ricordo su questo server',
+    );
+    setLocale('en');
+    expect(systemLine('whowas', 'pippo', { not_found: true })).toBe(
+      'pippo: this server remembers nobody by that name',
+    );
+  });
+
+  it('prints one ban per row, and names the one who set it', () => {
+    expect(systemLine('banlist', '#prova', { entry: { mask: '*!*@evil.example', setter: 'tazzina' } })).toBe(
+      '#prova · *!*@evil.example (da tazzina)',
+    );
+    // A mask with no setter is the common case on networks that drop it.
+    expect(systemLine('banlist', '#prova', { entry: { mask: '*!*@evil.example' } })).toBe(
+      '#prova · *!*@evil.example',
+    );
+    expect(systemLine('banlist', '#prova', { empty: true })).toBe('#prova: elenco vuoto');
+    // A row without a mask names nothing: no sentence beats a wrong one.
+    expect(systemLine('banlist', '#prova', { entry: {} })).toBe(null);
+  });
+
   it('never leaves a count untranslated when the locale changes', () => {
     // `tc` is what the rest of the chrome uses; this pins the same expectation
     // for the sentence a system line prints.

@@ -817,6 +817,7 @@ fn verb_hint(token: &str) -> &'static str {
         "not_explicit" => "the operation has to be explicit on this session",
         "forbidden" => "the server refuses this from here",
         "rate_limited" => "request budget exhausted",
+        "unsupported_list_mode" => "this network publishes no such list: try b, e, I or another letter it advertises",
         _ => "refused by the server (unknown token: read the payload)",
     }
 }

@@ -49,6 +49,10 @@ export interface Applied {
   badge?: number;
   /** The bearer was severed (§6): the caller goes back to the door. */
   severed?: boolean;
+  /** A `/whowas` answer: the nick asked about, and the bundle as grappa sent it. */
+  whowas?: { target: string; bundle: Record<string, unknown> };
+  /** A `/banlist` answer: the channel, the type-A letter, and the rows it holds. */
+  banlist?: { channel: string; mode: string; entries: Record<string, unknown>[] };
   /** A refused verb, for the caller to show in the window it belongs to. */
   error?: string;
   /** A window that is new to the client: its topic is not subscribed yet. */
@@ -300,6 +304,27 @@ function applyEvent(
     const target = typeof payload.target === 'string' ? payload.target : '';
     if (target === '') return untouched(windows);
     return { ...untouched(windows), whois: { target, bundle: payload } };
+  }
+  if (kind === 'whowas_bundle') {
+    // Same shape as a whois with one field fewer (`wire.ex`): `not_found` is
+    // the 406 answer, and every historical field is nil then.
+    const target = typeof payload.target === 'string' ? payload.target : '';
+    if (target === '') return untouched(windows);
+    return { ...untouched(windows), whowas: { target, bundle: payload } };
+  }
+  if (kind === 'banlist_bundle') {
+    // `mode` is additive (#1251): a pre-#1251 server sends `b`'s rows and no
+    // field, so an absent letter is the ban list, never a different one.
+    const channel = typeof payload.channel === 'string' ? payload.channel : '';
+    if (channel === '') return untouched(windows);
+    const entries = Array.isArray(payload.entries)
+      ? (payload.entries.filter((row) => row !== null && typeof row === 'object') as Record<
+          string,
+          unknown
+        >[])
+      : [];
+    const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
+    return { ...untouched(windows), banlist: { channel, mode, entries } };
   }
   if (kind === 'query_windows_list') {
     // The server lists the open conversations as `slug → [window]`; each one

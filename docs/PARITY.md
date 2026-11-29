@@ -88,8 +88,8 @@ Every verb is a push on the **user** topic answered `{:reply, :ok}` or
 | `voice` | `{network_id, channel, nicks}` | `/voice`, menu, CLI | same silence on refusal | S |
 | `devoice` | same | same | same | S |
 | `kick` | `{network_id, channel, nick, reason}`, reason being a sentence | `/kick nick motivo` keeps the raw tail as the reason (`slash.ts`); menu sends an empty reason | being kicked yourself is not acted on: `kicked` is dropped, so the window stays open | S |
-| `ban` | `{network_id, channel, mask}`; a bare nick is expanded server-side | `/ban` and the menu expand to `nick!*@*` client-side (`slash.ts::maskOf`) | the list behind the verb is unreadable: §5c's `banlist` verb is not implemented, so `unban` needs a mask the app cannot show | S |
-| `unban` | `{network_id, channel, mask}` | `/unban` and CLI | no `+b` list to pick a mask from | S |
+| `ban` | `{network_id, channel, mask}`; a bare nick is expanded server-side | `/ban` and the menu expand to `nick!*@*` client-side (`slash.ts::maskOf`) | the mask `unban` needs is now readable with `/banlist`, but the two are not joined: the list is a row of text, so a removal still means copying the mask by hand | S |
+| `unban` | `{network_id, channel, mask}` | `/unban` and CLI | no `+b` list to pick a mask from: `/banlist` prints the masks, it does not offer them as buttons | S |
 | `mode` | `{network_id, target, modes, params}`; `target` may be a nick | `/mode` always targets the current window (`slash.ts`), so a nick target is unreachable from the UI; the CLI takes any target | a member's own modes cannot be set from the app, only a channel's | S |
 | `topic` → `topic_set`/`topic_clear` | `{network_id, channel, text}`; empty text clears it | `/topic testo` and bare `/topic` to clear; header updated from the `:topic` message row | the `topic_changed` event that also carries this is dropped, so one of the two carriers is unused | S |
 
@@ -106,7 +106,7 @@ webview cannot send a line it composed itself.
 | `auto_away_reason_changed` | user; `null` means the built-in text (§4d) | dropped | as above | S |
 | `away_nick_suffix_changed` | user; `null` means the rename is off (§4d-bis) | dropped | the decorated nick is rendered as-is, with no explanation | S |
 | `away_confirmed` | user; upstream acked an AWAY/BACK | dropped | no presence UI to confirm | S |
-| `banlist_bundle` | requester; one list, `mode` names which (§5c) | dropped; the `banlist` verb is not sent | no ban list exists in the app | S |
+| `banlist_bundle` | requester; one list, `mode` names which (§5c) | folded by `live.ts` into one row per mask, plus a row saying the list is empty; `App.tsx::answerRow` lands them where `/banlist` was typed | the masks are text, not rows a menu can act on | S |
 | `bundle_hash` | user; a new front-end bundle is live | dropped | irrelevant until the app self-updates | S |
 | `channel_created` | channel; 329 RPL_CREATIONTIME | classified, dropped; `wire::Channel` has no creation time | the window cannot show when the channel was made | S |
 | `channel_modes_changed` | channel; the channel's mode set (§5d) | classified, dropped | no mode indicator in the header | S |
@@ -163,7 +163,7 @@ webview cannot send a line it composed itself.
 | `who_reply` | requester; `/WHO` answer | dropped | `/who` is unreachable | S |
 | `whois_avatar_ready` | user; a peer avatar finished caching, with its route | classified, dropped; `Avatar.tsx` draws a monogram | the route is discarded, so a cached avatar is never shown | S |
 | `whois_bundle` | requester; `/WHOIS` answer | dropped | no `/whois` in the app or the CLI | M |
-| `whowas_bundle` | requester; `/WHOWAS` answer | dropped | no `/whowas` | S |
+| `whowas_bundle` | requester; `/WHOWAS` answer | folded by `live.ts` into one row: `nick!user@host · (realname) · uscito <when>`, or `nessun ricordo su questo server` when `not_found` | a history of several entries is not asked for: the verb answers with the last one only | S |
 | `window_counts` | channel; unread + mention counts for the window | classified, dropped; `live.test.ts` asserts it is untouched | the sidebar counter cannot move without a reload | M |
 | `window_invite_declined` | user; drop the `:invited` banner | dropped | nothing to clear | S |
 | `window_invited` | user; an inbound INVITE opened a not-joined window (§9, §4h) | classified, dropped | the invitation is invisible, and its push is never registered either | M |
@@ -280,8 +280,8 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 |---|---|---|---|
 | Channel directory, featured list, join from it | `DirectoryPane.tsx` (`GET /directory`, `/featured`) | nothing; `/list` answers that *IRC* has no such verb, which says nothing about grappa's route | **take it, M** — today a channel you do not already know is unreachable |
 | WHOIS as a card in the thread | `WhoisCard.tsx` | done: `Command::Whois` → `whois_bundle` folded by `live.ts` → a card in the thread where the question was asked (`components/WhoisCard.tsx`), §4 | have |
-| WHOWAS | `WhowasCard.tsx` | nothing | **take it, S** |
-| Ban list window | `BanlistModal.tsx` | nothing: the `banlist` verb is documented in `CLIENT_PROTOCOL` §5c and no file in `ui/` or `crates/` names it | **take it, S** |
+| WHOWAS | `WhowasCard.tsx` | done: `Command::Whowas` → `whowas_bundle` folded by `live.ts` → one row where the question was asked (`/whowas <nick>`) | have |
+| Ban list window | `BanlistModal.tsx` | done: `Command::Banlist` → `banlist_bundle` → one row per mask, `#canale · maschera (da chi)`, and a row that says `elenco vuoto`; `/banlist [lettera]` | have |
 | WHO / LUSERS / USERS | `WhoModal.tsx`, `LusersCard.tsx` | nothing | later, S each |
 | NAMES and MODE dialogs | `NamesModal.tsx`, `ModeModal.tsx` | `/names` writes the list the client already holds; `/mode` is a verb | later, S |
 | Ignore list as settings | `IgnoresSettings.tsx` | nothing | later, S |
@@ -316,9 +316,9 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 
 ### 5d. What this changes now
 
-Tab completion is done. The next two are still **S** and still walls a hand meets today: WHOWAS
-with the ban list, then the channel directory — `§3` still owns the order of everything else, and a
-row here is a verdict, not a schedule.
+Tab completion, WHOWAS and the ban list are done. What is left at the top is the channel directory
+(`take it, M`), which is the last wall a hand meets today — `§3` still owns the order of everything
+else, and a row here is a verdict, not a schedule.
 
 The point of the table is that the next "cicchetto does it" gets a link: `take it` with an effort,
 `later` with a reason it can wait, or `never` with the sentence that settles it. A feature is not

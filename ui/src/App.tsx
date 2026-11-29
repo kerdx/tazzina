@@ -49,6 +49,7 @@ import type { Display } from './settings';
 import { parseSlash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
+import { systemLine } from './systemLine';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message, Room } from './types';
@@ -71,6 +72,26 @@ function clock(): string {
   // for that, not for `9:05 AM`.
   const tag = currentLocale() === 'en' ? 'en-GB' : 'it-IT';
   return new Date().toLocaleTimeString(tag, { hour: '2-digit', minute: '2-digit' });
+}
+
+/** A lookup answer, drawn as a row of the thread (`STATE` §4.12): built from the
+ * event, never from a cooked sentence, so a language switch re-reads it. */
+function answerRow(
+  windowId: string,
+  suffix: string,
+  kind: string,
+  sender: string,
+  meta: Record<string, unknown>,
+): Message {
+  return {
+    id: `local-${Date.now()}-${suffix}`,
+    windowId,
+    author: '',
+    time: clock(),
+    body: systemLine(kind, sender, meta) ?? sender,
+    kind: 'system',
+    event: { kind, sender, meta },
+  };
 }
 
 /** A line the client writes itself — never a message, and shaped like one so the
@@ -336,6 +357,36 @@ export function App() {
                 event: { kind: 'whois', sender: target, meta: bundle },
               };
               setRoom((current) => ({ ...current, messages: [...current.messages, card] }));
+            }
+          }
+          if (applied.whowas) {
+            // The answer lands where the question was asked, like a whois: the
+            // verb names a person, not a window.
+            const at = lastVerb.current;
+            if (at) {
+              const { target, bundle } = applied.whowas;
+              const card = answerRow(at.id, 'whowas', 'whowas', target, bundle);
+              setRoom((current) => ({ ...current, messages: [...current.messages, card] }));
+            }
+          }
+          if (applied.banlist) {
+            // One row per mask: a ban list is a set, and a single row carrying
+            // forty masks is a row nobody reads. An empty list still says so —
+            // silence would look like the command did nothing.
+            const at = lastVerb.current;
+            if (at) {
+              const { channel, mode, entries } = applied.banlist;
+              const cards =
+                entries.length === 0
+                  ? [answerRow(at.id, 'banlist-empty', 'banlist', channel, { channel, mode, empty: true })]
+                  : entries.map((entry, index) =>
+                      answerRow(at.id, `banlist-${index}`, 'banlist', channel, {
+                        channel,
+                        mode,
+                        entry,
+                      }),
+                    );
+              setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
             }
           }
           if (applied.error) {

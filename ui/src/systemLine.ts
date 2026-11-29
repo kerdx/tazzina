@@ -38,6 +38,32 @@ export function systemLine(
       return t('rows.topicChanged', { sender });
     case 'server_event':
       return sender === '' ? t('rows.serverEvent') : sender;
+    // The two lookup answers are rows of their own, not panels (STATE §4.12):
+    // they are read again on every render, so a reader who switches language
+    // gets the answer in the language they switched to.
+    case 'whowas': {
+      if (meta.not_found === true) return t('rows.whowasNone', { target: sender });
+      const user = typeof meta.user === 'string' ? meta.user.trim() : '';
+      const host = typeof meta.host === 'string' ? meta.host.trim() : '';
+      const identity = user !== '' && host !== '' ? `${sender}!${user}@${host}` : sender;
+      const said = [t('rows.whowas', { target: sender, identity })];
+      const realname = typeof meta.realname === 'string' ? meta.realname.trim() : '';
+      if (realname !== '') said.push(`(${realname})`);
+      const when = typeof meta.logoff_time === 'string' ? meta.logoff_time.trim() : '';
+      if (when !== '') said.push(t('rows.whowasLeft', { when }));
+      return said.join(' · ');
+    }
+    case 'banlist': {
+      if (meta.empty === true) return t('rows.banlistEmpty', { channel: sender });
+      const entry = (meta.entry ?? {}) as Record<string, unknown>;
+      const mask = typeof entry.mask === 'string' ? entry.mask.trim() : '';
+      // A row without a mask is not a ban: better no row than one that names
+      // nothing (`nothing is invented`).
+      if (mask === '') return null;
+      const setter = typeof entry.setter === 'string' ? entry.setter.trim() : '';
+      const by = setter === '' ? '' : t('rows.banlistBy', { setter });
+      return t('rows.banlistEntry', { channel: sender, mask, by });
+    }
     default:
       return null;
   }

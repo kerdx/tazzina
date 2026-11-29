@@ -62,6 +62,30 @@ describe('parseSlash', () => {
     expect(parseSlash('/whois', at).kind).toBe('notice');
   });
 
+  it('asks who a nick was, and what a channel refuses', () => {
+    // `whowas` is a person's question with one field fewer than `whois`.
+    expect(parseSlash('/whowas pippo', at)).toEqual({
+      kind: 'verb',
+      event: 'whowas',
+      payload: { nick: 'pippo' },
+    });
+    expect(parseSlash('/whowas', at).kind).toBe('notice');
+
+    // The list is the window you are typing in; no channel argument exists.
+    expect(parseSlash('/banlist', at)).toEqual({
+      kind: 'verb',
+      event: 'banlist',
+      payload: { channel: '#tazzina' },
+    });
+    // An optional letter asks for another type-A list, and is passed on as is:
+    // whether the network publishes it is the server's answer, not ours.
+    expect(parseSlash('/banlist e', at)).toEqual({
+      kind: 'verb',
+      event: 'banlist',
+      payload: { channel: '#tazzina', mode: 'e' },
+    });
+  });
+
   it('prints the member list the client already holds', () => {
     expect(parseSlash('/names', at)).toEqual({ kind: 'names' });
   });

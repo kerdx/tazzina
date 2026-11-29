@@ -411,3 +411,66 @@ describe('leaving a channel', () => {
     expect(applied.windows[0].members).toEqual([]);
   });
 });
+
+describe('the lookup bundles', () => {
+  const channel = 'grappa:user:tazzina/network:azzurra/channel:#prova';
+  const frame = (topic: string, payload: Record<string, unknown>) => ({
+    type: 'frame',
+    event: 'event',
+    topic,
+    payload,
+  }) as unknown as LiveLine;
+
+  it('carries a whowas answer that names the nick it is about', () => {
+    const applied = applyLive(
+      frame('grappa:user:tazzina', {
+        kind: 'whowas_bundle',
+        network: 'azzurra',
+        target: 'pippo',
+        user: 'pippo',
+        host: 'host.example',
+        realname: 'Pippo',
+        server: 'azzurra',
+        logoff_time: 'Thu Nov 27 21:14:02 2026',
+        not_found: false,
+      }),
+      [],
+      'tazzina',
+    );
+    expect(applied.whowas?.target).toBe('pippo');
+    expect(applied.whowas?.bundle.not_found).toBe(false);
+    // A person is not a window: nothing in the list changed.
+    expect(applied.changed).toBe(false);
+  });
+
+  it('carries a ban list with its letter, and defaults the letter to b', () => {
+    const withLetter = applyLive(
+      frame(channel, {
+        kind: 'banlist_bundle',
+        network: 'azzurra',
+        channel: '#prova',
+        mode: 'e',
+        entries: [{ mask: '*!*@evil.example', setter: 'tazzina', set_ts: '1795864159' }],
+      }),
+      [],
+      'tazzina',
+    );
+    expect(withLetter.banlist?.mode).toBe('e');
+    expect(withLetter.banlist?.entries).toHaveLength(1);
+
+    // Additive-only wire: a server that predates the field sends bans and no
+    // letter, and that is still a ban list.
+    const old = applyLive(
+      frame(channel, {
+        kind: 'banlist_bundle',
+        network: 'azzurra',
+        channel: '#prova',
+        entries: [],
+      }),
+      [],
+      'tazzina',
+    );
+    expect(old.banlist?.mode).toBe('b');
+    expect(old.banlist?.entries).toEqual([]);
+  });
+});
