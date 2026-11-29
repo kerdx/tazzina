@@ -20,7 +20,11 @@ export interface GrappaWindow {
   /** `/boot`'s numeric id: the WS verbs are keyed by it, the REST paths by the slug. */
   networkId?: number;
   kind: WindowKind;
+  /** Absent until the wire says anything; `''` is «the server says: none». */
   topic?: string;
+  /** Who set it, and when, as the server spelled it. */
+  topicBy?: string;
+  topicAt?: string;
   unread: number;
   mention: boolean;
   muted: boolean;

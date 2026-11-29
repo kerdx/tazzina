@@ -11,6 +11,7 @@ import { clockOf, rowToMessage } from './boot';
 import { t } from './i18n';
 import type { WireRow } from './boot';
 import type { GrappaWindow, Member, Message, WindowState } from './types';
+import { nickOf } from './topics';
 
 export interface LiveLine {
   type: 'ready' | 'frame' | 'reply' | 'error';
@@ -366,8 +367,18 @@ function applyEvent(
       break;
     }
     case 'topic_changed': {
-      const topicPayload = payload.topic as { text?: string } | undefined;
+      const topicPayload = payload.topic as
+        | { text?: string; set_by?: unknown; set_at?: unknown }
+        | undefined;
       next.topic = topicPayload?.text ?? '';
+      // `set_by` arrives as a mask after a re-join (`tazzina!~u@host`): the nick
+      // is the only part a reader recognises.
+      const by = nickOf(topicPayload?.set_by);
+      const at = typeof topicPayload?.set_at === 'string' ? topicPayload.set_at : undefined;
+      if (by === undefined) delete next.topicBy;
+      else next.topicBy = by;
+      if (at === undefined) delete next.topicAt;
+      else next.topicAt = at;
       changed = true;
       break;
     }

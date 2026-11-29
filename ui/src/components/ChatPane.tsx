@@ -16,8 +16,17 @@ import {
   SmileIcon,
 } from './Icons';
 import { MessageList } from './MessageList';
+import { RichText } from './RichText';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
+
+/** `set_at` is an ISO instant: a reader wants the time on the clock. */
+function clockOfIso(at: string | undefined): string {
+  if (at === undefined || at === '') return '';
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return at;
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
 
 interface Props {
   window: GrappaWindow;
@@ -129,10 +138,21 @@ export function ChatPane({
       ? tr('list.members.one', { n: members })
       : tr('list.members.other', { n: members });
   const subtitle = isChannel
-    ? `${membersLabel}${window.topic ? ` · ${window.topic}` : ''}`
+    ? membersLabel
     : `${window.network}${window.e2e ? ` · ${tr('list.encrypted')}` : ''}${
         window.presence === 'online' ? ` · ${tr('list.online')}` : ''
       }`;
+  // What the wire said about the topic, and when it said it: a topic read from
+  // the last session is worth showing, but not worth pretending to be current.
+  const topicNote =
+    window.topic === undefined
+      ? undefined
+      : [
+          window.topicBy ? tr('list.topicBy', { nick: window.topicBy }) : '',
+          clockOfIso(window.topicAt),
+        ]
+          .filter((part) => part !== '')
+          .join(' · ');
 
   return (
     <section className="chat-pane">
@@ -148,6 +168,15 @@ export function ChatPane({
             {window.muted && <BellOffIcon size={14} className="title-icon" />}
           </h2>
           <p>{subtitle}</p>
+          {isChannel && (
+            <p className="chat-topic" title={topicNote}>
+              {window.topic === undefined ? null : window.topic === '' ? (
+                <span className="chat-topic-none">{tr('list.topicNone')}</span>
+              ) : (
+                <RichText text={window.topic} />
+              )}
+            </p>
+          )}
         </div>
         <button
           className={`icon-button ${search !== null ? 'is-on' : ''}`}

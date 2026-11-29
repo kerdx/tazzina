@@ -293,6 +293,25 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2o. ~~**A channel's topic is a line of its own, and it survives a reload.**~~ **Done.** The topic was
+   a tail on the member count and started empty on every login. *Measured*: `GET /boot` carries no
+   topics at all (`channels` is `[{name, source, joined}]`, dumped from the local grappa), there is no
+   REST door to ask for one, `GET /networks/:slug/channels` lists the same three fields, the channel
+   topic's join reply carries only `read_cursor` and `window_counts`, and `raw TOPIC #x` is refused
+   to the app by design (`command::from_json` answers `None` for it, with a test). So a topic is
+   known only when the server pushes it: `topic_changed` with `{text, set_by, set_at}` — `set_by`
+   arriving as a mask after a re-join. The header now draws it on its own line under the name
+   (`ChatPane`, `RichText` so a link in a topic is a link), says «nessun argomento» when the server
+   said `''`, says nothing while nothing is known, and puts «impostato da {nick} · {ora}» on the
+   hover. `topics.ts` keeps the last answer per server/network/channel in `localStorage`
+   (`tazzina.topics`, folded like IRC, capped at 400, `''` from the wire always winning over the
+   book) so a reload starts with what the server last said instead of a blank line.
+   *Proven in the browser*: with an empty book `#prova` showed an empty line; a `/topic` from the
+   CLI drew «argomento finale con esempio.org dentro» with a working link and the hover «impostato da
+   tazzina · 17:32»; `localStorage['tazzina.topics']` held it; and a full reload — new socket, no
+   push — put it back from the book. *Tests*: `topics.test.ts` (key folding, mask trimming, garbage
+   in storage, same book when nothing changed, `''` winning, DMs untouched).
+
 2n. ~~**No menu row is ever grey.**~~ **Done.** `windowMenu.ts` used to disable «Rientra nel canale»
    while the window read «dentro» (`state` `joined`/`pending`/`invited`) and «Esci dal canale» while
    it read «fuori». That state is the client's *belief*: a window can keep reading «dentro» after the

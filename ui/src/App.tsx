@@ -18,6 +18,14 @@ import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, blankWindow, membersFrom } from './live';
 import { conversationsFromBoot, rowToMessage } from './boot';
 import { mergeBoot } from './resync';
+import {
+  TOPIC_KEY,
+  parseBook,
+  topicsToRemember,
+  withKnownTopics,
+  withTopic,
+} from './topics';
+import type { TopicBook } from './topics';
 import { openSocket } from './socket';
 import {
   dropRow,
@@ -242,6 +250,30 @@ export function App() {
    * windows keep their counters, their members and their state, and every row
    * already drawn stays where it was read.
    */
+  /**
+   * The last topic the wire carried for each channel.
+   *
+   * `/boot` has no topics and there is no request that asks for one, so the
+   * only moment a topic is known is the push that announces it. Keeping the
+   * answer is what makes it survive a reload; `withKnownTopics` only fills the
+   * windows the wire has said nothing about, so a fresh push always wins.
+   */
+  const topics = useRef<TopicBook | null>(null);
+  const rememberTopics = useCallback((server: string, windows: GrappaWindow[]) => {
+    if (topics.current === null) topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
+    let book = topics.current;
+    for (const missed of topicsToRemember(windows, server, book)) {
+      book = withTopic(book, server, missed.network, missed.channel, missed.topic);
+    }
+    if (book === topics.current) return;
+    topics.current = book;
+    try {
+      localStorage.setItem(TOPIC_KEY, JSON.stringify(book));
+    } catch {
+      // A cache that cannot be written is a cache for this session only.
+    }
+  }, []);
+
   const resync = useCallback(() => {
     if (stage.at !== 'chat' || !stage.live || !stage.token) return;
     const base = stage.identity.server;
@@ -249,17 +281,20 @@ export function App() {
     void Promise.all([fetchBoot(base, token), fetchMe(base, token)])
       .then(([payload, state]) => {
         const fresh = conversationsFromBoot(payload);
+        if (topics.current === null) topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
         setRoom((current) => {
           const merged = mergeBoot(current, fresh);
-          return { ...merged, windows: withUnread(merged.windows, state) };
+          const windows = withUnread(merged.windows, state);
+          return { ...merged, windows: withKnownTopics(windows, base, topics.current ?? {}) };
         });
+        rememberTopics(base, fresh.windows);
         setBadge(state.badge_count ?? 0);
       })
       .catch(() => {
         // A hole that cannot be filled now is filled by the next return, or by
         // «carica i precedenti». No line in the thread for a request nobody saw.
       });
-  }, [stage]);
+  }, [rememberTopics, stage]);
 
   // The socket. One relay, one reducer, and every row it produces is a row the
   // server said — nothing is invented optimistically.
@@ -280,6 +315,9 @@ export function App() {
             return;
           }
           if (applied.badge !== undefined) setBadge(applied.badge);
+          // A topic the wire just named is the only moment it is known: this is
+          // where it gets kept for the next reload.
+          rememberTopics(stage.identity.server, applied.windows);
           if (applied.whois) {
             const { target, bundle } = applied.whois;
             const at = lastVerb.current;
@@ -348,7 +386,7 @@ export function App() {
       connection.current = null;
       live.close();
     };
-  }, [resync, stage]);
+  }, [rememberTopics, resync, stage]);
 
   const say = useCallback((window: GrappaWindow, body: string) => {
     setRoom((current) => ({
@@ -703,11 +741,12 @@ export function App() {
       onConnected={(identity, conversation, note, token) => {
         localStorage.setItem(SERVER_KEY, identity.server);
         setServer(identity.server);
+        topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
         setRoom({
           // A live session shows what the server said, including "nothing":
           // falling back to the demo here would put invented channels on a
           // real account.
-          windows: conversation?.windows ?? [],
+          windows: withKnownTopics(conversation?.windows ?? [], identity.server, topics.current),
           messages: conversation?.messages ?? [],
         });
         setStage({ at: 'chat', identity, note, live: true, token });

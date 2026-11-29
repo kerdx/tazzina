@@ -42,6 +42,8 @@ export const it = {
   'list.attachUnavailable':
     'gli allegati non passano da questa versione del protocollo: il testo sì.',
   'list.more.topic': 'Argomento…',
+  'list.topicNone': 'nessun argomento',
+  'list.topicBy': 'impostato da {nick}',
   'list.more.refreshMembers': 'Ricarica i membri',
   'list.more.part': 'Esci dal canale',
   'list.menu.label': 'Canale {name}',
@@ -109,6 +111,8 @@ export const en: Record<keyof typeof it, string> = {
   'list.attachUnavailable':
     'attachments do not go through this version of the protocol: text does.',
   'list.more.topic': 'Topic…',
+  'list.topicNone': 'no topic',
+  'list.topicBy': 'set by {nick}',
   'list.more.refreshMembers': 'Reload members',
   'list.more.part': 'Leave the channel',
   'list.menu.label': 'Channel {name}',
