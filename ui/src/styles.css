@@ -2181,6 +2181,33 @@ kbd {
   flex: none;
 }
 
+/* The reveal button sits inside the field it reveals, at its right edge: a
+   password you can read back is still a password field. */
+.input-reveal {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  color: var(--text-tertiary);
+  transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+.input-reveal:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.input-reveal[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.input-reveal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .field small {
   font-size: var(--font-11);
   color: var(--text-tertiary);

@@ -7,7 +7,7 @@ import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
 import { explain } from '../doorError';
 import type { Locale } from '../i18n';
-import { CheckIcon, InfoIcon, LockIcon } from './Icons';
+import { CheckIcon, EyeIcon, EyeOffIcon, InfoIcon, LockIcon } from './Icons';
 import { LanguagePicker } from './LanguagePicker';
 import { ThemePicker } from './ThemePicker';
 
@@ -27,6 +27,14 @@ interface Props {
 }
 
 type Credential = 'token' | 'password';
+
+/** The reveal button names the field it is about to unmask, not "the secret". */
+type SecretLabel = 'door.passwordShow' | 'door.passwordHide' | 'door.tokenShow' | 'door.tokenHide';
+
+function secretLabel(credential: Credential, revealed: boolean): SecretLabel {
+  if (credential === 'token') return revealed ? 'door.tokenHide' : 'door.tokenShow';
+  return revealed ? 'door.passwordHide' : 'door.passwordShow';
+}
 
 /**
  * The door. The server address is a first-class field because a grappa instance
@@ -52,6 +60,9 @@ export function Onboarding({
   const [credential, setCredential] = useState<Credential>('password');
   const [identifier, setIdentifier] = useState('');
   const [secret, setSecret] = useState('');
+  // The secret is written once, blind, and then never again: being able to read
+  // back what the keyboard actually produced is not a preference.
+  const [revealed, setRevealed] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'probe' | 'connect' | null>(null);
@@ -249,14 +260,28 @@ export function Onboarding({
             <div className="input-shell">
               <LockIcon size={17} className="input-icon" />
               <input
-                type="password"
+                type={revealed ? 'text' : 'password'}
                 value={secret}
                 onChange={(event) => setSecret(event.target.value)}
                 placeholder={
                   credential === 'token' ? tr('door.tokenPlaceholder') : '••••••••••'
                 }
                 autoComplete="current-password"
+                spellCheck={false}
               />
+              <button
+                type="button"
+                className="input-reveal"
+                aria-pressed={revealed}
+                aria-label={tr(secretLabel(credential, revealed))}
+                title={tr(secretLabel(credential, revealed))}
+                // The pointer must not steal the caret from the field it is
+                // about to unmask: the button acts, the reader keeps writing.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setRevealed((value) => !value)}
+              >
+                {revealed ? <EyeIcon size={17} /> : <EyeOffIcon size={17} />}
+              </button>
             </div>
             {credential === 'token' && (
               <small>

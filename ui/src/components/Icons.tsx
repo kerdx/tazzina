@@ -101,6 +101,23 @@ export const LockIcon = (p: Props) => (
   </Frame>
 );
 
+/** Open eye: the secret is on screen, so the button hides it again. */
+export const EyeIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M2.6 12S6.1 5.9 12 5.9 21.4 12 21.4 12 17.9 18.1 12 18.1 2.6 12 2.6 12Z" />
+    <circle cx="12" cy="12" r="3.1" />
+  </Frame>
+);
+
+/** Struck-through eye: the secret is masked, so the button reveals it. */
+export const EyeOffIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M9.9 6.2A8.9 8.9 0 0 1 12 5.9c5.9 0 9.4 6.1 9.4 6.1a17 17 0 0 1-2.6 3.3" />
+    <path d="M6.3 7.8A16.6 16.6 0 0 0 2.6 12S6.1 18.1 12 18.1c1.8 0 3.4-.6 4.7-1.5" />
+    <path d="M4 4l16 16" />
+  </Frame>
+);
+
 export const BellOffIcon = (p: Props) => (
   <Frame {...p}>
     <path d="M9.4 5.6A5.4 5.4 0 0 1 17.4 10v3.2l1.4 2.3H8" />

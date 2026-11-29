@@ -265,6 +265,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2j. ~~**The password can be read back.**~~ **Done.** The door's secret field carries a reveal button
+   at its right edge (`EyeIcon`/`EyeOffIcon`, `aria-pressed`, label «Mostra la password» or «Mostra
+   il token» depending on which door is selected), because a secret written blind is a secret typed
+   wrong. `type` switches between `password` and `text` and the caret stays in the field:
+   `onMouseDown` is prevented, so the button acts without taking the keyboard away. *Proven in the
+   browser*: typing then clicking turned the field to `text` with the value intact and
+   `document.activeElement` still the input, a second click masked it again, the shell stayed
+   42 px tall, and the label followed the token door and the language.
+
 2i. ~~**A failed login says why, and to which host.**~~ **Done.** `RestError` is
    `#[error(transparent)]` around `reqwest::Error`, whose `Display` stops at «error sending
    request for url (…)»: a name that does not resolve, a port with nobody on it and an expired
