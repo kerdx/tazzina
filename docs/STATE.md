@@ -562,8 +562,12 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    socket as a Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports
    (`ui/src/socket.ts` picks one). The window was black on Linux — the DMABUF bug in §5.24 — and now
    starts painted without any variable to export.
-   Two things were broken and are fixed: `beforeDevCommand` said `npm --prefix ui run dev` while Tauri
-   runs it *inside* `ui/`, so `cargo tauri dev` died on a missing `ui/ui/package.json`; and Tauri's
+   Two things were broken and are fixed: `beforeDevCommand` said `npm run dev` while tauri-cli 2.12.6
+   runs an hook in the **app directory** — the parent of `src-tauri`, where there is no
+   `package.json` — so `cargo tauri dev` died on `ENOENT …/tazzina/package.json`; it says
+   `npm --prefix ui run dev` now, and `beforeBuildCommand` the same, because the same rule applies to
+   it. (An earlier note here claimed Tauri ran the hook *inside* `ui/`; that was wrong, and the error
+   message's own path is what says so.) Also fixed: Tauri's
    default argument naming is camelCase, so `read_cursor` wanted `messageId` while the webview sent
    `message_id` — the desktop cursor never moved and nothing said so. Every command is now
    `#[tauri::command(rename_all = "snake_case")]` and `socket_start` sends `on_line`, which makes one
