@@ -495,6 +495,41 @@ kbd {
   color: var(--text-secondary);
 }
 
+/* A row that has too many values for a row: one line, opening on click. */
+.settings-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.settings-select select {
+  appearance: none;
+  height: 34px;
+  padding: 0 36px 0 var(--space-3);
+  border-radius: 10px;
+  border: 1px solid var(--divider-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: var(--font-13);
+  cursor: pointer;
+}
+
+.settings-select select:hover {
+  background: var(--surface-hover);
+}
+
+.settings-select option {
+  background: var(--popover);
+  color: var(--text-primary);
+}
+
+.settings-select .setting-icon {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+  color: var(--text-tertiary);
+}
+
 /* A row of choices: segmented, because a theme or a language is one of a few
    words, not a list that needs a scrollbar of its own. */
 .settings-choices {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { filterPreferences, GROUPS, PREFERENCES, PREFERENCE_KEYS } from './preferences';
+import { filterPreferences, INLINE_LIMIT, PREFERENCES, PREFERENCE_KEYS, usesMenu } from './preferences';
+import { GROUPS } from './preferences';
 import { SETTING_ICONS } from './components/settingIcons';
 import { it as catalogIt, en as catalogEn } from './locales/shell';
 import type { Key } from './i18n';
@@ -50,6 +51,20 @@ describe('the settings a screen draws', () => {
     for (const preference of PREFERENCES) {
       expect(SETTING_ICONS[preference.icon]).toBeTypeOf('function');
     }
+  });
+
+  it('keeps three values as pills and hides the fourth behind a menu', () => {
+    // Three is the limit: a row of pills is scannable, a paragraph is not.
+    const menu = (id: string) => {
+      const preference = PREFERENCES.find((candidate) => candidate.id === id);
+      if (!preference) throw new Error(`no preference ${id}`);
+      return usesMenu(preference);
+    };
+    expect(INLINE_LIMIT).toBe(3);
+    expect(menu('theme')).toBe(true);
+    expect(menu('locale')).toBe(false);
+    expect(menu('order')).toBe(false);
+    expect(menu('layout')).toBe(false);
   });
 
   it('never offers a choice without a label, and every row belongs to a group', () => {

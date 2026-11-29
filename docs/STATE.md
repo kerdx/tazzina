@@ -277,6 +277,11 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `preferences.ts` (`palette`, `globe`, `sort`, `layout`, `bell`, `list`) and drawn through
    `components/settingIcons.tsx`; five of them were added for this screen in the same 24px, 1.6
    stroke style, and a test fails if a row ever asks for a glyph that does not exist.
+   A row with more than three values is a dropdown, not a row of pills (`INLINE_LIMIT`,
+   `usesMenu`): the theme's six palettes open from one line, while the two-value rows stay
+   segmented. *Proven in the browser*: one `select` in the Aspetto group listing all six themes,
+   the language still two pills, and picking `irssi chiaro` from the dropdown set
+   `data-theme="irssiLight"`.
    *Proven in the browser*: the rail offered «Aspetto* / Conversazioni / Avvisi», the pane showed
    «Tema» and «Lingua», typing «menzioni» left only the Avvisi group with its one row, the switch
    turned `aria-checked` to `false` and wrote `"notify":false` into `tazzina.display`, and

@@ -110,6 +110,19 @@ export const PREFERENCES: Preference[] = [
   },
 ];
 
+/**
+ * How many choices still fit as pills in a row.
+ *
+ * Three is the point where the row stops being scannable and starts being a
+ * paragraph: past it the values go behind a dropdown, which keeps its one line
+ * no matter how many there are — six themes today, ten tomorrow.
+ */
+export const INLINE_LIMIT = 3;
+
+export function usesMenu(preference: Preference): boolean {
+  return (preference.choices?.length ?? 0) > INLINE_LIMIT;
+}
+
 /** What each preference is set to right now. */
 export type Values = Record<PreferenceId, string | boolean>;
 

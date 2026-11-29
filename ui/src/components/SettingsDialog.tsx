@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { filterPreferences } from '../preferences';
+import { filterPreferences, usesMenu } from '../preferences';
 import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '../preferences';
 import { useT } from '../i18n';
 import { LANGUAGE_LABELS } from '../preferencesCopy';
 import { SETTING_ICONS } from './settingIcons';
+import { ChevronDownIcon } from './Icons';
 
 interface Props {
   values: Values;
@@ -135,6 +136,25 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
                     </span>
                     <span>{values[preference.id] === true ? tr('common.on') : tr('common.off')}</span>
                   </button>
+                ) : usesMenu(preference) ? (
+                  // More than three values: one line that opens, instead of a
+                  // row that wraps into a paragraph.
+                  <span className="settings-select">
+                    <select
+                      aria-label={tr(preference.label)}
+                      value={String(values[preference.id] ?? '')}
+                      onChange={(event) => onChange(preference.id, event.target.value)}
+                    >
+                      {(preference.choices ?? []).map((choice: PreferenceChoice) => (
+                        <option key={choice.value} value={choice.value}>
+                          {choice.selfNamed
+                            ? LANGUAGE_LABELS[choice.value as 'it' | 'en']
+                            : tr(choice.label)}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDownIcon size={16} className="setting-icon" />
+                  </span>
                 ) : (
                   <div className="settings-choices" role="group" aria-label={tr(preference.label)}>
                     {(preference.choices ?? []).map((choice: PreferenceChoice) => (
