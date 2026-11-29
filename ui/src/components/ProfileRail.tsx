@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { GrappaWindow } from '../types';
 import { Avatar } from './Avatar';
-import { LockIcon, UsersIcon } from './Icons';
+import { UsersIcon } from './Icons';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
 import { actionsFor, groupMembers } from '../members';
@@ -59,18 +59,6 @@ export function ProfileRail({ window, nick, live = false, hosts = {}, onAction }
 
   return (
     <aside className="profile-rail">
-      <div className="profile-head">
-        <Avatar name={window.name} size={96} presence={window.presence ?? null} />
-        <h3>
-          <span className="truncate">{window.name}</span>
-          {window.e2e && <LockIcon size={15} className="title-icon" />}
-        </h3>
-        <p>
-          {window.network} ·{' '}
-          {window.kind === 'channel' ? tr('rail.kind.channel') : tr('rail.kind.direct')}
-        </p>
-      </div>
-
       <div className="rail-body">
         <label className="member-search">
           <UsersIcon size={18} />

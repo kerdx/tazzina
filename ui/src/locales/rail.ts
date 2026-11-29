@@ -1,7 +1,5 @@
 // Catalog for the member panel and its menu (ProfileRail, MemberMenu, members.ts).
 export const it = {
-  'rail.kind.channel': 'canale',
-  'rail.kind.direct': 'messaggio diretto',
   'rail.filter.one': 'Filtra {n} membro',
   'rail.filter.other': 'Filtra {n} membri',
   'rail.filterLabel': 'Filtra i membri',
@@ -42,8 +40,6 @@ export const it = {
 } as const;
 
 export const en: Record<keyof typeof it, string> = {
-  'rail.kind.channel': 'channel',
-  'rail.kind.direct': 'direct message',
   'rail.filter.one': 'Filter {n} member',
   'rail.filter.other': 'Filter {n} members',
   'rail.filterLabel': 'Filter members',
