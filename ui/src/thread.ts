@@ -107,6 +107,20 @@ export function markRead(windows: GrappaWindow[], windowId: string): GrappaWindo
 }
 
 /**
+ * The window you just left, marked as left.
+ *
+ * The `DELETE` is the confirmation: grappa answers `202`, drops the channel from
+ * `/boot.channels` and sends no user-topic event for it. Waiting for a `part` row
+ * leaves the window looking joined in a session that is not in it any more —
+ * which is exactly what «esci dal canale» was doing.
+ */
+export function markLeft(windows: GrappaWindow[], windowId: string): GrappaWindow[] {
+  return windows.map((window) =>
+    window.id === windowId ? { ...window, state: 'left', members: [], unread: 0 } : window,
+  );
+}
+
+/**
  * Whether a page was the last one.
  *
  * The server answers with fewer rows than asked for when the scrollback runs

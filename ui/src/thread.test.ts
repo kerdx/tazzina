@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendRow,
   dropRow,
+  markLeft,
   markRead,
   newestId,
   oldestId,
@@ -90,6 +91,14 @@ describe('unread state', () => {
     expect(updated[0].mention).toBe(true);
     // Absence is not zero: a window the server did not count keeps its number.
     expect(updated[1].unread).toBe(4);
+  });
+
+  it('marks the window you left, and only that one', () => {
+    const left = markLeft([window_({ id: 'a' }), window_({ id: 'b' })], 'a');
+    expect(left[0].state).toBe('left');
+    expect(left[0].members).toEqual([]);
+    expect(left[0].unread).toBe(0);
+    expect(left[1].state).toBeUndefined();
   });
 
   it('clears exactly one window when it is opened', () => {

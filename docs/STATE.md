@@ -265,6 +265,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2g. ~~**«Esci dal canale» now leaves.**~~ **Done.** The `DELETE` was going through — the local row
+   «ho chiesto di uscire» is only written on a 2xx — but the window kept looking joined, because
+   the state change waited for a `part` row and grappa answers a PART by dropping the channel from
+   `/boot.channels` without a user-topic event. `thread.ts::markLeft` now applies the 202 to the
+   window itself (state `left`, members cleared), so the row reads `fuori` at once in both
+   transports and the `part` row, if it comes, only confirms it. *Proven in the browser*: joined
+   `#via6`, right-clicked it, «Esci dal canale» — 1.2 s later the row read
+   `VI|#via6|fuori|0 membri` and the thread said «ho chiesto di uscire da #via6».
+
 2f. ~~**The caret is already where you write.**~~ **Done.** Choosing a window puts the focus in the
    composer (`ChatPane` is keyed by window id, so the mount effect runs once per switch); the
    thread search, when it is open, keeps the keyboard because it is what the reader just asked

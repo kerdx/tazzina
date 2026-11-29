@@ -19,6 +19,7 @@ import { rowToMessage } from './boot';
 import { openSocket } from './socket';
 import {
   dropRow,
+  markLeft,
   markRead,
   newestId,
   nextCursor,
@@ -581,7 +582,15 @@ export function App() {
           window.name,
           parsed.reason,
         )
-          .then(() => say(window, t('commands.partAsked', { window: window.name })))
+          .then(() => {
+            say(window, t('commands.partAsked', { window: window.name }));
+            // The 202 is the confirmation. The row may never come: a PART drops
+            // the channel from `/boot` and grappa sends no user-topic event.
+            setRoom((current) => ({
+              ...current,
+              windows: markLeft(current.windows, window.id),
+            }));
+          })
           .catch((problem: unknown) => {
             const text = problem instanceof Error ? problem.message : String(problem);
             say(window, t('app.partRefused', { window: window.name, text }));
