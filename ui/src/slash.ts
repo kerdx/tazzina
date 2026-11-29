@@ -39,6 +39,35 @@ export interface SlashContext {
 /** `/op` and friends: a grant word and the nicks it applies to. */
 export const GRANTS = ['op', 'deop', 'halfop', 'dehalfop', 'voice', 'devoice'] as const;
 
+/**
+ * Every command this file accepts, one word each.
+ *
+ * Kept beside the parser because Tab and Enter must agree: a completion that
+ * offers a word the parser refuses is worse than no completion. Nothing can
+ * enforce that from the type system, so `slash.test.ts` reads this file and
+ * fails when a `case '…'` below is missing from the list.
+ */
+export const COMMANDS: readonly string[] = [
+  ...GRANTS,
+  'kick',
+  'ban',
+  'unban',
+  'mode',
+  'whois',
+  'who',
+  'names',
+  'notice',
+  'list',
+  'query',
+  'msg',
+  'join',
+  'part',
+  'topic',
+  'help',
+  'raw',
+  'me',
+];
+
 /** The whole list, one line per family; translated in `locales/commands.ts`. */
 export function helpText(): string {
   return t('commands.help');

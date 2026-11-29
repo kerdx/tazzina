@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { helpText, maskOf, parseSlash } from './slash';
+import slashSource from './slash.ts?raw';
+import { COMMANDS, GRANTS, helpText, maskOf, parseSlash } from './slash';
 
 const at = { network: 1, channel: '#tazzina', nick: 'tazzina' };
 
@@ -178,5 +179,20 @@ describe('window commands', () => {
   it('parts the window you are typing in, reason and all', () => {
     expect(parseSlash('/part', at)).toEqual({ kind: 'part' });
     expect(parseSlash('/part vado a   dormire', at)).toEqual({ kind: 'part', reason: 'vado a   dormire' });
+  });
+});
+
+describe('COMMANDS', () => {
+  it('is exactly the list the parser accepts, read from the parser itself', () => {
+    // The switch below is the source of truth and the type system cannot see it.
+    // So this test reads the file, the way `src-tauri/src/lib.rs` reads itself for
+    // the snake_case rule. Both directions matter: a word Tab offers and Enter
+    // refuses is a lie, and a command the parser has that Tab never offers is
+    // invisible to a reader who only knows Tab.
+    // Both spellings in this file: `case 'kick': {` opens a block, `case 'ban':`
+    // shares the next one.
+    const cases = [...slashSource.matchAll(/^ {4}case '([a-z]+)':/gm)].map((match) => match[1]);
+    expect(cases.length).toBeGreaterThan(10);
+    expect([...cases, ...GRANTS].sort()).toEqual([...COMMANDS].sort());
   });
 });

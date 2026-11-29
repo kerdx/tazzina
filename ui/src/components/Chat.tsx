@@ -293,6 +293,10 @@ export function Chat({
             onNotice={(body) => onNotice(active, body)}
             onRefreshMembers={() => onRefreshMembers(active)}
             onChannel={(name, at) => setChannelAt({ name, at })}
+            completeWith={{
+              nicks: active.members.map((member) => member.nick),
+              channels: windows.filter((w) => w.kind === 'channel').map((w) => w.name),
+            }}
           />
         ) : (
           <section className="chat-pane chat-pane-empty">

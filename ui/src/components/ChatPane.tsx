@@ -17,6 +17,7 @@ import {
 } from './Icons';
 import { MessageList } from './MessageList';
 import { RichText } from './RichText';
+import { complete } from '../complete';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
 
@@ -48,6 +49,8 @@ interface Props {
   onRefreshMembers: () => void;
   /** A channel name in a message was right-clicked. */
   onChannel?: (name: string, at: { x: number; y: number }) => void;
+  /** What Tab can finish: the people here and the channels the session knows. */
+  completeWith: { nicks: string[]; channels: string[] };
 }
 
 export function ChatPane({
@@ -65,6 +68,7 @@ export function ChatPane({
   onNotice,
   onRefreshMembers,
   onChannel,
+  completeWith,
 }: Props) {
   const tr = useT();
   const [draft, setDraft] = useState('');
@@ -341,6 +345,20 @@ export function ChatPane({
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
                 send();
+                return;
+              }
+              // Tab finishes the word under the caret and nothing else. When it
+              // has no answer the key is left alone, so it keeps its own meaning
+              // (leaving the field) in a draft with nothing to finish.
+              if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                const next = complete(draft, event.currentTarget.selectionStart, completeWith);
+                if (next === null) return;
+                event.preventDefault();
+                setDraft(next.draft);
+                caret.current = next.caret;
+                const node = field.current;
+                // The value lands on the next paint: place the caret after it.
+                requestAnimationFrame(() => node?.setSelectionRange(next.caret, next.caret));
               }
             }}
             placeholder={

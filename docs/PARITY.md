@@ -268,7 +268,7 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 
 | feature | cicchetto (where) | tazzina today | verdict |
 |---|---|---|---|
-| Tab completion of nicks and commands | `lib/tabCompletion.ts`, `SubjectAutocomplete.tsx` | nothing: the composer sends what is typed, `slash.ts` parses only known commands | **take it, S** — the first thing a hand misses |
+| Tab completion of nicks and commands | `lib/tabCompletion.ts`, `SubjectAutocomplete.tsx` | **done**: `complete.ts` finishes the word under the caret — nicks from `window.members`, channels from the windows the session knows, commands from `slash.ts::COMMANDS` — addresses a nick at the head of the line (`nick: `), stays out of the way of punctuation, and leaves Tab alone when it has no answer | done, S |
 | A command menu over the composer | `CommandMenu.tsx` | `slash.ts` + a `/help` row in the thread | have, in another shape |
 | Quote a row into the composer | `lib/addQuote.ts` | a quote is *drawn* when a row carries `replyTo` (`bubble-quote` in `MessageList.tsx`); no action fills one into the composer | later, S |
 | Draft recalled with the up arrow | `lib/compose.ts` | nothing | later, S |
@@ -316,9 +316,9 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 
 ### 5d. What this changes now
 
-Three rows are **S** and each of them is a wall a hand meets today: Tab completion, WHOWAS and the
-ban list, and the channel directory. They are the next three, in that order — `§3` still owns the
-order of everything else, and a row here is a verdict, not a schedule.
+Tab completion is done. The next two are still **S** and still walls a hand meets today: WHOWAS
+with the ban list, then the channel directory — `§3` still owns the order of everything else, and a
+row here is a verdict, not a schedule.
 
 The point of the table is that the next "cicchetto does it" gets a link: `take it` with an effort,
 `later` with a reason it can wait, or `never` with the sentence that settles it. A feature is not

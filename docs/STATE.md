@@ -253,7 +253,8 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |
 | `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts, who may do what (halfop reaches voice and kick, nobody reaches upward) |
-| `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces |
+| `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces, and `COMMANDS` being exactly the parser's own `case` list — read out of the file, the way `lib.rs` reads itself |
+| `complete.test.ts` | Tab completes the word under the caret (not the last one), addresses a nick at the head of the line, leaves the punctuation alone (`anna,` not `anna ,`), gives only the shared prefix when several names fit, and answers `null` — so the key keeps its own meaning — when there is nothing to finish |
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
 | `i18n.test.ts` | every Italian key has an English one and nothing else, no key claimed by two areas, the same `{placeholders}` in both, no empty text, `?lang=` over storage over browser over Italian, `tc` one/other |
 
