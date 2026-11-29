@@ -265,6 +265,22 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2e. ~~**The settings screen.**~~ **Done.** The old dialog was two hand-written radio groups; the new
+   one is a shell around `ui/src/preferences.ts`, where the settings are data: 3 groups
+   (Aspetto, Conversazioni, Avvisi), 5 rows today (tema con 6 palette, lingua, ordine, forma
+   della lista, avvisi sulle menzioni), one JSON map of values and one `onChange`. Adding a
+   setting is one entry there and one branch in `Chat` — the markup does not change, which is
+   what "ready for many" means. The screen has a search across label, note, choice labels and
+   the group's own name (`filterPreferences`, tested), a rail that drops groups with no match,
+   segmented choices, a real `role="switch"` for the notification preference, and the count of
+   rows in the footer.
+   *Proven in the browser*: the rail offered «Aspetto* / Conversazioni / Avvisi», the pane showed
+   «Tema» and «Lingua», typing «menzioni» left only the Avvisi group with its one row, the switch
+   turned `aria-checked` to `false` and wrote `"notify":false` into `tazzina.display`, and
+   «Giorno» switched the theme to `light`.
+   *Left*: everything else a big settings screen eventually holds — fonts, density, sounds, per
+   network rows — but each is now one entry in that list, not a new dialog.
+
 2d1. ~~**The menu on a channel.**~~ **Done.** A right-click on a row in the list used to open the
    *webview's own* menu, whose «Ricarica» reloads the page: the session goes away and the reader
    lands on the door, which is exactly what a right-click on a channel must never do. Now

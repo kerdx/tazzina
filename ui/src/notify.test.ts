@@ -44,18 +44,24 @@ describe('mentions', () => {
 
 describe('shouldNotify', () => {
   it('stays quiet while the app is on screen', () => {
-    expect(shouldNotify({ row: said(), window: window_(), me: 'tazzina', hidden: false })).toBe(false);
+    expect(shouldNotify({ row: said(), window: window_(), me: 'tazzina', hidden: false, alerts: true })).toBe(false);
   });
 
   it('notifies a mention that arrived while hidden', () => {
-    expect(shouldNotify({ row: said(), window: window_(), me: 'tazzina', hidden: true })).toBe(true);
+    expect(shouldNotify({ row: said(), window: window_(), me: 'tazzina', hidden: true, alerts: true })).toBe(true);
+  });
+
+  it('says nothing at all when the reader turned the switch off', () => {
+    expect(
+      shouldNotify({ row: said(), window: window_(), me: 'tazzina', hidden: true, alerts: false }),
+    ).toBe(false);
   });
 
   it('ignores your own line, a muted window and a line that is not traffic', () => {
-    expect(shouldNotify({ row: said({ own: true }), window: window_(), me: 'tazzina', hidden: true })).toBe(false);
-    expect(shouldNotify({ row: said(), window: window_({ muted: true }), me: 'tazzina', hidden: true })).toBe(false);
-    expect(shouldNotify({ row: said({ kind: 'system' }), window: window_(), me: 'tazzina', hidden: true })).toBe(false);
-    expect(shouldNotify({ row: null, window: window_(), me: 'tazzina', hidden: true })).toBe(false);
+    expect(shouldNotify({ row: said({ own: true }), window: window_(), me: 'tazzina', hidden: true, alerts: true })).toBe(false);
+    expect(shouldNotify({ row: said(), window: window_({ muted: true }), me: 'tazzina', hidden: true, alerts: true })).toBe(false);
+    expect(shouldNotify({ row: said({ kind: 'system' }), window: window_(), me: 'tazzina', hidden: true, alerts: true })).toBe(false);
+    expect(shouldNotify({ row: null, window: window_(), me: 'tazzina', hidden: true, alerts: true })).toBe(false);
   });
 });
 

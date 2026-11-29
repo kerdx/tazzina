@@ -284,6 +284,7 @@ export function App() {
                 : undefined,
               me: nick,
               hidden: document.hidden,
+              alerts: display.notify,
             }) &&
             applied.row
           ) {

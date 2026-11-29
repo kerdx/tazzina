@@ -12,7 +12,7 @@ import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
 import { SettingsDialog } from './SettingsDialog';
 import { TopBar } from './TopBar';
-import type { Display } from '../settings';
+import type { Display, Layout, Order } from '../settings';
 
 /** Below this width the stylesheet drops the rail, so the handle must go too. */
 const RAIL_BREAKPOINT = 1181;
@@ -312,10 +312,25 @@ export function Chat({
 
       {settingsOpen && (
         <SettingsDialog
-          display={display}
-          onChange={onDisplay}
-          locale={locale}
-          onLocale={onLocale}
+          values={{
+            theme,
+            locale,
+            order: display.order,
+            layout: display.layout,
+            notify: display.notify,
+          }}
+          onChange={(id, value) => {
+            // One place that knows what each preference is made of: the screen
+            // itself only knows the rows.
+            if (id === 'theme' && typeof value === 'string') onTheme(value as Theme);
+            else if (id === 'locale' && typeof value === 'string') onLocale(value as Locale);
+            else if (id === 'order' && typeof value === 'string')
+              onDisplay({ ...display, order: value as Order });
+            else if (id === 'layout' && typeof value === 'string')
+              onDisplay({ ...display, layout: value as Layout });
+            else if (id === 'notify' && typeof value === 'boolean')
+              onDisplay({ ...display, notify: value });
+          }}
           onClose={() => setSettingsOpen(false)}
         />
       )}

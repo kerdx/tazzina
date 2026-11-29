@@ -27,6 +27,8 @@ export interface Notifiable {
   /** True when the app is not on screen: a notification for a window you are
    * looking at would be noise. */
   hidden: boolean;
+  /** The reader's own switch, in the settings screen. */
+  alerts: boolean;
 }
 
 /**
@@ -36,8 +38,8 @@ export interface Notifiable {
  * yours, it names you, and the window it landed in is not on screen (either
  * because the app is behind another one, or because the channel is muted).
  */
-export function shouldNotify({ row, window, me, hidden }: Notifiable): boolean {
-  if (!hidden || !row) return false;
+export function shouldNotify({ row, window, me, hidden, alerts }: Notifiable): boolean {
+  if (!alerts || !hidden || !row) return false;
   if (row.kind !== 'message' || row.own) return false;
   if (!window || window.muted) return false;
   return mentions(row.body, me);

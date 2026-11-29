@@ -15,6 +15,14 @@ export type Layout = 'tabs' | 'grouped';
 export interface Display {
   order: Order;
   layout: Layout;
+  /**
+   * Desktop notifications on a mention.
+   *
+   * On by default: the app already knows what a mention is, and a reader who
+   * installs a client for their bouncer wants to hear about them. The switch is
+   * here so the first time it is too much, it is one click away.
+   */
+  notify: boolean;
 }
 
 /**
@@ -22,7 +30,7 @@ export interface Display {
  * networks as tabs. A settings screen that changes the app on first launch is a
  * settings screen nobody asked for.
  */
-export const DEFAULT_DISPLAY: Display = { order: 'activity', layout: 'tabs' };
+export const DEFAULT_DISPLAY: Display = { order: 'activity', layout: 'tabs', notify: true };
 
 export const DISPLAY_KEY = 'tazzina.display';
 
@@ -49,6 +57,7 @@ export function readDisplay(stored: string | null): Display {
     layout: LAYOUTS.includes(record.layout as Layout)
       ? (record.layout as Layout)
       : DEFAULT_DISPLAY.layout,
+    notify: typeof record.notify === 'boolean' ? record.notify : DEFAULT_DISPLAY.notify,
   };
 }
 

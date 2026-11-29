@@ -33,7 +33,17 @@ describe('readDisplay', () => {
     expect(readDisplay('{"order":"alpha","layout":"boh"}')).toEqual({
       order: 'alpha',
       layout: 'tabs',
+      notify: true,
     });
+  });
+
+  it('keeps a turned-off switch off, and turns a junk value back on', () => {
+    expect(readDisplay('{"notify":false}')).toEqual({
+      order: 'activity',
+      layout: 'tabs',
+      notify: false,
+    });
+    expect(readDisplay('{"notify":"no"}').notify).toBe(true);
   });
 
   it('survives a hand-edited store', () => {
@@ -43,7 +53,7 @@ describe('readDisplay', () => {
   });
 
   it('round-trips what it writes', () => {
-    const chosen = { order: 'alpha', layout: 'grouped' } as const;
+    const chosen = { order: 'alpha', layout: 'grouped', notify: false } as const;
     expect(readDisplay(serialiseDisplay(chosen))).toEqual(chosen);
   });
 });

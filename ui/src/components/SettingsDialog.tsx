@@ -1,35 +1,39 @@
-import { useEffect, useRef } from 'react';
-import { LAYOUT_COPY, ORDER_COPY, type Display, type Layout, type Order } from '../settings';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { filterPreferences } from '../preferences';
+import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '../preferences';
 import { useT } from '../i18n';
-import type { Locale } from '../i18n';
-import { LanguagePicker } from './LanguagePicker';
+import { LANGUAGE_LABELS } from '../preferencesCopy';
 
 interface Props {
-  display: Display;
-  onChange: (display: Display) => void;
-  locale: Locale;
-  onLocale: (locale: Locale) => void;
+  values: Values;
+  onChange: (id: Preference['id'], value: string | boolean) => void;
   onClose: () => void;
 }
 
-const ORDERS: Order[] = ['activity', 'alpha'];
-const LAYOUTS: Layout[] = ['tabs', 'grouped'];
-
 /**
- * The settings a reader can reach today.
+ * The settings screen.
  *
- * Display choices and the language, and every one of them is applied the moment
- * it is picked: a settings screen with a "save" button asks a question the radio
- * group has already answered. Escape and a click on the backdrop close it, like
- * every other popover in the app.
+ * A shell, not a list of hand-written blocks: the rows come from
+ * `preferences.ts`, so a new setting is one entry there and nothing here. The
+ * left rail is the groups, the right pane is the rows of the chosen group, and
+ * the search cuts across both — with five rows it is a convenience, with fifty
+ * it is the only way in.
+ *
+ * Every choice is applied the moment it is picked: a settings screen with a
+ * "save" button asks a question the switch has already answered.
  */
-export function SettingsDialog({ display, onChange, locale, onLocale, onClose }: Props) {
+export function SettingsDialog({ values, onChange, onClose }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
+  const [query, setQuery] = useState('');
+  const [group, setGroup] = useState<PreferenceGroupId>('look');
+  const sections = useMemo(() => filterPreferences(query, tr), [query, tr]);
+  const visible = sections.find((section) => section.group.id === group) ?? sections[0];
+  const total = sections.reduce((count, section) => count + section.preferences.length, 0);
 
   useEffect(() => {
-    // The panel takes the focus, not the first radio: a focus ring painted on
-    // load reads as "this one is chosen", and the chosen one is already dotted.
+    // The panel takes the focus, not the first switch: a focus ring painted on
+    // load reads as "this one is chosen", and the chosen one is already marked.
     panel.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -49,6 +53,10 @@ export function SettingsDialog({ display, onChange, locale, onLocale, onClose }:
     };
   }, [onClose]);
 
+  // A search that hides the group you were looking at lands on the first group
+  // that still has a match, so typing never leaves an empty pane.
+  const shown = visible ?? { group: { id: group, label: 'shell.group.look' as const }, preferences: [] };
+
   return (
     <div className="settings-backdrop">
       <div
@@ -61,7 +69,15 @@ export function SettingsDialog({ display, onChange, locale, onLocale, onClose }:
       >
         <header className="settings-head">
           <h2 id="settings-title">{tr('shell.settings.title')}</h2>
-          <LanguagePicker locale={locale} onLocale={onLocale} />
+          <label className="settings-search">
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={tr('shell.settings.search')}
+              aria-label={tr('shell.settings.search')}
+              spellCheck={false}
+            />
+          </label>
           <button
             type="button"
             className="settings-close"
@@ -72,46 +88,66 @@ export function SettingsDialog({ display, onChange, locale, onLocale, onClose }:
           </button>
         </header>
 
-        <section className="settings-block">
-          <h3>{tr('shell.order.title')}</h3>
-          <p className="settings-note">{tr('shell.order.note')}</p>
-          {ORDERS.map((order) => (
-            <label key={order} className="settings-choice">
-              <input
-                type="radio"
-                name="order"
-                checked={display.order === order}
-                onChange={() => onChange({ ...display, order })}
-              />
-              <span>
-                <strong>{tr(ORDER_COPY[order].label)}</strong>
-                <em>{tr(ORDER_COPY[order].hint)}</em>
-              </span>
-            </label>
-          ))}
-        </section>
+        <div className="settings-body">
+          <nav className="settings-rail" aria-label={tr('shell.settings.title')}>
+            {sections.map((section) => (
+              <button
+                key={section.group.id}
+                type="button"
+                className={section.group.id === shown.group.id ? 'is-on' : ''}
+                aria-current={section.group.id === shown.group.id}
+                onClick={() => setGroup(section.group.id)}
+              >
+                {tr(section.group.label)}
+              </button>
+            ))}
+            {sections.length === 0 && (
+              <p className="settings-empty">{tr('shell.settings.empty', { query })}</p>
+            )}
+          </nav>
 
-        <section className="settings-block">
-          <h3>{tr('shell.layout.title')}</h3>
-          <p className="settings-note">{tr('shell.layout.note')}</p>
-          {LAYOUTS.map((layout) => (
-            <label key={layout} className="settings-choice">
-              <input
-                type="radio"
-                name="layout"
-                checked={display.layout === layout}
-                onChange={() => onChange({ ...display, layout })}
-              />
-              <span>
-                <strong>{tr(LAYOUT_COPY[layout].label)}</strong>
-                <em>{tr(LAYOUT_COPY[layout].hint)}</em>
-              </span>
-            </label>
-          ))}
-        </section>
+          <div className="settings-pane">
+            {shown.preferences.map((preference) => (
+              <section key={preference.id} className="settings-block">
+                <h3>{tr(preference.label)}</h3>
+                {preference.note && <p className="settings-note">{tr(preference.note)}</p>}
+                {preference.kind === 'switch' ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={values[preference.id] === true}
+                    className={`settings-switch ${values[preference.id] === true ? 'is-on' : ''}`}
+                    onClick={() => onChange(preference.id, values[preference.id] !== true)}
+                  >
+                    <span className="settings-switch-track" aria-hidden="true">
+                      <span className="settings-switch-knob" />
+                    </span>
+                    <span>{values[preference.id] === true ? tr('common.on') : tr('common.off')}</span>
+                  </button>
+                ) : (
+                  <div className="settings-choices" role="group" aria-label={tr(preference.label)}>
+                    {(preference.choices ?? []).map((choice: PreferenceChoice) => (
+                      <button
+                        key={choice.value}
+                        type="button"
+                        className={values[preference.id] === choice.value ? 'is-on' : ''}
+                        aria-pressed={values[preference.id] === choice.value}
+                        title={choice.hint ? tr(choice.hint) : undefined}
+                        onClick={() => onChange(preference.id, choice.value)}
+                      >
+                        {choice.selfNamed ? LANGUAGE_LABELS[choice.value as 'it' | 'en'] : tr(choice.label)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        </div>
 
         <footer className="settings-foot">
-          <span>{tr('shell.footer')}</span>
+          <span>{tr('shell.settings.count', { n: total })}</span>
+          <span className="settings-foot-note">{tr('shell.footer')}</span>
           <button type="button" className="btn-primary" onClick={onClose}>
             {tr('common.done')}
           </button>

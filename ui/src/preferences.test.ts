@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { filterPreferences, GROUPS, PREFERENCES, PREFERENCE_KEYS } from './preferences';
+import { it as catalogIt, en as catalogEn } from './locales/shell';
+import type { Key } from './i18n';
+
+// The screen's words live across six catalogs; the shell's are the ones this
+// screen reads, and the test below pins them.
+const italian: Record<string, string> = catalogIt;
+const english: Record<string, string> = catalogEn;
+const label = (key: Key) => italian[key] ?? key;
+
+describe('filterPreferences', () => {
+  it('shows everything for an empty query, one section per group', () => {
+    const sections = filterPreferences('', label);
+    expect(sections.map((section) => section.group.id)).toEqual(GROUPS.map((group) => group.id));
+    expect(sections.flatMap((section) => section.preferences)).toHaveLength(2 + 2 + 1);
+  });
+
+  it('matches the words of a row, of its note and of its choices', () => {
+    const theme = filterPreferences('macOS', label).flatMap((section) => section.preferences);
+    expect(theme.map((preference) => preference.id)).toEqual(['theme']);
+    const notify = filterPreferences('menzioni', label).flatMap((section) => section.preferences);
+    expect(notify.map((preference) => preference.id)).toEqual(['notify']);
+  });
+
+  it('keeps a row when only its group matches, and drops an empty group', () => {
+    const sections = filterPreferences('conversazioni', label);
+    expect(sections).toHaveLength(1);
+    expect(sections[0].group.id).toBe('list');
+  });
+
+  it('answers with nothing for a query nothing says', () => {
+    expect(filterPreferences('zzzz', label)).toEqual([]);
+  });
+});
+
+describe('the settings a screen draws', () => {
+  it('has every word it needs in both languages', () => {
+    for (const key of PREFERENCE_KEYS) {
+      if (!key.startsWith('shell.')) continue;
+      expect(italian[key], `it: ${key}`).toBeTruthy();
+      expect(english[key], `en: ${key}`).toBeTruthy();
+    }
+  });
+
+  it('never offers a choice without a label, and every row belongs to a group', () => {
+    for (const preference of PREFERENCES) {
+      expect(GROUPS.map((group) => group.id)).toContain(preference.group);
+      if (preference.kind === 'choice') expect(preference.choices?.length).toBeGreaterThan(1);
+      else expect(preference.choices).toBeUndefined();
+    }
+  });
+});
