@@ -195,3 +195,44 @@ export const FileIcon = (p: Props) => (
     <path d="M13.5 3.5V9H19" />
   </Frame>
 );
+
+export const BellIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M9.4 5.6A5.4 5.4 0 0 1 17.4 10v3.2l1.4 2.3H5.2l1.4-2.3V10a5.4 5.4 0 0 1 2.8-4.4Z" />
+    <path d="M10.2 19.4a1.9 1.9 0 0 0 3.6 0" />
+  </Frame>
+);
+
+/** A language is a globe: names of languages in their own words are what it holds. */
+export const GlobeIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="12" cy="12" r="8.4" />
+    <path d="M3.8 12h16.4M12 3.6c2.2 2.4 3.3 5.3 3.3 8.4S14.2 18 12 20.4c-2.2-2.4-3.3-5.3-3.3-8.4S9.8 6 12 3.6Z" />
+  </Frame>
+);
+
+/** Newest first or alphabetical: two lengths of line that say "sorted". */
+export const SortIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M4 6.5h11M4 12h8M4 17.5h5" />
+    <path d="M17.5 8.5v10M14.8 15.8l2.7 2.7 2.7-2.7" />
+  </Frame>
+);
+
+/** One column or tabs: a pane split in two, which is what the choice changes. */
+export const LayoutIcon = (p: Props) => (
+  <Frame {...p}>
+    <rect x="4" y="5" width="16" height="14" rx="2.2" />
+    <path d="M4 9.4h16M10.2 9.4V19" />
+  </Frame>
+);
+
+/** The conversation list itself, for the group that holds its two choices. */
+export const ListIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+    <circle cx="5" cy="6.5" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="5" cy="12" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="5" cy="17.5" r="1.05" fill="currentColor" stroke="none" />
+  </Frame>
+);

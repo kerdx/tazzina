@@ -273,7 +273,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    what "ready for many" means. The screen has a search across label, note, choice labels and
    the group's own name (`filterPreferences`, tested), a rail that drops groups with no match,
    segmented choices, a real `role="switch"` for the notification preference, and the count of
-   rows in the footer.
+   rows in the footer. Every group and every row carries a glyph from `Icons.tsx`, chosen by id in
+   `preferences.ts` (`palette`, `globe`, `sort`, `layout`, `bell`, `list`) and drawn through
+   `components/settingIcons.tsx`; five of them were added for this screen in the same 24px, 1.6
+   stroke style, and a test fails if a row ever asks for a glyph that does not exist.
    *Proven in the browser*: the rail offered «Aspetto* / Conversazioni / Avvisi», the pane showed
    «Tema» and «Lingua», typing «menzioni» left only the Avvisi group with its one row, the switch
    turned `aria-checked` to `false` and wrote `"notify":false` into `tazzina.display`, and

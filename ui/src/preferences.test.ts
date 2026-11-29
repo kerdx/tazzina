@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterPreferences, GROUPS, PREFERENCES, PREFERENCE_KEYS } from './preferences';
+import { SETTING_ICONS } from './components/settingIcons';
 import { it as catalogIt, en as catalogEn } from './locales/shell';
 import type { Key } from './i18n';
 
@@ -40,6 +41,14 @@ describe('the settings a screen draws', () => {
       if (!key.startsWith('shell.')) continue;
       expect(italian[key], `it: ${key}`).toBeTruthy();
       expect(english[key], `en: ${key}`).toBeTruthy();
+    }
+  });
+
+  it('asks only for glyphs the icon set really has', () => {
+    // A row with a missing icon would draw nothing and say nothing about it.
+    for (const group of GROUPS) expect(SETTING_ICONS[group.icon]).toBeTypeOf('function');
+    for (const preference of PREFERENCES) {
+      expect(SETTING_ICONS[preference.icon]).toBeTypeOf('function');
     }
   });
 

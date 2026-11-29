@@ -1,0 +1,20 @@
+import type { ReactElement } from 'react';
+import { BellIcon, GlobeIcon, LayoutIcon, ListIcon, PaletteIcon, SortIcon } from './Icons';
+import type { PreferenceIcon } from '../preferences';
+
+type Glyph = (props: { size?: number; className?: string }) => ReactElement;
+
+/**
+ * The ids in `preferences.ts` → the glyphs in `Icons.tsx`.
+ *
+ * One hop, so the model stays data (no JSX in a file a test imports) and the
+ * screen draws a row with `SETTING_ICONS[preference.icon]` in one line.
+ */
+export const SETTING_ICONS: Record<PreferenceIcon, Glyph> = {
+  palette: PaletteIcon,
+  globe: GlobeIcon,
+  sort: SortIcon,
+  layout: LayoutIcon,
+  bell: BellIcon,
+  list: ListIcon,
+};

@@ -14,15 +14,19 @@ import type { Key } from './i18n';
 export type PreferenceId = 'theme' | 'locale' | 'order' | 'layout' | 'notify';
 export type PreferenceGroupId = 'look' | 'list' | 'alerts';
 
+/** The icon set a settings row can ask for, as ids: this file holds no JSX. */
+export type PreferenceIcon = 'palette' | 'globe' | 'sort' | 'layout' | 'bell' | 'list';
+
 export interface PreferenceGroup {
   id: PreferenceGroupId;
   label: Key;
+  icon: PreferenceIcon;
 }
 
 export const GROUPS: PreferenceGroup[] = [
-  { id: 'look', label: 'shell.group.look' },
-  { id: 'list', label: 'shell.group.list' },
-  { id: 'alerts', label: 'shell.group.alerts' },
+  { id: 'look', label: 'shell.group.look', icon: 'palette' },
+  { id: 'list', label: 'shell.group.list', icon: 'list' },
+  { id: 'alerts', label: 'shell.group.alerts', icon: 'bell' },
 ];
 
 export interface PreferenceChoice {
@@ -39,6 +43,7 @@ export interface Preference {
   kind: 'choice' | 'switch';
   label: Key;
   note?: Key;
+  icon: PreferenceIcon;
   /** For `choice` only: every value the row offers. */
   choices?: PreferenceChoice[];
 }
@@ -50,6 +55,7 @@ export const PREFERENCES: Preference[] = [
     kind: 'choice',
     label: 'shell.pref.theme',
     note: 'shell.pref.theme.note',
+    icon: 'palette',
     choices: [
       { value: 'dark', label: 'shell.theme.dark.label' },
       { value: 'light', label: 'shell.theme.light.label' },
@@ -64,6 +70,7 @@ export const PREFERENCES: Preference[] = [
     group: 'look',
     kind: 'choice',
     label: 'shell.pref.language',
+    icon: 'globe',
     choices: [
       { value: 'it', label: 'shell.pref.language.it', selfNamed: true },
       { value: 'en', label: 'shell.pref.language.en', selfNamed: true },
@@ -75,6 +82,7 @@ export const PREFERENCES: Preference[] = [
     kind: 'choice',
     label: 'shell.order.title',
     note: 'shell.order.note',
+    icon: 'sort',
     choices: [
       { value: 'activity', label: 'shell.order.activity.label', hint: 'shell.order.activity.hint' },
       { value: 'alpha', label: 'shell.order.alpha.label', hint: 'shell.order.alpha.hint' },
@@ -86,6 +94,7 @@ export const PREFERENCES: Preference[] = [
     kind: 'choice',
     label: 'shell.layout.title',
     note: 'shell.layout.note',
+    icon: 'layout',
     choices: [
       { value: 'tabs', label: 'shell.layout.tabs.label', hint: 'shell.layout.tabs.hint' },
       { value: 'grouped', label: 'shell.layout.grouped.label', hint: 'shell.layout.grouped.hint' },
@@ -97,6 +106,7 @@ export const PREFERENCES: Preference[] = [
     kind: 'switch',
     label: 'shell.pref.notify',
     note: 'shell.pref.notify.note',
+    icon: 'bell',
   },
 ];
 

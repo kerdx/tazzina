@@ -421,6 +421,9 @@ kbd {
 .settings-rail button {
   height: 34px;
   padding: 0 var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   border: 0;
   border-radius: 8px;
   background: none;
@@ -428,6 +431,16 @@ kbd {
   font-size: var(--font-13);
   text-align: left;
   cursor: pointer;
+}
+
+.setting-icon {
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.settings-rail button.is-on .setting-icon,
+.settings-block h3 .setting-icon {
+  color: var(--accent);
 }
 
 .settings-rail button:hover {
@@ -469,6 +482,9 @@ kbd {
 }
 
 .settings-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--font-13);
   font-weight: 600;
 }

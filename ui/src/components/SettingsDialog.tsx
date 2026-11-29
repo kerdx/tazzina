@@ -3,6 +3,7 @@ import { filterPreferences } from '../preferences';
 import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '../preferences';
 import { useT } from '../i18n';
 import { LANGUAGE_LABELS } from '../preferencesCopy';
+import { SETTING_ICONS } from './settingIcons';
 
 interface Props {
   values: Values;
@@ -98,6 +99,10 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
                 aria-current={section.group.id === shown.group.id}
                 onClick={() => setGroup(section.group.id)}
               >
+                {(() => {
+                  const Glyph = SETTING_ICONS[section.group.icon];
+                  return <Glyph size={17} className="setting-icon" />;
+                })()}
                 {tr(section.group.label)}
               </button>
             ))}
@@ -109,7 +114,13 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
           <div className="settings-pane">
             {shown.preferences.map((preference) => (
               <section key={preference.id} className="settings-block">
-                <h3>{tr(preference.label)}</h3>
+                <h3>
+                  {(() => {
+                    const Glyph = SETTING_ICONS[preference.icon];
+                    return <Glyph size={16} className="setting-icon" />;
+                  })()}
+                  {tr(preference.label)}
+                </h3>
                 {preference.note && <p className="settings-note">{tr(preference.note)}</p>}
                 {preference.kind === 'switch' ? (
                   <button
