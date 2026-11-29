@@ -563,3 +563,53 @@ describe('the lookup bundles', () => {
     expect(old.banlist?.entries).toEqual([]);
   });
 });
+
+describe('query_windows_list on a room with several networks', () => {
+  // The case as it was reported: an account on three networks, one query open on
+  // the third with no message in it yet — so `/boot.heads` has no row and the
+  // pushed list is the only thing that can draw the window.
+  const boot = [
+    room({ id: 'libera/#linux-it', name: '#linux-it', network: 'libera', networkId: 2, topic: undefined }),
+    room({ id: 'slackware/#lug', name: '#lug', network: 'slackware', networkId: 3, topic: undefined }),
+  ];
+  const networks = [
+    { id: 1, slug: 'azzurra' },
+    { id: 2, slug: 'libera' },
+    { id: 3, slug: 'slackware' },
+  ];
+  const listed: LiveLine = {
+    type: 'frame',
+    event: 'event',
+    payload: {
+      kind: 'query_windows_list',
+      windows: { '3': [{ network_id: 3, target_nick: 'pippo', opened_at: '2026-11-29T12:00:00Z' }] },
+    },
+  };
+
+  it('draws the DM from the id the list is keyed by', () => {
+    const applied = applyLive(listed, boot, 'kerd', networks);
+    const dm = applied.windows.find((window) => window.kind === 'dm');
+    expect(dm?.id).toBe('slackware/pippo');
+    expect(dm?.network).toBe('slackware');
+  });
+
+  it('draws a DM on a network that /boot never drew, where only the pair list knows the slug', () => {
+    // Nothing in the room names network 3 yet: no channel, no window. The numeric
+    // id in the push is then the only clue, and the room has to carry the pairs
+    // `/boot` handed out (`Conversation.networks`) or the conversation is dropped.
+    const lonely = [room({ id: 'azzurra/#a', name: '#a', network: 'azzurra', networkId: 1 })];
+    const applied = applyLive(listed, lonely, 'kerd', networks);
+    expect(applied.windows.some((window) => window.id === 'slackware/pippo')).toBe(true);
+    // …and the commit path has to see the same pairs, because it is the one whose
+    // result the reader looks at.
+    const committed = withLine({ windows: lonely, messages: [] }, listed, 'kerd', networks);
+    expect(committed.windows.some((window) => window.id === 'slackware/pippo')).toBe(true);
+  });
+
+  it('draws it on the commit path too, which is the one that reaches the screen', () => {
+    // `withLine` re-runs the reducer against the room React is about to commit:
+    // whatever the listener saw, this is what the reader ends up with.
+    const committed = withLine({ windows: boot, messages: [] }, listed, 'kerd', networks);
+    expect(committed.windows.some((window) => window.id === 'slackware/pippo')).toBe(true);
+  });
+});

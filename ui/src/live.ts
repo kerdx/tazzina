@@ -175,8 +175,13 @@ export function applyLive(
  * the room React is about to commit makes the order on the wire the order on the
  * screen.
  */
-export function withLine(room: Room, line: LiveLine, nick: string | null): Room {
-  const applied = applyLive(line, room.windows, nick);
+export function withLine(
+  room: Room,
+  line: LiveLine,
+  nick: string | null,
+  networks?: NetworkRef[],
+): Room {
+  const applied = applyLive(line, room.windows, nick, networks);
   if (!applied.changed) return room;
   return { windows: applied.windows, messages: settle(room.messages, applied.row) };
 }

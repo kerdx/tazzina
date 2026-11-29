@@ -446,7 +446,7 @@ export function App() {
             connection.current?.send(JSON.stringify({ type: 'open', network, window }));
           }
           if (!applied.changed) return;
-          setRoom((current) => withLine(current, frame, nick));
+          setRoom((current) => withLine(current, frame, nick, networks.current));
         },
         // The first open is this session's own; a later one is a socket that
         // went away and came back, and the session has a hole to fill. The
