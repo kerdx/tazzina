@@ -111,7 +111,7 @@ export function MessageList({
         }}
       >
         <div className="thread">
-          {onLoadOlder && hasOlder && (
+          {onLoadOlder && hasOlder && messages.length > 0 && (
             <div className="load-older">
               <button type="button" onClick={onLoadOlder} disabled={loadingOlder}>
                 {loadingOlder ? tr('list.loadingOlder') : tr('list.loadOlder')}

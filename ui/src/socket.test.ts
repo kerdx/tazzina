@@ -73,6 +73,29 @@ describe('openSocket in Tauri', () => {
     opened.close();
   });
 
+  it('parses the JSON string the shell sends, or every frame reaches the reducer as raw text', async () => {
+    // `Channel<String>` on the Rust side sends `line.to_string()`: the callback
+    // receives a string, and a string has no `.type` — without the parse, both
+    // the `reopened` marker and every frame would pass through unread.
+    const lines: unknown[] = [];
+    const callback = install();
+
+    const opened = openSocket(
+      { server: 'http://localhost:4000', token: 't', user: 'tazzina' },
+      { onLine: (line) => lines.push(line) },
+    );
+    await Promise.resolve();
+
+    callback()?.(
+      JSON.stringify({ type: 'frame', event: 'event', payload: { kind: 'topic_changed', network: 'azzurra', channel: '#a' } }),
+    );
+    callback()?.('not json at all');
+
+    expect(lines).toHaveLength(1);
+    expect((lines[0] as { payload?: { kind?: string } }).payload?.kind).toBe('topic_changed');
+    opened.close();
+  });
+
   it('dials again when the first socket_start fails', async () => {
     // The shell re-dials only a socket it has already opened: a first dial that
     // failed left the session deaf for as long as the window stayed open — no

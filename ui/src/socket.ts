@@ -115,12 +115,25 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
   // says `{"type":"reopened"}` when a socket it had already opened is back; that
   // line is a transport fact, not a frame, so it stops here.
   const id = api.transformCallback((line) => {
-    if ((line as { type?: unknown } | null)?.type === 'reopened') {
+    // The shell's channel carries one JSON **string** per frame (`Channel<String>`
+    // sends `line.to_string()`), while the browser's socket delivers the same
+    // string as `event.data`: both are parsed here, so the reducer gets an
+    // object on either transport. Without the parse, `line.type` is undefined
+    // on a string and every frame would reach the reducer as raw text.
+    let value: unknown = line;
+    if (typeof line === 'string') {
+      try {
+        value = JSON.parse(line);
+      } catch {
+        return;
+      }
+    }
+    if ((value as { type?: unknown } | null)?.type === 'reopened') {
       handlers.onStatus?.('open');
       handlers.onReopen?.();
       return;
     }
-    handlers.onLine(line);
+    handlers.onLine(value);
   });
   const channel = {
     __TAURI_CHANNEL_MARKER__: true,
