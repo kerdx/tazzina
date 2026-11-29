@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { THEMES, THEME_COPY, themeAttributes, themeMeta } from '../theme';
+import { THEMES, THEME_COPY, themeMeta } from '../theme';
 import { useT } from '../i18n';
 import type { Theme } from '../theme';
 import { CheckIcon, PaletteIcon } from './Icons';
+import { ThemeSwatch } from './ThemeSwatch';
 
 interface Props {
   theme: Theme;
   onTheme: (theme: Theme) => void;
+  /** The door has room for the word, so it says which theme is on instead of
+   *  leaving an unnamed glyph next to the languages. */
+  withLabel?: boolean;
 }
 
 /**
@@ -18,7 +22,7 @@ interface Props {
  * Keyboard: Tab reaches it, Enter opens, arrows move inside, Escape returns to
  * the trigger. Clicking anywhere else closes it.
  */
-export function ThemePicker({ theme, onTheme }: Props) {
+export function ThemePicker({ theme, onTheme, withLabel = false }: Props) {
   const tr = useT();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement | null>(null);
@@ -67,7 +71,7 @@ export function ThemePicker({ theme, onTheme }: Props) {
     <div className="theme-picker" ref={wrap}>
       <button
         type="button"
-        className={`icon-button theme-trigger ${open ? 'is-on' : ''}`}
+        className={`${withLabel ? 'theme-labeled' : 'icon-button'} theme-trigger ${open ? 'is-on' : ''}`}
         onClick={() => setOpen((value) => !value)}
         aria-haspopup="true"
         aria-expanded={open}
@@ -75,6 +79,7 @@ export function ThemePicker({ theme, onTheme }: Props) {
         title={tr('shell.theme.aria', { name: currentLabel })}
       >
         <PaletteIcon size={18} />
+        {withLabel && <span>{currentLabel}</span>}
       </button>
 
       {open && (
@@ -100,17 +105,7 @@ export function ThemePicker({ theme, onTheme }: Props) {
                 wrap.current?.querySelector<HTMLButtonElement>('.theme-trigger')?.focus();
               }}
             >
-              <span className="theme-swatch" aria-hidden="true" {...themeAttributes(option.id)}>
-                <span className="sw-side">
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                <span className="sw-main">
-                  <i className="in" />
-                  <i className="out" />
-                </span>
-              </span>
+              <ThemeSwatch theme={option.id} />
               <span className="theme-text">
                 <b>{tr(THEME_COPY[option.id].label)}</b>
                 <small>{tr(THEME_COPY[option.id].hint)}</small>

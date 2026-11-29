@@ -2,6 +2,7 @@
 export const it = {
   'common.close': 'Chiudi',
   'common.done': 'Fatto',
+  'common.cancel': 'Annulla',
   'common.settings': 'Impostazioni',
   'common.search': 'Cerca',
   'common.you': 'tu',
@@ -12,6 +13,7 @@ export const it = {
 export const en: Record<keyof typeof it, string> = {
   'common.close': 'Close',
   'common.done': 'Done',
+  'common.cancel': 'Cancel',
   'common.settings': 'Settings',
   'common.search': 'Search',
   'common.you': 'you',

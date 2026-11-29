@@ -11,9 +11,9 @@ import { orderWindows } from '../settings';
 import type { Locale } from '../i18n';
 import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
-import { SettingsDialog } from './SettingsDialog';
+import { SettingsSheet } from './SettingsSheet';
 import { TopBar } from './TopBar';
-import type { Display, Layout, Order } from '../settings';
+import type { Display } from '../settings';
 import { channelTarget, sameChannel } from '../channels';
 
 /** Below this width the stylesheet drops the rail, so the handle must go too. */
@@ -359,26 +359,13 @@ export function Chat({
       )}
 
       {settingsOpen && (
-        <SettingsDialog
-          values={{
-            theme,
-            locale,
-            order: display.order,
-            layout: display.layout,
-            notify: display.notify,
-          }}
-          onChange={(id, value) => {
-            // One place that knows what each preference is made of: the screen
-            // itself only knows the rows.
-            if (id === 'theme' && typeof value === 'string') onTheme(value as Theme);
-            else if (id === 'locale' && typeof value === 'string') onLocale(value as Locale);
-            else if (id === 'order' && typeof value === 'string')
-              onDisplay({ ...display, order: value as Order });
-            else if (id === 'layout' && typeof value === 'string')
-              onDisplay({ ...display, layout: value as Layout });
-            else if (id === 'notify' && typeof value === 'boolean')
-              onDisplay({ ...display, notify: value });
-          }}
+        <SettingsSheet
+          theme={theme}
+          onTheme={onTheme}
+          locale={locale}
+          onLocale={onLocale}
+          display={display}
+          onDisplay={onDisplay}
           onClose={() => setSettingsOpen(false)}
         />
       )}

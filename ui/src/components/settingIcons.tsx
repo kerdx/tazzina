@@ -1,5 +1,13 @@
 import type { ReactElement } from 'react';
-import { BellIcon, GlobeIcon, LayoutIcon, ListIcon, PaletteIcon, SortIcon } from './Icons';
+import {
+  BellIcon,
+  GlobeIcon,
+  LayoutIcon,
+  ListIcon,
+  PaletteIcon,
+  ServerIcon,
+  SortIcon,
+} from './Icons';
 import type { PreferenceIcon } from '../preferences';
 
 type Glyph = (props: { size?: number; className?: string }) => ReactElement;
@@ -17,4 +25,5 @@ export const SETTING_ICONS: Record<PreferenceIcon, Glyph> = {
   layout: LayoutIcon,
   bell: BellIcon,
   list: ListIcon,
+  server: ServerIcon,
 };

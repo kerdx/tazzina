@@ -253,3 +253,12 @@ export const ListIcon = (p: Props) => (
     <circle cx="5" cy="17.5" r="1.05" fill="currentColor" stroke="none" />
   </Frame>
 );
+
+/** The saved servers: two units in a stack, the way an address book is drawn. */
+export const ServerIcon = (p: Props) => (
+  <Frame {...p}>
+    <rect x="3.6" y="4.6" width="16.8" height="6.2" rx="1.7" />
+    <rect x="3.6" y="13.2" width="16.8" height="6.2" rx="1.7" />
+    <path d="M6.9 7.7h.01M6.9 16.3h.01" />
+  </Frame>
+);

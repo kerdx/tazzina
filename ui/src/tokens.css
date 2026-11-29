@@ -49,6 +49,11 @@
 
   --accent: #5288c1;
   --accent-hover: #649ad4;
+  /* The fill a white label sits on: 4.65:1, where the accent itself is 3.7:1. */
+  --accent-fill: #4877ad;
+  --accent-fill-hover: #3f6899;
+  /* Red for text on --danger-soft: 5.8:1, where --danger is 4.1:1. */
+  --danger-ink: #f08a92;
   --accent-soft: rgba(82, 136, 193, 0.16);
   --accent-line: rgba(82, 136, 193, 0.42);
 
@@ -111,6 +116,9 @@
 
   --accent: #3390ec;
   --accent-hover: #2b81d6;
+  --accent-fill: #1b74c9;
+  --accent-fill-hover: #1663ae;
+  --danger-ink: #b3261e;
   --accent-soft: rgba(51, 144, 236, 0.11);
   --accent-line: rgba(51, 144, 236, 0.35);
 
@@ -180,6 +188,9 @@
 
   --accent: #7ec8e3;
   --accent-hover: #a2dcef;
+  --accent-fill: #7ec8e3;
+  --accent-fill-hover: #a2dcef;
+  --danger-ink: #e06c75;
   --accent-soft: rgba(126, 200, 227, 0.14);
   --accent-line: rgba(126, 200, 227, 0.4);
 
@@ -241,6 +252,9 @@
 
   --accent: #1f6f9f;
   --accent-hover: #185a82;
+  --accent-fill: #1f6f9f;
+  --accent-fill-hover: #185a82;
+  --danger-ink: #b3322f;
   --accent-soft: rgba(31, 111, 159, 0.1);
   --accent-line: rgba(31, 111, 159, 0.32);
 
@@ -306,6 +320,9 @@
 
   --accent: #0a84ff;
   --accent-hover: #3f9dff;
+  --accent-fill: #0a6ce0;
+  --accent-fill-hover: #085cbf;
+  --danger-ink: #ff7a72;
   --accent-soft: rgba(10, 132, 255, 0.18);
   --accent-line: rgba(10, 132, 255, 0.44);
 
@@ -362,7 +379,7 @@
   --bubble-out: linear-gradient(180deg, #3a9bff 0%, #0a7cff 100%);
 
   --text-primary: #1d1d1f;
-  --text-secondary: #6e6e73;
+  --text-secondary: #6b6b70;
   --text-tertiary: #8a8a90;
   --text-on-accent: #ffffff;
   --text-on-outgoing: #ffffff;
@@ -373,6 +390,9 @@
 
   --accent: #007aff;
   --accent-hover: #0069e0;
+  --accent-fill: #0066d6;
+  --accent-fill-hover: #0057b8;
+  --danger-ink: #d70015;
   --accent-soft: rgba(0, 122, 255, 0.12);
   --accent-line: rgba(0, 122, 255, 0.36);
 

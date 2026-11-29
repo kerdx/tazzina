@@ -11,6 +11,8 @@ import type { Key } from './i18n';
  */
 export type Order = 'activity' | 'alpha';
 export type Layout = 'tabs' | 'grouped';
+/** Which saved server the door points at when the app opens. */
+export type Startup = 'default' | 'last';
 
 export interface Display {
   order: Order;
@@ -23,6 +25,13 @@ export interface Display {
    * here so the first time it is too much, it is one click away.
    */
   notify: boolean;
+  /**
+   * The server the door opens on: the one with the tick, or the one last used.
+   *
+   * «Connect by itself» is this and nothing more: no password is stored, so what
+   * the app can promise is the address already in the field, checked.
+   */
+  startup: Startup;
 }
 
 /**
@@ -30,12 +39,18 @@ export interface Display {
  * networks as tabs. A settings screen that changes the app on first launch is a
  * settings screen nobody asked for.
  */
-export const DEFAULT_DISPLAY: Display = { order: 'activity', layout: 'tabs', notify: true };
+export const DEFAULT_DISPLAY: Display = {
+  order: 'activity',
+  layout: 'tabs',
+  notify: true,
+  startup: 'default',
+};
 
 export const DISPLAY_KEY = 'tazzina.display';
 
 const ORDERS: Order[] = ['activity', 'alpha'];
 const LAYOUTS: Layout[] = ['tabs', 'grouped'];
+const STARTUPS: Startup[] = ['default', 'last'];
 
 /**
  * Read the stored choice, tolerating everything: a missing key, a hand-edited
@@ -58,6 +73,9 @@ export function readDisplay(stored: string | null): Display {
       ? (record.layout as Layout)
       : DEFAULT_DISPLAY.layout,
     notify: typeof record.notify === 'boolean' ? record.notify : DEFAULT_DISPLAY.notify,
+    startup: STARTUPS.includes(record.startup as Startup)
+      ? (record.startup as Startup)
+      : DEFAULT_DISPLAY.startup,
   };
 }
 
@@ -72,6 +90,11 @@ export function serialiseDisplay(display: Display): string {
 export const ORDER_COPY: Record<Order, { label: Key; hint: Key }> = {
   activity: { label: 'shell.order.activity.label', hint: 'shell.order.activity.hint' },
   alpha: { label: 'shell.order.alpha.label', hint: 'shell.order.alpha.hint' },
+};
+
+export const STARTUP_COPY: Record<Startup, { label: Key; hint: Key }> = {
+  default: { label: 'shell.startup.default.label', hint: 'shell.startup.default.hint' },
+  last: { label: 'shell.startup.last.label', hint: 'shell.startup.last.hint' },
 };
 
 export const LAYOUT_COPY: Record<Layout, { label: Key; hint: Key }> = {

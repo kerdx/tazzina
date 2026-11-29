@@ -4,7 +4,10 @@ import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '..
 import { useT } from '../i18n';
 import { LANGUAGE_LABELS } from '../preferencesCopy';
 import { SETTING_ICONS } from './settingIcons';
+import { ServerBook } from './ServerBook';
 import { ChevronDownIcon } from './Icons';
+import { ThemeSwatch } from './ThemeSwatch';
+import type { Theme } from '../theme';
 
 interface Props {
   values: Values;
@@ -36,12 +39,36 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
   useEffect(() => {
     // The panel takes the focus, not the first switch: a focus ring painted on
     // load reads as "this one is chosen", and the chosen one is already marked.
+    const opener = document.activeElement as HTMLElement | null;
     panel.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
         onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      // A dialog that says aria-modal has to keep the keyboard inside: Tab and
+      // Shift+Tab wrap on the panel's own controls instead of walking into the
+      // dimmed screen behind it.
+      const reachable = panel.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select, textarea, [href], [tabindex]:not([tabindex="-1"])',
+      );
+      if (!reachable || reachable.length === 0) return;
+      const first = reachable[0];
+      const last = reachable[reachable.length - 1];
+      if (!panel.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
     const onPointerDown = (event: PointerEvent) => {
@@ -52,6 +79,9 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown);
+      // Closing returns the reader where they were: Esc that drops focus on
+      // <body> loses the place for anybody on a keyboard.
+      opener?.focus?.();
     };
   }, [onClose]);
 
@@ -123,7 +153,11 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
                   {tr(preference.label)}
                 </h3>
                 {preference.note && <p className="settings-note">{tr(preference.note)}</p>}
-                {preference.kind === 'switch' ? (
+                {preference.kind === 'servers' ? (
+                  // The one row whose value is not a word: it edits the address
+                  // book the door reads, through the same store.
+                  <ServerBook />
+                ) : preference.kind === 'switch' ? (
                   <button
                     type="button"
                     role="switch"
@@ -136,6 +170,25 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
                     </span>
                     <span>{values[preference.id] === true ? tr('common.on') : tr('common.off')}</span>
                   </button>
+                ) : preference.id === 'theme' ? (
+                  // The same swatches the door's menu draws: one choice, one
+                  // control, whichever screen asks for it.
+                  <div className="settings-themes" role="group" aria-label={tr(preference.label)}>
+                    {(preference.choices ?? []).map((choice: PreferenceChoice) => (
+                      <button
+                        key={choice.value}
+                        type="button"
+                        className={`settings-theme ${
+                          values[preference.id] === choice.value ? 'is-on' : ''
+                        }`}
+                        aria-pressed={values[preference.id] === choice.value}
+                        onClick={() => onChange(preference.id, choice.value)}
+                      >
+                        <ThemeSwatch theme={choice.value as Theme} />
+                        <span>{tr(choice.label)}</span>
+                      </button>
+                    ))}
+                  </div>
                 ) : usesMenu(preference) ? (
                   // More than three values: one line that opens, instead of a
                   // row that wraps into a paragraph.

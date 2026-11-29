@@ -1,4 +1,5 @@
 import type { Key } from './i18n';
+import { THEMES, THEME_COPY } from './theme';
 
 /**
  * The settings, as data.
@@ -11,11 +12,11 @@ import type { Key } from './i18n';
  * Copy is catalog keys, never words: the screen is drawn in whatever language
  * the reader chose, and a stored value stays language-free.
  */
-export type PreferenceId = 'theme' | 'locale' | 'order' | 'layout' | 'notify';
-export type PreferenceGroupId = 'look' | 'list' | 'alerts';
+export type PreferenceId = 'theme' | 'locale' | 'order' | 'layout' | 'notify' | 'startup' | 'servers';
+export type PreferenceGroupId = 'look' | 'list' | 'alerts' | 'servers';
 
 /** The icon set a settings row can ask for, as ids: this file holds no JSX. */
-export type PreferenceIcon = 'palette' | 'globe' | 'sort' | 'layout' | 'bell' | 'list';
+export type PreferenceIcon = 'palette' | 'globe' | 'sort' | 'layout' | 'bell' | 'list' | 'server';
 
 export interface PreferenceGroup {
   id: PreferenceGroupId;
@@ -27,6 +28,7 @@ export const GROUPS: PreferenceGroup[] = [
   { id: 'look', label: 'shell.group.look', icon: 'palette' },
   { id: 'list', label: 'shell.group.list', icon: 'list' },
   { id: 'alerts', label: 'shell.group.alerts', icon: 'bell' },
+  { id: 'servers', label: 'shell.group.servers', icon: 'server' },
 ];
 
 export interface PreferenceChoice {
@@ -40,7 +42,7 @@ export interface PreferenceChoice {
 export interface Preference {
   id: PreferenceId;
   group: PreferenceGroupId;
-  kind: 'choice' | 'switch';
+  kind: 'choice' | 'switch' | 'servers';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -56,14 +58,10 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.theme',
     note: 'shell.pref.theme.note',
     icon: 'palette',
-    choices: [
-      { value: 'dark', label: 'shell.theme.dark.label' },
-      { value: 'light', label: 'shell.theme.light.label' },
-      { value: 'macosDark', label: 'shell.theme.macosDark.label' },
-      { value: 'macosLight', label: 'shell.theme.macosLight.label' },
-      { value: 'irssiDark', label: 'shell.theme.irssiDark.label' },
-      { value: 'irssiLight', label: 'shell.theme.irssiLight.label' },
-    ],
+    // Read off the theme module: a stored value is a theme id, and spelling one
+    // by hand here is how `macosDark` used to get selected and silently land on
+    // the dark palette.
+    choices: THEMES.map((theme) => ({ value: theme.id, label: THEME_COPY[theme.id].label })),
   },
   {
     id: 'locale',
@@ -108,6 +106,26 @@ export const PREFERENCES: Preference[] = [
     note: 'shell.pref.notify.note',
     icon: 'bell',
   },
+  {
+    id: 'servers',
+    group: 'servers',
+    kind: 'servers',
+    label: 'shell.pref.servers',
+    note: 'shell.pref.servers.note',
+    icon: 'server',
+  },
+  {
+    id: 'startup',
+    group: 'servers',
+    kind: 'choice',
+    label: 'shell.startup.title',
+    note: 'shell.startup.note',
+    icon: 'server',
+    choices: [
+      { value: 'default', label: 'shell.startup.default.label', hint: 'shell.startup.default.hint' },
+      { value: 'last', label: 'shell.startup.last.label', hint: 'shell.startup.last.hint' },
+    ],
+  },
 ];
 
 /**
@@ -123,8 +141,8 @@ export function usesMenu(preference: Preference): boolean {
   return (preference.choices?.length ?? 0) > INLINE_LIMIT;
 }
 
-/** What each preference is set to right now. */
-export type Values = Record<PreferenceId, string | boolean>;
+/** What each preference is set to right now. A `servers` row holds no value. */
+export type Values = Partial<Record<PreferenceId, string | boolean>>;
 
 /**
  * The rows that match a search, in their groups.

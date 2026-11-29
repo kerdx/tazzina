@@ -1,28 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
+import type { Display } from '../settings';
 import type { Identity } from '../types';
 import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
-import { blamesAddress, explain, hostOf } from '../doorError';
+import { blamesAddress, explain } from '../doorError';
 import type { Locale } from '../i18n';
 import {
   CheckIcon,
   EyeIcon,
   EyeOffIcon,
   GlobeIcon,
-  InfoIcon,
   LockIcon,
+  SlidersIcon,
   UsersIcon,
 } from './Icons';
 import { LanguagePicker } from './LanguagePicker';
 import { ThemePicker } from './ThemePicker';
+import cup from '../assets/tazzina.png';
 
 interface Props {
   initialServer: string;
   theme: Theme;
   onTheme: (theme: Theme) => void;
+  display: Display;
+  onDisplay: (display: Display) => void;
   locale: Locale;
   onLocale: (locale: Locale) => void;
   onDemo: () => void;
@@ -36,7 +40,12 @@ interface Props {
 
 type Credential = 'token' | 'password';
 
-import { SUGGESTED_SERVERS } from '../servers';
+/** The two doors, in the order the segmented control draws them. */
+const CREDENTIALS: Credential[] = ['token', 'password'];
+
+import { ServerMenu } from './ServerMenu';
+import { SettingsSheet } from './SettingsSheet';
+import { addServer as keepServer } from '../serverBook';
 
 /** The reveal button names the field it is about to unmask, not "the secret". */
 type SecretLabel = 'door.passwordShow' | 'door.passwordHide' | 'door.tokenShow' | 'door.tokenHide';
@@ -58,6 +67,8 @@ export function Onboarding({
   initialServer,
   theme,
   onTheme,
+  display,
+  onDisplay,
   locale,
   onLocale,
   onDemo,
@@ -74,60 +85,130 @@ export function Onboarding({
   // back what the keyboard actually produced is not a preference.
   const [revealed, setRevealed] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
+  // Which address the chip on screen describes: an answer about another address
+  // is not shown next to this one, and the same address is not asked twice.
+  const [probed, setProbed] = useState<string | null>(null);
   // The failure itself, not its sentence: a language switch has to re-translate
   // an error that is still on screen, and the address field needs to know
   // whether it is the one being blamed.
   const [problem, setProblem] = useState<unknown>(null);
-  const [busy, setBusy] = useState<'probe' | 'connect' | null>(null);
+  // A failure of the address check and a failure of the login are the same kind
+  // of news but not the same news: only the second one has the right to move
+  // the caret back into the address field.
+  const [problemFrom, setProblemFrom] = useState<'probe' | 'connect' | null>(null);
+  // Two jobs, two flags: checking the address and signing in overlap every time
+  // somebody types an address and presses Connect without leaving the field
+  // first, and one shared flag made the second job wait on the first.
+  const [probing, setProbing] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The field that stopped the login, named while it is still empty: a caret
+  // that jumps is the right ending, but silence is not an answer.
+  const [missing, setMissing] = useState<'identifier' | 'secret' | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const serverInput = useRef<HTMLInputElement | null>(null);
+  const identifierInput = useRef<HTMLInputElement | null>(null);
+  const secretInput = useRef<HTMLInputElement | null>(null);
 
   const addressBad = problem !== null && blamesAddress(problem);
+  const identifierMissing = missing === 'identifier' && identifier.length === 0;
+  const secretMissing = missing === 'secret' && secret.length === 0;
+  const missingText = identifierMissing
+    ? tr('door.missingIdentifier')
+    : secretMissing
+      ? tr(credential === 'token' ? 'door.missingToken' : 'door.missingSecret')
+      : null;
   // `tr`, not `t`: the module-level language changes one render after this one,
   // and an error left on screen has to flip with the rest of the door.
   const error = problem === null ? null : explain(problem, server, tr);
 
   useEffect(() => {
-    if (problem === null || !blamesAddress(problem)) return;
+    if (problemFrom !== 'connect' || problem === null || !blamesAddress(problem)) return;
     // The dead name is in this field, and the reflex is to retype the nick:
     // the caret goes where the mistake is, with the text selected so the next
     // character replaces it.
     serverInput.current?.focus();
     serverInput.current?.select();
-  }, [problem]);
+  }, [problem, problemFrom]);
 
   const normalise = (value: string) => value.trim().replace(/\/+$/, '');
-  const ready = normalise(server).length > 0 && secret.length > 0;
+  // Anything with a dot, a colon or a slash is meant as an address; a word being
+  // typed is not, and the door must not check «h» the moment it is left.
+  const looksLikeAddress = (value: string) => /[.:/]/.test(value) && value.length >= 8;
 
-  async function onProbe(target: string = server) {
-    setBusy('probe');
-    setProblem(null);
+  // The address check is a line of text, not a button: an address proves itself
+  // when the field is left, and `quiet` is for the first render, where a
+  // pre-filled address must not shout before anyone has typed.
+  async function checkAddress(target: string, quiet = false) {
+    const base = normalise(target);
+    if (probing || connecting || base === probed || !looksLikeAddress(base)) return;
+    // The old verdict goes before the question is asked: a green line about the
+    // server you just left is worse than no line at all.
     setProbeResult(null);
+    setProbing(true);
+    if (!quiet) setProblem(null);
     try {
-      const info = await probe(normalise(target));
-      setProbeResult(
-        tr(info.push ? 'door.probeChipPush' : 'door.probeChip', {
-          version: info.version,
-          protocol: info.protocol,
-          floor: info.floor,
-          push: info.push ?? '',
-        }),
-      );
+      const info = await probe(base);
+      setProbeResult(tr('door.probeChip', { version: info.version, protocol: info.protocol }));
+      setProbed(base);
     } catch (failure) {
-      setProblem(failure);
+      setProbeResult(null);
+      setProbed(null);
+      if (!quiet) {
+        setProblem(failure);
+        setProblemFrom('probe');
+      }
     } finally {
-      setBusy(null);
+      setProbing(false);
     }
+  }
+
+  // Once, on the address the door was opened with: a live instance answers with
+  // its version before the reader has touched anything, which is the cheapest
+  // proof that the address is the right one.
+  const askedOnOpen = useRef(false);
+  useEffect(() => {
+    if (askedOnOpen.current) return;
+    askedOnOpen.current = true;
+    void checkAddress(initialServer, true);
+  });
+
+  /** Picking a saved server is typing its address, and nothing more. */
+  function pickServer(url: string) {
+    setServer(url);
+    void checkAddress(url);
   }
 
   async function onConnect(event: React.FormEvent) {
     event.preventDefault();
-    if (!ready) return;
-    setBusy('connect');
+    if (connecting) return;
+    // The button stays the colour it will be when it works: pressing it with a
+    // field still empty is not an error, it is a jump to the field that is
+    // missing — a greyed slab is a worse answer than a caret in the right place.
+    if (normalise(server).length === 0) {
+      setMissing(null);
+      serverInput.current?.focus();
+      return;
+    }
+    if (credential === 'password' && identifier.length === 0) {
+      setMissing('identifier');
+      identifierInput.current?.focus();
+      return;
+    }
+    if (secret.length === 0) {
+      setMissing('secret');
+      secretInput.current?.focus();
+      return;
+    }
+    setMissing(null);
+    setConnecting(true);
     setProblem(null);
     try {
       const base = normalise(server);
       const info = await probe(base);
       const reply = await login(base, credential === 'token' ? identifier || 'token' : identifier, secret);
+      // An address that answered is an address worth keeping, even if the
+      // reader never saved it: the list is what they have been to.
+      keepServer(base);
       let conversation: Conversation | null = null;
       let note = t('door.noteConnected', { server: base });
       try {
@@ -165,220 +246,275 @@ export function Onboarding({
       );
     } catch (failure) {
       setProblem(failure);
+      setProblemFrom('connect');
     } finally {
-      setBusy(null);
+      setConnecting(false);
     }
   }
+
+  // One block, two homes: an address that does not answer is news next to the
+  // address, a refused credential is news next to the button that sent it.
+  const alert = error && (
+    <div className="alert" role="alert">
+      <p>{error.text}</p>
+      {error.detail !== undefined && (
+        <details className="alert-details">
+          <summary>{tr('door.details')}</summary>
+          <p className="alert-detail">{error.detail}</p>
+        </details>
+      )}
+    </div>
+  );
 
   return (
     <main className="door">
       <header className="door-top">
         <span className="door-mark">
-          tazzina<span className="dot">.</span>
+          {tr('door.wordmark')}
+          <span className="dot">.</span>
         </span>
-        <div className="door-theme">
+        <div className="door-tools">
           <LanguagePicker locale={locale} onLocale={onLocale} />
-          <ThemePicker theme={theme} onTheme={onTheme} />
+          <ThemePicker theme={theme} onTheme={onTheme} withLabel />
+          <button
+            type="button"
+            className="icon-button door-settings"
+            aria-label={tr('common.settings')}
+            title={tr('shell.settingsHint')}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <SlidersIcon size={18} />
+          </button>
         </div>
       </header>
 
-      <section className="door-art" aria-hidden="true">
-        <div className="cup">
-          <span className="cup-handle" />
-          <span className="cup-body" />
-          <span className="cup-saucer" />
-          <span className="steam steam-1" />
-          <span className="steam steam-2" />
-          <span className="steam steam-3" />
-        </div>
-        <p className="door-tagline">{tr('door.tagline')}</p>
-        <ul className="door-points">
-          <li>
-            <LockIcon size={16} />
-            <span>{tr('door.point.any')}</span>
-          </li>
-          <li>
-            <UsersIcon size={16} />
-            <span>{tr('door.point.stay')}</span>
-          </li>
-          <li>
-            <GlobeIcon size={16} />
-            <span>{tr('door.point.nets')}</span>
-          </li>
-        </ul>
-      </section>
-
-      <section className="door-card">
-        <header className="door-head">
-          <h1>
-            {tr('door.title')}
-            <span className="dot">.</span>
-          </h1>
-          <p>
+      <div className="door-panels">
+        <section className="door-art">
+          {/* The program's own icon, not a drawing of one: the door and the dock
+              show the same cup, and neither can drift from the other. */}
+          <img className="door-icon" src={cup} alt="" width={88} height={88} />
+          <p className="door-tagline">{tr('door.tagline')}</p>
+          <p className="door-lead">
             {tr('door.pitch.before')}
             <em>grappa</em>
             {tr('door.pitch.after')}
           </p>
-        </header>
+          <ul className="door-points">
+            <li>
+              <LockIcon size={16} />
+              <span>{tr('door.point.any')}</span>
+            </li>
+            <li>
+              <UsersIcon size={16} />
+              <span>{tr('door.point.stay')}</span>
+            </li>
+            <li>
+              <GlobeIcon size={16} />
+              <span>{tr('door.point.nets')}</span>
+            </li>
+          </ul>
+        </section>
 
-        <form className="door-form" onSubmit={onConnect}>
-          <label className={`field ${addressBad ? 'is-invalid' : ''}`}>
-            <span className="field-label">{tr('door.server')}</span>
-            <div className="input-shell">
-              <InfoIcon size={17} className="input-icon" />
-              <input
-                ref={serverInput}
-                value={server}
-                aria-invalid={addressBad || undefined}
-                onChange={(event) => setServer(event.target.value)}
-                placeholder="https://irc.example.org"
-                spellCheck={false}
-                autoComplete="off"
-                inputMode="url"
-              />
-            </div>
-            <small>
-              {tr('door.serverHint.before')}
-              <code>{tr('door.serverHintExample')}</code>
-              {tr('door.serverHint.after')}
-            </small>
-          </label>
+        <div className="door-side">
+          <section className="door-card">
+            <header className="door-head">
+              <h1>
+                {tr('door.title')}
+                <span className="dot">.</span>
+              </h1>
+            </header>
 
-          <div className="door-row">
-            <button
-              type="button"
-              className="btn btn-quiet"
-              onClick={() => void onProbe()}
-              disabled={busy !== null || normalise(server).length === 0}
-            >
-              {busy === 'probe' ? tr('door.probing') : tr('door.probe')}
-            </button>
-            {probeResult && (
-              <span className="probe-chip">
-                <CheckIcon size={14} />
-                {probeResult}
-              </span>
-            )}
-          </div>
+            <form className="door-form" onSubmit={onConnect}>
+              <label className={`field ${addressBad ? 'is-invalid' : ''}`}>
+                <span className="field-label">{tr('door.server')}</span>
+                <div className="input-shell">
+                  <GlobeIcon size={17} className="input-icon" />
+                  <input
+                    ref={serverInput}
+                    value={server}
+                    aria-invalid={addressBad || undefined}
+                    onChange={(event) => {
+                      setServer(event.target.value);
+                      // A new address is not the address the line below answered
+                      // for, and an error about the old one is no longer news.
+                      setProbeResult(null);
+                      setProbed(null);
+                      if (problemFrom === 'probe' || addressBad) {
+                        setProblem(null);
+                        setProblemFrom(null);
+                      }
+                    }}
+                    // Checked when the field is left, never per keystroke: a request
+                    // per character would hammer a server we are not logged into.
+                    onBlur={() => void checkAddress(server)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') void checkAddress(server);
+                    }}
+                    placeholder="https://irc.example.org"
+                    spellCheck={false}
+                    autoComplete="off"
+                    inputMode="url"
+                  />
+                  <ServerMenu current={server} onSelect={pickServer} />
+                </div>
+                {probeResult !== null && !addressBad ? (
+                  <small className="probe-chip">
+                    <CheckIcon size={14} />
+                    {probeResult}
+                  </small>
+                ) : probing ? (
+                  <small>{tr('door.probing')}</small>
+                ) : (
+                  <small>
+                    {tr('door.serverHint.before')}
+                    <code>{tr('door.serverHintExample')}</code>
+                    {tr('door.serverHint.after')}
+                  </small>
+                )}
+              </label>
 
-          <p className="door-suggest">
-            <span>{tr('door.suggest')}</span>
-            {SUGGESTED_SERVERS.map((url) => (
-              <button
-                key={url}
-                type="button"
-                onClick={() => {
-                  setServer(url);
-                  void onProbe(url);
+              {addressBad && alert}
+
+              <div className="door-divider" role="separator" />
+
+              {/* One Tab stop and arrows inside, the way a radio group behaves:
+                  two Tab stops made the pair feel like two buttons that happen to
+                  sit together. */}
+              <div
+                className="segmented"
+                role="radiogroup"
+                aria-label={tr('door.credential')}
+                onKeyDown={(event) => {
+                  const { key } = event;
+                  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key))
+                    return;
+                  event.preventDefault();
+                  const at = CREDENTIALS.indexOf(credential);
+                  const step = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+                  const next =
+                    key === 'Home'
+                      ? 0
+                      : key === 'End'
+                        ? CREDENTIALS.length - 1
+                        : (at + step + CREDENTIALS.length) % CREDENTIALS.length;
+                  setCredential(CREDENTIALS[next]);
+                  event.currentTarget
+                    .querySelectorAll<HTMLButtonElement>('button')
+                    [next]?.focus();
                 }}
               >
-                {hostOf(url)}
-              </button>
-            ))}
-          </p>
-
-          <div className="door-divider" role="separator" />
-
-          <div className="segmented" role="tablist" aria-label={tr('door.credential')}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={credential === 'token'}
-              className={credential === 'token' ? 'is-on' : ''}
-              onClick={() => setCredential('token')}
-            >
-              {tr('door.token')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={credential === 'password'}
-              className={credential === 'password' ? 'is-on' : ''}
-              onClick={() => setCredential('password')}
-            >
-              {tr('door.password')}
-            </button>
-          </div>
-
-          {credential === 'password' && (
-            <label className="field">
-              <span className="field-label">{tr('door.identifier')}</span>
-              <div className="input-shell">
-                <input
-                  value={identifier}
-                  onChange={(event) => setIdentifier(event.target.value)}
-                  placeholder={tr('door.identifierPlaceholder')}
-                  autoComplete="username"
-                  spellCheck={false}
-                />
+                {CREDENTIALS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={credential === option}
+                    tabIndex={credential === option ? 0 : -1}
+                    className={credential === option ? 'is-on' : ''}
+                    onClick={() => setCredential(option)}
+                  >
+                    {option === 'token' ? tr('door.token') : tr('door.password')}
+                  </button>
+                ))}
               </div>
-            </label>
-          )}
 
-          <label className="field">
-            <span className="field-label">
-              {credential === 'token' ? tr('door.tokenLabel') : tr('door.passwordLabel')}
-            </span>
-            <div className="input-shell">
-              <LockIcon size={17} className="input-icon" />
-              <input
-                type={revealed ? 'text' : 'password'}
-                value={secret}
-                onChange={(event) => setSecret(event.target.value)}
-                placeholder={
-                  credential === 'token' ? tr('door.tokenPlaceholder') : '••••••••••'
-                }
-                autoComplete="current-password"
-                spellCheck={false}
-              />
-              <button
-                type="button"
-                className="input-reveal"
-                aria-pressed={revealed}
-                aria-label={tr(secretLabel(credential, revealed))}
-                title={tr(secretLabel(credential, revealed))}
-                // The pointer must not steal the caret from the field it is
-                // about to unmask: the button acts, the reader keeps writing.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setRevealed((value) => !value)}
-              >
-                {revealed ? <EyeIcon size={17} /> : <EyeOffIcon size={17} />}
-              </button>
-            </div>
-            {credential === 'token' && (
-              <small>
-                {tr('door.tokenHint.before')}
-                <code>POST /me/client-tokens</code>
-                {tr('door.tokenHint.after')}
-              </small>
-            )}
-          </label>
-
-          {error && (
-            <div className="alert" role="alert">
-              <p>{error.text}</p>
-              {error.detail !== undefined && (
-                <p className="alert-detail" title={error.detail}>
-                  {error.detail}
-                </p>
+              {credential === 'password' && (
+                <label className={`field ${identifierMissing ? 'is-invalid' : ''}`}>
+                  <span className="field-label">{tr('door.identifier')}</span>
+                  <div className="input-shell">
+                    <input
+                      ref={identifierInput}
+                      value={identifier}
+                      onChange={(event) => setIdentifier(event.target.value)}
+                      placeholder={tr('door.identifierPlaceholder')}
+                      autoComplete="username"
+                      spellCheck={false}
+                      autoFocus
+                    />
+                  </div>
+                </label>
               )}
-            </div>
-          )}
 
-          <div className="door-actions">
-            <button type="submit" className="btn btn-primary" disabled={!ready || busy !== null}>
-              {busy === 'connect' ? tr('door.connecting') : tr('door.connect')}
-            </button>
-          </div>
+              <label className={`field ${secretMissing ? 'is-invalid' : ''}`}>
+                <span className="field-label">
+                  {credential === 'token' ? tr('door.tokenLabel') : tr('door.passwordLabel')}
+                </span>
+                <div className="input-shell">
+                  <LockIcon size={17} className="input-icon" />
+                  <input
+                    ref={secretInput}
+                    type={revealed ? 'text' : 'password'}
+                    value={secret}
+                    onChange={(event) => setSecret(event.target.value)}
+                    placeholder={
+                      credential === 'token'
+                        ? tr('door.tokenPlaceholder')
+                        : tr('door.passwordPlaceholder')
+                    }
+                    autoComplete="current-password"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="button"
+                    className="input-reveal"
+                    aria-pressed={revealed}
+                    aria-label={tr(secretLabel(credential, revealed))}
+                    title={tr(secretLabel(credential, revealed))}
+                    // The pointer must not steal the caret from the field it is
+                    // about to unmask: the button acts, the reader keeps writing.
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => setRevealed((value) => !value)}
+                  >
+                    {revealed ? <EyeIcon size={17} /> : <EyeOffIcon size={17} />}
+                  </button>
+                </div>
+                {credential === 'token' && (
+                  <small>
+                    {tr('door.tokenHint.before')}
+                    <code>POST /me/client-tokens</code>
+                    {tr('door.tokenHint.after')}
+                  </small>
+                )}
+              </label>
 
-          <p className="door-foot">
-            {tr('door.demoAsk')}{' '}
-            <button type="button" className="btn btn-link" onClick={onDemo}>
-              {tr('door.demo')}
-            </button>
-          </p>
-        </form>
-      </section>
+              {missingText && (
+              <div className="alert" role="status">
+                <p>{missingText}</p>
+              </div>
+            )}
+
+            {!addressBad && alert}
+
+              <button
+                type="submit"
+                className="btn btn-primary door-go"
+                disabled={connecting}
+              >
+                {connecting ? tr('door.connecting') : tr('door.connect')}
+              </button>
+
+              <p className="door-foot">
+                {tr('door.demoAsk')}{' '}
+                <button type="button" className="btn btn-link" onClick={onDemo}>
+                  {tr('door.demo')}
+                </button>
+              </p>
+            </form>
+          </section>
+        </div>
+      </div>
+
+      {settingsOpen && (
+        <SettingsSheet
+          theme={theme}
+          onTheme={onTheme}
+          locale={locale}
+          onLocale={onLocale}
+          display={display}
+          onDisplay={onDisplay}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </main>
   );
 }

@@ -34,6 +34,7 @@ describe('readDisplay', () => {
       order: 'alpha',
       layout: 'tabs',
       notify: true,
+      startup: 'default',
     });
   });
 
@@ -42,6 +43,7 @@ describe('readDisplay', () => {
       order: 'activity',
       layout: 'tabs',
       notify: false,
+      startup: 'default',
     });
     expect(readDisplay('{"notify":"no"}').notify).toBe(true);
   });
@@ -52,8 +54,13 @@ describe('readDisplay', () => {
     expect(readDisplay('{"order":42}')).toEqual(DEFAULT_DISPLAY);
   });
 
+  it('keeps the chosen opening server, and refuses one it does not know', () => {
+    expect(readDisplay('{"startup":"last"}').startup).toBe('last');
+    expect(readDisplay('{"startup":"primo"}').startup).toBe('default');
+  });
+
   it('round-trips what it writes', () => {
-    const chosen = { order: 'alpha', layout: 'grouped', notify: false } as const;
+    const chosen = { order: 'alpha', layout: 'grouped', notify: false, startup: 'last' } as const;
     expect(readDisplay(serialiseDisplay(chosen))).toEqual(chosen);
   });
 });

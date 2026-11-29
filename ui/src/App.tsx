@@ -28,7 +28,7 @@ import {
   withTopic,
 } from './topics';
 import type { TopicBook } from './topics';
-import { PUBLIC_SERVER } from './servers';
+import { LAST_KEY, openingServer } from './serverBook';
 import { openSocket } from './socket';
 import {
   dropRow,
@@ -55,8 +55,6 @@ import { systemLine } from './systemLine';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message, Room } from './types';
-
-const SERVER_KEY = 'tazzina.server';
 
 type Stage =
   | { at: 'door' }
@@ -131,9 +129,9 @@ export function App() {
       fromBrowser: navigator.language,
     }),
   );
-  const [server, setServer] = useState(
-    () => localStorage.getItem(SERVER_KEY) ?? PUBLIC_SERVER,
-  );
+  // The default entry is what the door opens on, not the last address used:
+  // somebody with two servers asked for one of them to be the one it starts on.
+  const [server, setServer] = useState(() => openingServer(display.startup));
   const [stage, setStage] = useState<Stage>({ at: 'door' });
   const [room, setRoom] = useState<Room>({ windows: [], messages: [] });
   /** `/me`'s badge: the number the server counts, not one this client adds up. */
@@ -869,11 +867,14 @@ export function App() {
       initialServer={server}
       theme={theme}
       onTheme={setTheme}
+      display={display}
+      onDisplay={setDisplay}
       locale={locale}
       onLocale={setLocaleState}
       onDemo={openDemo}
       onConnected={(identity, conversation, note, token) => {
-        localStorage.setItem(SERVER_KEY, identity.server);
+        // What «the last one used» means, written where the next launch reads it.
+        localStorage.setItem(LAST_KEY, identity.server);
         setServer(identity.server);
         networks.current = conversation?.networks ?? [];
         topics.current = parseBook(localStorage.getItem(TOPIC_KEY));

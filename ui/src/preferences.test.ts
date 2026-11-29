@@ -3,6 +3,7 @@ import { filterPreferences, INLINE_LIMIT, PREFERENCES, PREFERENCE_KEYS, usesMenu
 import { GROUPS } from './preferences';
 import { SETTING_ICONS } from './components/settingIcons';
 import { it as catalogIt, en as catalogEn } from './locales/shell';
+import { isTheme, THEMES } from './theme';
 import type { Key } from './i18n';
 
 // The screen's words live across six catalogs; the shell's are the ones this
@@ -15,7 +16,7 @@ describe('filterPreferences', () => {
   it('shows everything for an empty query, one section per group', () => {
     const sections = filterPreferences('', label);
     expect(sections.map((section) => section.group.id)).toEqual(GROUPS.map((group) => group.id));
-    expect(sections.flatMap((section) => section.preferences)).toHaveLength(2 + 2 + 1);
+    expect(sections.flatMap((section) => section.preferences)).toHaveLength(2 + 2 + 1 + 2);
   });
 
   it('matches the words of a row, of its note and of its choices', () => {
@@ -73,5 +74,14 @@ describe('the settings a screen draws', () => {
       if (preference.kind === 'choice') expect(preference.choices?.length).toBeGreaterThan(1);
       else expect(preference.choices).toBeUndefined();
     }
+  });
+
+  it('offers exactly the palettes the theme module knows, by their stored id', () => {
+    // A choice whose value is not a theme id applies the fallback palette in
+    // silence: the row would look chosen and the screen would not change.
+    const theme = PREFERENCES.find((preference) => preference.id === 'theme');
+    const values = (theme?.choices ?? []).map((choice) => choice.value);
+    expect(values).toEqual(THEMES.map((candidate) => candidate.id));
+    for (const value of values) expect(isTheme(value), value).toBe(true);
   });
 });
