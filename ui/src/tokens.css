@@ -39,7 +39,9 @@
 
   --text-primary: #f2f6fa;
   --text-secondary: #8fa2b5;
-  --text-tertiary: #6c7f93;
+  /* 11px timestamps and counts are text, not decoration: the tertiary ink
+     passes AA on the surfaces it is printed on in every palette. */
+  --text-tertiary: #8899ab;
   --text-on-accent: #ffffff;
   --text-on-outgoing: #ffffff;
   --own-link: #cfe4ff;
@@ -49,6 +51,9 @@
 
   --accent: #5288c1;
   --accent-hover: #649ad4;
+  /* The accent when it is the ink of a word, not a fill: the dot of the
+     wordmark has to pass AA on the canvas it sits on. */
+  --accent-ink: #6ba0d8;
   /* The fill a white label sits on: 4.65:1, where the accent itself is 3.7:1. */
   --accent-fill: #4877ad;
   --accent-fill-hover: #3f6899;
@@ -105,17 +110,21 @@
   --bubble-out: #eeffde;
 
   --text-primary: #1a2027;
-  --text-secondary: #6d7d8d;
-  --text-tertiary: #93a1ae;
+  /* 5.6:1 on --surface-raised, 4.8:1 on the canvas: the old #6d7d8d was 3.9:1
+     and every placeholder in this theme was an off-AA sentence. */
+  --text-secondary: #556575;
+  --text-tertiary: #586675;
   --text-on-accent: #ffffff;
   --text-on-outgoing: #1a2027;
   --own-link: #1d6fb8;
-  --own-meta: rgba(26, 32, 39, 0.58);
+  --own-meta: #67716a;
   --own-quote-author: #1d6fb8;
   --own-quote-text: rgba(26, 32, 39, 0.66);
 
   --accent: #3390ec;
   --accent-hover: #2b81d6;
+  /* 4.9:1 on the light canvas, where a 15px dot has to be read. */
+  --accent-ink: #1663ae;
   --accent-fill: #1b74c9;
   --accent-fill-hover: #1663ae;
   --danger-ink: #b3261e;
@@ -177,7 +186,7 @@
 
   --text-primary: #cfcfcf;
   --text-secondary: #8f8f8f;
-  --text-tertiary: #6b6b6b;
+  --text-tertiary: #949494;
   /* The accent is light in this skin, so ink on it has to be dark. */
   --text-on-accent: #0b0b0b;
   --text-on-outgoing: #f0f0f0;
@@ -188,9 +197,10 @@
 
   --accent: #7ec8e3;
   --accent-hover: #a2dcef;
+  --accent-ink: #7ec8e3;
   --accent-fill: #7ec8e3;
   --accent-fill-hover: #a2dcef;
-  --danger-ink: #e06c75;
+  --danger-ink: #f08a92;
   --accent-soft: rgba(126, 200, 227, 0.14);
   --accent-line: rgba(126, 200, 227, 0.4);
 
@@ -241,17 +251,18 @@
   --bubble-out: transparent;
 
   --text-primary: #24292e;
-  --text-secondary: #5f6a72;
-  --text-tertiary: #8a949b;
+  --text-secondary: #565f66;
+  --text-tertiary: #5a646b;
   --text-on-accent: #ffffff;
   --text-on-outgoing: #24292e;
   --own-link: #1f6f9f;
-  --own-meta: #6f7a81;
+  --own-meta: #66727a;
   --own-quote-author: #1f6f9f;
   --own-quote-text: #5f6a72;
 
   --accent: #1f6f9f;
   --accent-hover: #185a82;
+  --accent-ink: #1a5f88;
   --accent-fill: #1f6f9f;
   --accent-fill-hover: #185a82;
   --danger-ink: #b3322f;
@@ -310,7 +321,7 @@
 
   --text-primary: #f5f5f7;
   --text-secondary: #a3a3ac;
-  --text-tertiary: #797982;
+  --text-tertiary: #95959f;
   --text-on-accent: #ffffff;
   --text-on-outgoing: #ffffff;
   --own-link: #eaf3ff;
@@ -320,6 +331,7 @@
 
   --accent: #0a84ff;
   --accent-hover: #3f9dff;
+  --accent-ink: #5aa9ff;
   --accent-fill: #0a6ce0;
   --accent-fill-hover: #085cbf;
   --danger-ink: #ff7a72;
@@ -380,7 +392,7 @@
 
   --text-primary: #1d1d1f;
   --text-secondary: #6b6b70;
-  --text-tertiary: #8a8a90;
+  --text-tertiary: #6b6b70;
   --text-on-accent: #ffffff;
   --text-on-outgoing: #ffffff;
   --own-link: #eaf3ff;
@@ -390,6 +402,7 @@
 
   --accent: #007aff;
   --accent-hover: #0069e0;
+  --accent-ink: #0058b8;
   --accent-fill: #0066d6;
   --accent-fill-hover: #0057b8;
   --danger-ink: #d70015;

@@ -35,9 +35,15 @@ const DEFAULT_KEY = 'tazzina.server.default';
  * their own is not looking at an empty form. Neither is privileged: the field
  * is the truth, and anything typed is remembered like these two.
  */
+export const PUBLIC_SERVER: ServerEntry = {
+  id: 'irc.sindro.me',
+  name: 'sindro.me',
+  url: 'https://irc.sindro.me',
+};
+
 export const SEED: readonly ServerEntry[] = [
   { id: 'grappa.kerd.dedyn.io', name: 'Primo', url: 'https://grappa.kerd.dedyn.io' },
-  { id: 'irc.sindro.me', name: 'sindro.me', url: 'https://irc.sindro.me' },
+  PUBLIC_SERVER,
 ];
 
 /** A private address, where TLS is the exception rather than the rule. */

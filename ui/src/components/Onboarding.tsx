@@ -6,7 +6,7 @@ import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
-import { blamesAddress, explain } from '../doorError';
+import { blamesAddress, explain, PROBE_SECONDS } from '../doorError';
 import type { Locale } from '../i18n';
 import {
   CheckIcon,
@@ -46,6 +46,7 @@ const CREDENTIALS: Credential[] = ['token', 'password'];
 import { ServerMenu } from './ServerMenu';
 import { SettingsSheet } from './SettingsSheet';
 import { addServer as keepServer } from '../serverBook';
+import { PUBLIC_SERVER } from '../servers';
 
 /** The reveal button names the field it is about to unmask, not "the secret". */
 type SecretLabel = 'door.passwordShow' | 'door.passwordHide' | 'door.tokenShow' | 'door.tokenHide';
@@ -84,7 +85,8 @@ export function Onboarding({
   // The secret is written once, blind, and then never again: being able to read
   // back what the keyboard actually produced is not a preference.
   const [revealed, setRevealed] = useState(false);
-  const [probeResult, setProbeResult] = useState<string | null>(null);
+  // The answer, not its sentence: the chip has to flip language with the door.
+  const [probeResult, setProbeResult] = useState<{ version: string; protocol: number } | null>(null);
   // Which address the chip on screen describes: an answer about another address
   // is not shown next to this one, and the same address is not asked twice.
   const [probed, setProbed] = useState<string | null>(null);
@@ -103,20 +105,29 @@ export function Onboarding({
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The field that stopped the login, named while it is still empty: a caret
   // that jumps is the right ending, but silence is not an answer.
-  const [missing, setMissing] = useState<'identifier' | 'secret' | null>(null);
+  const [missing, setMissing] = useState<'address' | 'identifier' | 'secret' | null>(null);
   const [connecting, setConnecting] = useState(false);
   const serverInput = useRef<HTMLInputElement | null>(null);
+  // The probe in flight, so the reader can stop it; and two flags it needs to
+  // tell a timeout from a cancellation when the rejection arrives.
+  const probeAbort = useRef<AbortController | null>(null);
+  const probeTimedOut = useRef(false);
+  const cancelled = useRef(false);
   const identifierInput = useRef<HTMLInputElement | null>(null);
   const secretInput = useRef<HTMLInputElement | null>(null);
 
+  const normalise = (value: string) => value.trim().replace(/\/+$/, '');
   const addressBad = problem !== null && blamesAddress(problem);
+  const addressMissing = missing === 'address' && normalise(server).length === 0;
   const identifierMissing = missing === 'identifier' && identifier.length === 0;
   const secretMissing = missing === 'secret' && secret.length === 0;
-  const missingText = identifierMissing
-    ? tr('door.missingIdentifier')
-    : secretMissing
-      ? tr(credential === 'token' ? 'door.missingToken' : 'door.missingSecret')
-      : null;
+  const missingText = addressMissing
+    ? tr('door.missingAddress')
+    : identifierMissing
+      ? tr('door.missingIdentifier')
+      : secretMissing
+        ? tr(credential === 'token' ? 'door.missingToken' : 'door.missingSecret')
+        : null;
   // `tr`, not `t`: the module-level language changes one render after this one,
   // and an error left on screen has to flip with the rest of the door.
   const error = problem === null ? null : explain(problem, server, tr);
@@ -130,36 +141,70 @@ export function Onboarding({
     serverInput.current?.select();
   }, [problem, problemFrom]);
 
-  const normalise = (value: string) => value.trim().replace(/\/+$/, '');
   // Anything with a dot, a colon or a slash is meant as an address; a word being
   // typed is not, and the door must not check «h» the moment it is left.
   const looksLikeAddress = (value: string) => /[.:/]/.test(value) && value.length >= 8;
 
+  /** The field a good address is worth: the one the reader was about to type. */
+  function advanceFromAddress() {
+    (credential === 'password' ? identifierInput : secretInput).current?.focus();
+  }
+
   // The address check is a line of text, not a button: an address proves itself
   // when the field is left, and `quiet` is for the first render, where a
   // pre-filled address must not shout before anyone has typed.
-  async function checkAddress(target: string, quiet = false) {
+  //
+  // `advance` is Enter: a reader who typed an address and pressed it is done
+  // with that field, and the address that already answered needs no second
+  // question — the caret moves either way.
+  async function checkAddress(target: string, quiet = false, advance = false) {
     const base = normalise(target);
-    if (probing || connecting || base === probed || !looksLikeAddress(base)) return;
+    if (probing || connecting || !looksLikeAddress(base)) return;
+    if (base === probed) {
+      if (advance && !addressBad) advanceFromAddress();
+      return;
+    }
     // The old verdict goes before the question is asked: a green line about the
     // server you just left is worse than no line at all.
     setProbeResult(null);
     setProbing(true);
     if (!quiet) setProblem(null);
+    // The question gets a deadline: an address that never answers is news, and
+    // «Verifico…» forever is not an answer. The controller also gives the
+    // reader a way out of the wait.
+    const controller = new AbortController();
+    probeAbort.current = controller;
+    const deadline = setTimeout(() => {
+      controller.abort();
+      probeTimedOut.current = true;
+    }, PROBE_SECONDS * 1000);
     try {
-      const info = await probe(base);
-      setProbeResult(tr('door.probeChip', { version: info.version, protocol: info.protocol }));
+      const info = await probe(base, controller.signal);
+      setProbeResult({ version: info.version, protocol: info.protocol });
       setProbed(base);
+      if (advance) advanceFromAddress();
     } catch (failure) {
       setProbeResult(null);
       setProbed(null);
-      if (!quiet) {
-        setProblem(failure);
+      // A cancelled probe is the reader's own doing: it clears the line and
+      // blames nobody.
+      if (!quiet && !cancelled.current) {
+        setProblem(probeTimedOut.current ? new Error(`timeout after ${PROBE_SECONDS}s`) : failure);
         setProblemFrom('probe');
       }
     } finally {
+      clearTimeout(deadline);
+      probeTimedOut.current = false;
+      cancelled.current = false;
+      if (probeAbort.current === controller) probeAbort.current = null;
       setProbing(false);
     }
+  }
+
+  /** The reader changes their mind about an address they no longer want asked. */
+  function cancelProbe() {
+    cancelled.current = true;
+    probeAbort.current?.abort();
   }
 
   // Once, on the address the door was opened with: a live instance answers with
@@ -185,7 +230,7 @@ export function Onboarding({
     // field still empty is not an error, it is a jump to the field that is
     // missing — a greyed slab is a worse answer than a caret in the right place.
     if (normalise(server).length === 0) {
-      setMissing(null);
+      setMissing('address');
       serverInput.current?.focus();
       return;
     }
@@ -325,7 +370,7 @@ export function Onboarding({
             </header>
 
             <form className="door-form" onSubmit={onConnect}>
-              <label className={`field ${addressBad ? 'is-invalid' : ''}`}>
+              <label className={`field ${addressBad || addressMissing ? 'is-invalid' : ''}`}>
                 <span className="field-label">{tr('door.server')}</span>
                 <div className="input-shell">
                   <GlobeIcon size={17} className="input-icon" />
@@ -339,6 +384,7 @@ export function Onboarding({
                       // for, and an error about the old one is no longer news.
                       setProbeResult(null);
                       setProbed(null);
+                      setMissing(null);
                       if (problemFrom === 'probe' || addressBad) {
                         setProblem(null);
                         setProblemFrom(null);
@@ -348,7 +394,11 @@ export function Onboarding({
                     // per character would hammer a server we are not logged into.
                     onBlur={() => void checkAddress(server)}
                     onKeyDown={(event) => {
-                      if (event.key === 'Enter') void checkAddress(server);
+                      if (event.key !== 'Enter') return;
+                      // Not the form's submit: an address is settled before the
+                      // credential is typed, and Enter here means «done with this».
+                      event.preventDefault();
+                      void checkAddress(server, false, true);
                     }}
                     placeholder="https://irc.example.org"
                     spellCheck={false}
@@ -358,12 +408,19 @@ export function Onboarding({
                   <ServerMenu current={server} onSelect={pickServer} />
                 </div>
                 {probeResult !== null && !addressBad ? (
-                  <small className="probe-chip">
+                  // `role="status"`: the one good news of this screen has to be
+                  // announced, not only drawn.
+                  <small className="probe-chip" role="status">
                     <CheckIcon size={14} />
-                    {probeResult}
+                    {tr('door.probeChip', probeResult)}
                   </small>
                 ) : probing ? (
-                  <small>{tr('door.probing')}</small>
+                  <small className="probe-wait" role="status">
+                    {tr('door.probing')}
+                    <button type="button" className="probe-cancel" onClick={cancelProbe}>
+                      {tr('door.probeCancel')}
+                    </button>
+                  </small>
                 ) : (
                   <small>
                     {tr('door.serverHint.before')}
@@ -374,6 +431,21 @@ export function Onboarding({
               </label>
 
               {addressBad && alert}
+
+              {/* The column promises «il tuo, o uno pubblico»: here is the
+                  public one, as a click that fills the field and probes it. */}
+              {!addressBad && (
+                <p className="door-public">
+                  {tr('door.publicAsk')}
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => pickServer(PUBLIC_SERVER.url)}
+                  >
+                    {PUBLIC_SERVER.name}
+                  </button>
+                </p>
+              )}
 
               <div className="door-divider" role="separator" />
 
@@ -451,7 +523,7 @@ export function Onboarding({
                         ? tr('door.tokenPlaceholder')
                         : tr('door.passwordPlaceholder')
                     }
-                    autoComplete="current-password"
+                    autoComplete={credential === 'token' ? 'off' : 'current-password'}
                     spellCheck={false}
                   />
                   <button

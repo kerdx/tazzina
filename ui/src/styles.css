@@ -81,8 +81,10 @@
   letter-spacing: -0.01em;
 }
 
+/* A word of accent ink, not a fill: `--accent-ink` is the accent adjusted to the
+   ground it sits on, because the dot of the wordmark is 15px of text. */
 .dot {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .status-chip {
@@ -137,7 +139,7 @@
   font-size: var(--font-11);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
 }
 
@@ -163,7 +165,7 @@
 }
 
 .icon-button.is-on {
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
 }
 
@@ -306,7 +308,7 @@ kbd {
 }
 
 .folders button.is-on {
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
 }
 
@@ -392,6 +394,13 @@ kbd {
   outline: none;
 }
 
+/* The detector's one real finding: without this the placeholder is the
+   browser's #757575, 3.5:1 on the dark panel. */
+.settings-search input::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
+}
+
 .settings-close {
   height: 28px;
   padding: 0 10px;
@@ -446,7 +455,7 @@ kbd {
 
 .settings-rail button.is-on .setting-icon,
 .settings-block h3 .setting-icon {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .settings-rail button:hover {
@@ -619,8 +628,9 @@ kbd {
 }
 
 .settings-choices button.is-on {
-  background: var(--accent);
-  border-color: var(--accent);
+  /* The fill, not the accent: white on `--accent` is 3.3:1 in the light theme. */
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--text-on-accent);
   font-weight: 600;
 }
@@ -659,7 +669,7 @@ kbd {
 
 .settings-switch.is-on .settings-switch-track {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: var(--accent-ink);
 }
 
 .settings-switch.is-on .settings-switch-knob {
@@ -674,7 +684,9 @@ kbd {
   padding: var(--space-3) var(--space-5);
   border-top: 1px solid var(--divider);
   font-size: var(--font-12);
-  color: var(--text-tertiary);
+  /* Secondary: the foot is a sentence to read, not a watermark — at tertiary it
+     was 2.6:1 on the light theme's panel. */
+  color: var(--text-secondary);
 }
 
 .settings-foot-note {
@@ -828,8 +840,10 @@ kbd {
 }
 
 .unread.is-mention {
+  /* The fill, not the accent: a mention count is 11px of white, and white on
+     `--accent` is 3.3:1 in the light theme. */
   color: var(--text-on-accent);
-  background: var(--accent);
+  background: var(--accent-fill);
 }
 
 .list-empty {
@@ -940,7 +954,7 @@ kbd {
 
 .chat-topic .chan,
 .chat-topic a {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .chat-topic-none {
@@ -1156,7 +1170,7 @@ kbd {
   align-items: center;
   gap: var(--space-2);
   margin: var(--space-3) 0;
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: var(--font-12);
 }
 
@@ -1290,7 +1304,7 @@ kbd {
 }
 
 .bubble-text a {
-  color: var(--accent);
+  color: var(--accent-ink);
   text-decoration: none;
 }
 
@@ -1304,7 +1318,7 @@ kbd {
 
 /* A channel name in a message: reachable, not underlined like a link. */
 .chan {
-  color: var(--accent);
+  color: var(--accent-ink);
   cursor: context-menu;
   border-radius: 4px;
 }
@@ -1358,7 +1372,7 @@ kbd {
 .quote-author {
   font-size: var(--font-12);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .bubble.is-own .quote-author {
@@ -1550,7 +1564,7 @@ kbd {
 
 .reply-body strong {
   font-size: var(--font-12);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .reply-body span {
@@ -1690,8 +1704,8 @@ kbd {
 }
 
 .rail-tabs button.is-on {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
+  color: var(--accent-ink);
+  border-bottom-color: var(--accent-ink);
 }
 
 .tab-count {
@@ -2013,7 +2027,7 @@ kbd {
   font-family: var(--font-mono);
   font-size: var(--font-11);
   text-align: center;
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
 }
 
@@ -2204,7 +2218,7 @@ kbd {
 
 .door-points svg {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* The brand half sits on the canvas, not on a card, and the canvas is darker in
@@ -2270,7 +2284,9 @@ kbd {
   margin-block: var(--space-1);
 }
 
-.door-go {
+/* Two classes, because `.btn` sets 40px later in this file: the door's primary
+   action is the one button a thumb has to hit, and it is 44. */
+.door-form .door-go {
   width: 100%;
   height: 44px;
   font-size: var(--font-14);
@@ -2367,12 +2383,28 @@ kbd {
    server it actually is. */
 .server-row {
   display: grid;
-  gap: 1px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
   padding: 6px var(--space-2);
   text-align: left;
   border-radius: var(--radius-sm);
   cursor: pointer;
+}
+
+/* The name over the host, and the word «avvio» beside them: the word is what
+   survives a screenshot in black and white, where the pin is a grey dot. */
+.server-line {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.server-badge {
+  font-size: var(--font-11);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .server-name,
@@ -2398,7 +2430,7 @@ kbd {
 }
 
 .server-list li.is-on .server-name {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* The tick that says «the door starts here», and the cross that drops a row:
@@ -2421,7 +2453,7 @@ kbd {
 }
 
 .server-flag.is-on {
-  color: var(--accent);
+  color: var(--accent-ink);
   background: var(--accent-soft);
 }
 
@@ -2450,7 +2482,9 @@ kbd {
 
 .server-row-text {
   display: grid;
-  gap: 1px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
   padding: 7px var(--space-3);
 }
@@ -2522,13 +2556,31 @@ kbd {
 }
 
 /* One column before the brand panel gets squeezed: the form is what a reader
-   came for. */
+   came for. The panel folds into a line instead of vanishing — the cup and the
+   sentence are the only place this window says what the program is. */
 @media (max-width: 1000px) {
   .door-panels {
     grid-template-columns: minmax(0, 408px);
+    gap: var(--space-4);
     padding: var(--space-4);
   }
   .door-art {
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: center;
+    gap: var(--space-3);
+    overflow: visible;
+  }
+  .door-icon {
+    width: 40px;
+    height: 40px;
+  }
+  .door-tagline {
+    max-width: none;
+    font-size: var(--font-15);
+  }
+  .door-lead,
+  .door-points {
     display: none;
   }
   .door-top {
@@ -2593,7 +2645,7 @@ kbd {
   background: none;
   color: var(--text-primary);
   font-size: var(--font-13);
-  caret-color: var(--accent);
+  caret-color: var(--accent-ink);
 }
 
 /* The browser's own greys belong to no palette: the placeholder keeps the same
@@ -2652,7 +2704,7 @@ kbd {
 }
 
 .input-reveal[aria-pressed='true'] {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .input-reveal:focus-visible {
@@ -2751,6 +2803,53 @@ kbd {
   color: var(--success);
 }
 
+/* A question with a deadline: the wait says so, and can be called off. */
+.probe-wait {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--font-11);
+  color: var(--text-secondary);
+}
+
+.probe-cancel {
+  padding: 0;
+  font-size: var(--font-11);
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--divider-strong);
+}
+
+.probe-cancel:hover {
+  color: var(--text-primary);
+}
+
+/* The promise of a public instance, made where the address is typed. */
+/* One sentence with a word to press inside it: flex would put the button on a
+   line of its own the moment the text filled the width. */
+.door-public {
+  margin-top: calc(var(--space-1) * -1);
+  font-size: var(--font-11);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.door-public .btn-link {
+  display: inline;
+  padding: 0;
+  font-size: var(--font-11);
+  color: var(--accent-ink);
+  text-decoration-color: currentColor;
+}
+
+
+/* The field that is wrong has already been explained: the hint underneath is
+   the same advice in another register, and two voices at once is noise. */
+.field.is-invalid > small {
+  display: none;
+}
+
 .segmented {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2773,6 +2872,13 @@ kbd {
   color: var(--text-primary);
   background: var(--surface);
   box-shadow: var(--shadow-1);
+}
+
+/* The selected pill and the focused pill were the same drawing: a keyboard
+   reader could not tell «the group is here» from «this is the choice». */
+.segmented button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .alert {

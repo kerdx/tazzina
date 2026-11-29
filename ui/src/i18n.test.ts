@@ -39,6 +39,17 @@ describe('catalogs', () => {
     }
   });
 
+  it('leaves no Italian sentence in the English catalogue of the door', () => {
+    // `tazzina`, `Token`, `Password` are the same word in both languages; any
+    // other identical value is a translation that never happened — which is how
+    // the password field once said «la tua password» in English.
+    const sameWord = new Set(['door.wordmark', 'door.tokenLabel', 'door.passwordLabel']);
+    for (const [key, italian] of Object.entries(door.it)) {
+      if (sameWord.has(key)) continue;
+      expect((door.en as Record<string, string>)[key], `${key} is still Italian`).not.toBe(italian);
+    }
+  });
+
   it('has no empty text, so no row can render blank', () => {
     for (const area of AREAS) {
       for (const [key, text] of Object.entries(area.it)) {

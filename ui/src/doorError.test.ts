@@ -70,6 +70,16 @@ describe('explain', () => {
     expect(detail).toBeUndefined();
   });
 
+  it('says an address ran out of time instead of dressing the abort up', () => {
+    // What an `AbortController` deadline produces: the door's own sentence, not
+    // the browser's «The user aborted a request».
+    const { text } = explain(new Error('timeout after 8s'), 'http://192.0.2.1:4000');
+    expect(text).toBe(
+      translateFor('it', 'door.errorTimeout', { host: '192.0.2.1:4000', seconds: 8 }),
+    );
+    expect(text).not.toContain('abort');
+  });
+
   it('speaks the language the reader chose', () => {
     setLocale('en');
     expect(explain(new Error(nodata), 'https://grappa.example.org').text).toBe(
@@ -87,5 +97,11 @@ describe('blamesAddress', () => {
     expect(blamesAddress(new Error('http 401'))).toBe(false);
     expect(blamesAddress(new Error('403 client_token_scope'))).toBe(false);
     expect(blamesAddress(new Error('invalid address: relative URL'))).toBe(false);
+  });
+
+  it('blames an address that never answered', () => {
+    // A timeout is not a refusal: the field has to take the blame, or the same
+    // dead address is submitted again.
+    expect(blamesAddress(new Error('timeout after 8s'))).toBe(true);
   });
 });

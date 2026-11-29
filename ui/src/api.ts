@@ -29,13 +29,20 @@ function invoke(): Invoke | null {
   return internals?.invoke ?? null;
 }
 
-async function call<T>(command: string, args: Record<string, unknown>): Promise<T> {
+async function call<T>(
+  command: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
   const tauri = invoke();
+  // Rust has no cancellation to hand back: the caller stops waiting, the command
+  // finishes on its own. A browser request is cancelled outright.
   if (tauri) return (await tauri(command, args)) as T;
   const response = await fetch(`/dev/${command}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(args),
+    signal,
   });
   const body = (await response.json()) as T & { error?: string };
   if (!response.ok || body?.error) {
@@ -44,7 +51,8 @@ async function call<T>(command: string, args: Record<string, unknown>): Promise<
   return body;
 }
 
-export const probe = (server: string) => call<Probe>('probe', { server });
+export const probe = (server: string, signal?: AbortSignal) =>
+  call<Probe>('probe', { server }, signal);
 
 export const login = (server: string, identifier: string, password: string) =>
   call<LoginReply>('login', { server, identifier, password });

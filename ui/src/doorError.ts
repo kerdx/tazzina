@@ -41,6 +41,8 @@ export function explain(problem: unknown, server: string, say: Say = t): Explana
       return { text: say('door.errorDns', { host }), detail: raw };
     case 'unreachable':
       return { text: say('door.errorUnreachable', { host }), detail: raw };
+    case 'timeout':
+      return { text: say('door.errorTimeout', { host, seconds: PROBE_SECONDS }), detail: raw };
     case 'rejected':
       return { text: say('door.errorRejected', {}), detail: raw };
     case 'scope':
@@ -60,10 +62,18 @@ export function explain(problem: unknown, server: string, say: Say = t): Explana
  */
 export function blamesAddress(problem: unknown): boolean {
   const kind = kindOf(textOf(problem));
-  return kind === 'nodata' || kind === 'dns' || kind === 'unreachable';
+  return kind === 'nodata' || kind === 'dns' || kind === 'unreachable' || kind === 'timeout';
 }
 
-type Kind = 'nodata' | 'dns' | 'unreachable' | 'rejected' | 'scope' | 'other';
+/**
+ * How long an address has to answer before the door stops asking.
+ *
+ * Eight seconds is longer than a slow handshake and shorter than a reader's
+ * patience: past that the honest answer is «not yet», not a spinner forever.
+ */
+export const PROBE_SECONDS = 8;
+
+type Kind = 'nodata' | 'dns' | 'unreachable' | 'timeout' | 'rejected' | 'scope' | 'other';
 
 function textOf(problem: unknown): string {
   return problem instanceof Error ? problem.message : String(problem);
@@ -76,6 +86,10 @@ function kindOf(text: string): Kind {
   if (/dns error|failed to lookup|name or service not known|name resolution/i.test(text)) {
     return 'dns';
   }
+  // Before the generic failures: a request that ran out of time is not a
+  // refusal, and the advice differs — one is «switch it on», the other «it
+  // answered too late, or never».
+  if (/timeout|timed out|aborterror|the user aborted/i.test(text)) return 'timeout';
   if (/failed to fetch|networkerror|load failed|error sending request|connection refused/i.test(text)) {
     return 'unreachable';
   }

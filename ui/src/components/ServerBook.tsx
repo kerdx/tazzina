@@ -31,11 +31,16 @@ export function ServerBook() {
           {book.list.map((entry) => (
             <li key={entry.id} className={entry.id === ticked ? 'is-ticked' : ''}>
               <span className="server-row-text">
-                <span className="server-name">{entry.name}</span>
-                {/* An entry named after its own host would print the same line
-                    twice: the row shows the host only when it adds something. */}
-                {entry.name !== hostOf(entry.url) && (
-                  <span className="server-host">{hostOf(entry.url)}</span>
+                <span className="server-line">
+                  <span className="server-name">{entry.name}</span>
+                  {/* An entry named after its own host would print the same
+                      line twice: the host shows only when it adds something. */}
+                  {entry.name !== hostOf(entry.url) && (
+                    <span className="server-host">{hostOf(entry.url)}</span>
+                  )}
+                </span>
+                {entry.id === ticked && (
+                  <span className="server-badge">{tr('door.servers.pinned')}</span>
                 )}
               </span>
               <button

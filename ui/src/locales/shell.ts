@@ -26,7 +26,7 @@ export const it = {
   'shell.group.servers': 'Server',
   'shell.pref.servers': 'Server salvati',
   'shell.pref.servers.note':
-    'La spunta dice dove l’app si apre. Le password non vengono mai salvate.',
+    'La spilla segna il server preferito. Le password non vengono mai salvate.',
   'shell.startup.title': 'All’avvio',
   'shell.startup.note': 'Su quale indirizzo parte la porta.',
   'shell.startup.default.label': 'Il server con la spunta',
@@ -94,7 +94,7 @@ export const en: Record<keyof typeof it, string> = {
   'shell.group.list': 'Conversations',
   'shell.group.servers': 'Servers',
   'shell.pref.servers': 'Saved servers',
-  'shell.pref.servers.note': 'The tick is where the app opens. Passwords are never stored.',
+  'shell.pref.servers.note': 'The pin marks the preferred server. Passwords are never stored.',
   'shell.startup.title': 'On launch',
   'shell.startup.note': 'Which address the door opens on.',
   'shell.startup.default.label': 'The server with the tick',

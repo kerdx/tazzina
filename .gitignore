@@ -6,3 +6,6 @@
 .DS_Store
 /node_modules
 /src-tauri/gen
+
+# `tsc -b` writes this next to the project it built
+ui/tsconfig.tsbuildinfo

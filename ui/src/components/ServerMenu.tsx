@@ -153,10 +153,17 @@ export function ServerMenu({ current, onSelect }: Props) {
                       setOpen(false);
                     }}
                   >
-                    <span className="server-name">{entry.name}</span>
-                    {/* A row named after its own host would say it twice. */}
-                    {entry.name !== hostOf(entry.url) && (
-                      <span className="server-host">{hostOf(entry.url)}</span>
+                    <span className="server-line">
+                      <span className="server-name">{entry.name}</span>
+                      {/* A row named after its own host would say it twice. */}
+                      {entry.name !== hostOf(entry.url) && (
+                        <span className="server-host">{hostOf(entry.url)}</span>
+                      )}
+                    </span>
+                    {/* The row the app starts on says so in a word: a pin is a
+                        shape, and a shape alone is still only a colour. */}
+                    {entry.id === ticked && (
+                      <span className="server-badge">{tr('door.servers.pinned')}</span>
                     )}
                   </button>
                   <button
