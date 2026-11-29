@@ -17,6 +17,9 @@ Read directly for this file, never quoted from memory:
   thread. The tree was being edited while it was read, so every tazzina claim names the
   file and function it rests on, and each was re-checked against that minute's code.
 - `docs/STATE.md` for what the project already knows about itself.
+- **§5 only**: the `cicchetto/src` tree of `vjt/grappa-irc` at `main`, read on 2026-11-29, plus
+  `NON-GOALS.md` and the root `README.md` (its principles 7–9). Every row names the file that
+  earns it; nothing is quoted from a screenshot or a memory.
 
 Two rules. **"What tazzina does today" is read off the code**, and a capability that exists
 in the library with no UI path reaching it says so. **No shape is guessed**: where the
@@ -241,3 +244,84 @@ Two consequences for the client, both now implemented:
 - `ui/src/members.ts::actionsFor` returns the fixed row list with `enabled` per row, and
   `ui/src/components/ProfileRail.tsx` opens it on `contextmenu` at the pointer, with the
   row's own corner for Enter and Space.
+
+## 5. What cicchetto has, and what we do about it
+
+The question this section answers, in the words it was asked in: *if cicchetto has a feature, do
+we have to have it too?* No — not as a rule, and not as a score. cicchetto is the reference
+client, so it is a **source of decisions**, never a checklist. Three questions decide a row, and a
+"no" anywhere means no row in this client and a reason in the last column:
+
+1. **Would a reader meet its absence as a wall?** Not "would it be nice": is there a thing a hand
+   reaches for and does not find.
+2. **Is it the client's job at all?** `NON-GOALS.md` refuses things at the server; this build
+   refuses things it measured (`PARITY` §4, CTCP: `400`, so no row rather than a row that fails);
+   and admin is unreachable by design (`403 client_token_scope`, §0).
+3. **Can the acquisition be verified?** A claim that cannot be reproduced with a command in
+   `STATE.md` §9 is not ready to be a row here.
+
+Two facts about the reference client shape the whole table. It is **also the server's admin
+console** — ten files under `cicchetto/src/admin/` — and it is **a PWA**, so a good part of its
+surface exists because a browser needs it. Neither transfers, and neither is laziness on our side.
+
+### 5a. Writing, and reading a thread
+
+| feature | cicchetto (where) | tazzina today | verdict |
+|---|---|---|---|
+| Tab completion of nicks and commands | `lib/tabCompletion.ts`, `SubjectAutocomplete.tsx` | nothing: the composer sends what is typed, `slash.ts` parses only known commands | **take it, S** — the first thing a hand misses |
+| A command menu over the composer | `CommandMenu.tsx` | `slash.ts` + a `/help` row in the thread | have, in another shape |
+| Quote a row into the composer | `lib/addQuote.ts` | a quote is *drawn* when a row carries `replyTo` (`bubble-quote` in `MessageList.tsx`); no action fills one into the composer | later, S |
+| Draft recalled with the up arrow | `lib/compose.ts` | nothing | later, S |
+| Thread search | — | `Ctrl/⌘+F`, `search.ts` | ours, and it is not in this table's source |
+
+### 5b. Windows, channels and people
+
+| feature | cicchetto (where) | tazzina today | verdict |
+|---|---|---|---|
+| Channel directory, featured list, join from it | `DirectoryPane.tsx` (`GET /directory`, `/featured`) | nothing; `/list` answers that *IRC* has no such verb, which says nothing about grappa's route | **take it, M** — today a channel you do not already know is unreachable |
+| WHOIS as a card in the thread | `WhoisCard.tsx` | done: `Command::Whois` → `whois_bundle` folded by `live.ts` → a card in the thread where the question was asked (`components/WhoisCard.tsx`), §4 | have |
+| WHOWAS | `WhowasCard.tsx` | nothing | **take it, S** |
+| Ban list window | `BanlistModal.tsx` | nothing: the `banlist` verb is documented in `CLIENT_PROTOCOL` §5c and no file in `ui/` or `crates/` names it | **take it, S** |
+| WHO / LUSERS / USERS | `WhoModal.tsx`, `LusersCard.tsx` | nothing | later, S each |
+| NAMES and MODE dialogs | `NamesModal.tsx`, `ModeModal.tsx` | `/names` writes the list the client already holds; `/mode` is a verb | later, S |
+| Ignore list as settings | `IgnoresSettings.tsx` | nothing | later, S |
+| Watchlist (notify on a nick) | `WatchlistsSettings.tsx`, `notify_list` | nothing; `notify_list` appears only in a CLI comment | later, M |
+| Mentions digest window | `MentionsWindow.tsx`, `mentions_bundle` | a counter and a desktop toast, no digest | later, M |
+| Archive pane | `ArchiveModal.tsx`, `archive_changed` | `archive_changed` classified and dropped | later, M |
+| Umode dialog | `UmodeModal.tsx`, `lib/umodes.ts` | nothing; `umode_changed` is not classified | later, S |
+| Peer-away banner | `PeerAwayBanner.tsx` | the away text exists inside a WHOIS answer only (`rail.whois.away`) | later, S |
+| Closing a window by hand | `lib/windowClose.ts` | a window leaves only by being parted | later, S |
+| Read cursor advanced on focus-leave and browser blur | `README`, "read state is server-owned" | written per row while the window is read and visible (STATE §5.26) | **keep ours** — same server cursor, and ours is the one with the bug already paid for |
+| Menu rows disabled by rank | `UserContextMenu.tsx` | every row live, with the reason in its title (`f0fcb99`) | **keep ours** — a belief goes stale, and a grey row costs the channel |
+
+### 5c. Media, account, shell
+
+| feature | cicchetto (where) | tazzina today | verdict |
+|---|---|---|---|
+| Upload a file and share the link | `DropUploadZone.tsx`, `lib/uploadOrchestrator.ts` (`POST /api/uploads`) | nothing: `rest.rs` has no upload, and the paperclip says so instead of doing nothing | **take it, L** |
+| Media opened by click, never in the scrollback | `MediaViewerModal.tsx` (README principle 7) | nothing to open yet; the rule is already this project's (`STATE` §4.8) | comes with the upload |
+| Client-side video transcode before upload | `lib/videoTranscode.ts` | nothing | **never** — the wire stays text, and a transcode pipeline is a media app |
+| Read-aloud and dictation | `AudioDock.tsx`, `AudioMiniPlayer.tsx` (README principle 9) | nothing | **never, by us** — a desktop already has a screen reader and dictation; per-app voice is a second, worse one |
+| Themes from the server | `ThemeGallery.tsx`, `lib/themesApi.ts` | six local palettes, one persisted id (STATE §4.9) | **never** — the palette is the contract between skins, and it is not a server's to send |
+| Avatar upload and profile edit | `PUT /avatar`, `PATCH /profile` | synthetic monograms from the window name | later, M |
+| Perform, aliases, vhost | `PerformSettings.tsx`, `AliasSettings.tsx`, `VhostSettingsPage.tsx` | nothing | later, S each — one `PATCH` per screen |
+| TOTP on the door | `TotpSettings.tsx` | `202 two_factor_required` surfaces as an error, so a second-factor account needs a token minted elsewhere | **take it, S** — it is the first thing that blocks a real account |
+| Passkeys, registration, recovery | `PasskeySettings.tsx`, `RegistrationWizardModal.tsx`, `RecoverModal.tsx` | nothing | later: a token or a password is enough until there is a public instance |
+| Share a session (`share_token`) | `ShareSessionModal.tsx` | nothing | later, S |
+| Receive a DCC offer | (server side, `NON-GOALS.md` since #2089) | `dcc_offer` classified and dropped, so the hold expires unanswered | later, M |
+| Encrypted queries | `EncryptedChatPane.tsx`, `lib/e2e/*` (vodozemac in wasm) | nothing | the one **L** that changes what the product is (STATE §7.8) |
+| Admin console | `admin/*` (ten files) | nothing | **never** — `/admin/*` answers `403 client_token_scope` to a per-client token; a third-party client cannot reach it by design |
+| Service worker, install splash, CRT splash, matrix rain, swipe recall, touch gestures, viewport hacks | `service-worker.ts`, `InstallSplash.tsx`, `CrtSplash.tsx`, `MatrixRain.tsx`, `lib/swipeRecall.ts`, `lib/touchGesture.ts`, `lib/viewportHeight.ts` | nothing | **never** — a native window is not installed, has no thumb, and needs no splash |
+| A mention while the window is closed | README principle 8: browser push, or nothing | the tray plus a native notification | have, by another door |
+
+### 5d. What this changes now
+
+Three rows are **S** and each of them is a wall a hand meets today: Tab completion, WHOWAS and the
+ban list, and the channel directory. They are the next three, in that order — `§3` still owns the
+order of everything else, and a row here is a verdict, not a schedule.
+
+The point of the table is that the next "cicchetto does it" gets a link: `take it` with an effort,
+`later` with a reason it can wait, or `never` with the sentence that settles it. A feature is not
+adopted because the reference client has it; it is adopted because a reader reaches for it, the
+server serves it, and a command can prove it.
+
