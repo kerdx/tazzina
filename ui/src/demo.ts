@@ -7,7 +7,7 @@ import type { GrappaWindow, Message } from './types';
  */
 export const demoIdentity = {
   server: 'demo',
-  nick: 'kerd',
+  nick: 'tazzina',
   version: '1.7.0',
   protocol: 68,
 };
@@ -31,7 +31,7 @@ export const demoWindows: GrappaWindow[] = [
       { nick: 'nextime', mode: '+' },
       { nick: 'Lucy', mode: '' },
       { nick: 'Sythos', mode: '' },
-      { nick: 'kerd', mode: '+' },
+      { nick: 'tazzina', mode: '+' },
     ],
   },
   {
@@ -47,7 +47,7 @@ export const demoWindows: GrappaWindow[] = [
     lastActivity: '12:39',
     members: [
       { nick: 'Guest87449', mode: '' },
-      { nick: 'kerd', mode: '' },
+      { nick: 'tazzina', mode: '' },
     ],
   },
   {
@@ -63,7 +63,7 @@ export const demoWindows: GrappaWindow[] = [
     lastActivity: '11:08',
     members: [
       { nick: 'grawity', mode: '@' },
-      { nick: 'kerd', mode: '' },
+      { nick: 'tazzina', mode: '' },
     ],
   },
   {
@@ -79,7 +79,7 @@ export const demoWindows: GrappaWindow[] = [
     lastActivity: 'ieri',
     members: [
       { nick: 'steveklabnik', mode: '+' },
-      { nick: 'kerd', mode: '' },
+      { nick: 'tazzina', mode: '' },
     ],
   },
   {
@@ -95,7 +95,7 @@ export const demoWindows: GrappaWindow[] = [
     lastActivity: 'ieri',
     members: [
       { nick: 'amitguptagwl', mode: '' },
-      { nick: 'kerd', mode: '' },
+      { nick: 'tazzina', mode: '' },
     ],
   },
 ];
@@ -121,10 +121,10 @@ export const demoMessages: Message[] = [
   m('7', 'azzurra/#it-opers', 'vjt', '12:36', 'il wire è lo stesso per tutti: se un client usa /boot all\'avvio e non fa fan-out per canale, è già promosso. `client_proto` però ditelo', {
     mention: true,
   }),
-  m('8', 'azzurra/#it-opers', 'kerd', '12:38', 'sto provando una UI a bolle sullo stesso bouncer. la tazzina, si chiama', { own: true }),
-  m('9', 'azzurra/#it-opers', 'kerd', '12:38', 'riferimento: https://grappa.chat/it/', { own: true }),
+  m('8', 'azzurra/#it-opers', 'tazzina', '12:38', 'sto provando una UI a bolle sullo stesso bouncer. la tazzina, si chiama', { own: true }),
+  m('9', 'azzurra/#it-opers', 'tazzina', '12:38', 'riferimento: https://grappa.chat/it/', { own: true }),
   m('10', 'azzurra/#it-opers', 'Sythos', '12:39', 'bolle? e poi mi dite che Cordiale era troppo nativo'),
-  m('11', 'azzurra/#it-opers', 'kerd', '12:40', 'raduno.jpg', {
+  m('11', 'azzurra/#it-opers', 'tazzina', '12:40', 'raduno.jpg', {
     own: true,
     attachment: { kind: 'image', name: 'raduno.jpg', meta: '1,8 MB · 4032 × 3024', ratio: 4 / 3 },
   }),
@@ -132,8 +132,8 @@ export const demoMessages: Message[] = [
 
   m('20', 'azzurra/Guest87449', '', '12:20', 'conversazione cifrata end-to-end · chiave verificata', { kind: 'system' }),
   m('21', 'azzurra/Guest87449', 'Guest87449', '12:28', 'ciao! mi passi il link della foto di ieri? quella del raduno', { e2e: true }),
-  m('22', 'azzurra/Guest87449', 'kerd', '12:33', 'te la carico qui, così non passa dai soliti host', { own: true, e2e: true }),
-  m('23', 'azzurra/Guest87449', 'kerd', '12:34', 'raduno.jpg', {
+  m('22', 'azzurra/Guest87449', 'tazzina', '12:33', 'te la carico qui, così non passa dai soliti host', { own: true, e2e: true }),
+  m('23', 'azzurra/Guest87449', 'tazzina', '12:34', 'raduno.jpg', {
     own: true,
     e2e: true,
     attachment: { kind: 'image', name: 'raduno.jpg', meta: '1,8 MB · 4032 × 3024', ratio: 16 / 10 },
@@ -141,7 +141,7 @@ export const demoMessages: Message[] = [
   m('24', 'azzurra/Guest87449', 'Guest87449', '12:39', 'perfetta, grazie. il server la vede solo cifrata, giusto?', { e2e: true }),
 
   m('30', 'azzurra/#libera-ops', 'grawity', '11:07', 'chi ha i permessi sul canale bot? serve un +o temporaneo'),
-  m('31', 'azzurra/#libera-ops', 'kerd', '11:08', 'fatto, +o per un\'ora'),
+  m('31', 'azzurra/#libera-ops', 'tazzina', '11:08', 'fatto, +o per un\'ora'),
 
   m('40', 'libera/#rust', 'steveklabnik', 'ieri', 'reminder: the poll on edition 2027 is open until friday'),
   m('41', 'libera/#tauri', 'amitguptagwl', 'ieri', 'v2.12 is out, the updater now signs with minisign by default'),
