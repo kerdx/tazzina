@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Display } from '../settings';
 import type { Identity } from '../types';
-import { boot, login, probe } from '../api';
+import { boot, login, me, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
+import { topicUserOf } from '../identity';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
 import { blamesAddress, explain, PROBE_SECONDS } from '../doorError';
@@ -254,6 +255,17 @@ export function Onboarding({
       keepServer(base);
       let conversation: Conversation | null = null;
       let note = t('door.noteConnected', { server: base });
+      // The socket's topics name the account, and the account's name is in the
+      // login subject — `/me` says the same. The nick `/boot` reports is the
+      // one a network shows, and a topic built with it is refused.
+      let topicUser = topicUserOf(reply.subject);
+      if (topicUser === null) {
+        try {
+          topicUser = topicUserOf(await me(base, reply.token));
+        } catch {
+          topicUser = null;
+        }
+      }
       try {
         conversation = conversationsFromBoot(await boot(base, reply.token));
         const subjectNick = reply.subject?.kind === 'user' ? reply.subject.name : undefined;
@@ -265,6 +277,7 @@ export function Onboarding({
           {
             server: base,
             nick: conversation.nick ?? subjectNick ?? t('common.you'),
+            topicUser: topicUser ?? identifier,
             version: info.version,
             protocol: info.protocol,
           },
@@ -280,6 +293,7 @@ export function Onboarding({
         {
           server: base,
           nick: identifier || t('common.you'),
+          topicUser: topicUser ?? identifier,
           version: info.version,
           protocol: info.protocol,
         },

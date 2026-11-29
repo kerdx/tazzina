@@ -92,7 +92,10 @@ export interface Room {
 
 export interface Identity {
   server: string;
+  /** The nick a network shows, used to tell our own rows from the others'. */
   nick: string;
+  /** The name the user topic carries: the account's, or `visitor:<id>`. */
+  topicUser: string;
   version: string;
   protocol: number;
 }

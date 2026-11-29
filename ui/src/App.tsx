@@ -316,7 +316,7 @@ export function App() {
     if (stage.at !== 'chat' || !stage.token) return;
     const nick = stage.identity.nick;
     const live = openSocket(
-      { server: stage.identity.server, token: stage.token, user: nick },
+      { server: stage.identity.server, token: stage.token, user: stage.identity.topicUser },
       {
         onLine: (line) => {
           const frame = line as Parameters<typeof applyLive>[0];
