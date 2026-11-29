@@ -19,6 +19,8 @@ interface Props {
   hasOlder?: boolean;
   onLoadOlder?: () => void;
   onReply: (message: Message) => void;
+  /** A `#channel` in the body was right-clicked: where to open the menu. */
+  onChannel?: (name: string, at: { x: number; y: number }) => void;
 }
 
 /**
@@ -45,6 +47,7 @@ export function MessageList({
   hasOlder = true,
   onLoadOlder,
   onReply,
+  onChannel,
 }: Props) {
   const tr = useT();
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -151,6 +154,7 @@ export function MessageList({
                     message={message}
                     grouped={Boolean(grouped)}
                     onReply={() => onReply(message)}
+                    onChannel={onChannel}
                   />
                 )}
               </div>
@@ -172,10 +176,12 @@ function Row({
   message,
   grouped,
   onReply,
+  onChannel,
 }: {
   message: Message;
   grouped: boolean;
   onReply: () => void;
+  onChannel?: (name: string, at: { x: number; y: number }) => void;
 }) {
   const tr = useT();
   return (
@@ -208,7 +214,7 @@ function Row({
 
         {message.body && message.body !== message.attachment?.name && (
           <p className="bubble-text">
-            <RichText text={message.body} />
+            <RichText text={message.body} onChannel={onChannel} />
           </p>
         )}
 

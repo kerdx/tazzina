@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { splitChannels } from '../channels';
 
 /**
  * The small subset of message formatting a chat actually shows: bold, italic,
@@ -11,7 +12,48 @@ function keyed(node: ReactNode, index: number) {
   return <span key={index}>{node}</span>;
 }
 
-export function RichText({ text }: { text: string }) {
+interface Props {
+  text: string;
+  /** A channel name was right-clicked: the pane knows where to put the menu. */
+  onChannel?: (name: string, at: { x: number; y: number }) => void;
+}
+
+/**
+ * A plain piece, with its channel names made reachable.
+ *
+ * The names are spans, not links: clicking one should offer to join it, and a
+ * right-click is where that offer lives in every IRC client. The menu itself is
+ * the pane's business; this only says which name and where the pointer was.
+ */
+function withChannels(text: string, onChannel?: Props['onChannel']) {
+  if (!onChannel) return text;
+  return splitChannels(text).map((piece, index) =>
+    piece.kind === 'channel' ? (
+      <span
+        key={index}
+        className="chan"
+        role="button"
+        tabIndex={0}
+        title={piece.value}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          onChannel(piece.value, { x: event.clientX, y: event.clientY });
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          onChannel(piece.value, { x: rect.left, y: rect.bottom });
+        }}
+      >
+        {piece.value}
+      </span>
+    ) : (
+      <span key={index}>{piece.value}</span>
+    ),
+  );
+}
+
+export function RichText({ text, onChannel }: Props) {
   const pieces = text.split(PATTERN);
 
   return (
@@ -43,7 +85,7 @@ export function RichText({ text }: { text: string }) {
             index,
           );
         }
-        return piece ? <span key={index}>{piece}</span> : null;
+        return piece ? <span key={index}>{withChannels(piece, onChannel)}</span> : null;
       })}
     </>
   );

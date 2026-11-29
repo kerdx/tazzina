@@ -265,6 +265,26 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2h. ~~**A channel name in a thread can be reached.**~~ **Done.** `ui/src/channels.ts::channelsIn`
+   reads `#canale` and `&canale` out of a body with a rule narrow enough to leave prose alone: a
+   name only starts at the beginning of the text or after a space, `(`, `[`, `<`, `"`, `'`, and it
+   stops at whitespace or punctuation (`TRAILING` trims what a sentence needs), so `#prova,` is
+   `#prova`. Fragments of a URL (`…/page#x`, `irc://host/#x`) and `parola#x` are not names, and a
+   bare `#` seals nothing. `RichText` draws them as `.chan` spans — `role="button"`, `title`, and
+   the same offer on `Enter`, because a right-click that only works with a mouse is half a rule —
+   and the right-click reaches `ChannelMenu` in `Chat`, one row: «Entra nel canale» when no window
+   has that name (`/join` sent in the window on screen, or in the first channel the reader has:
+   the command has nowhere else to go), «Vai al canale» when it does, which just selects it. A
+   name joined this way is remembered until its window appears, and that window is then the one
+   on screen — asking for a channel and being left where you were reads as a failed click.
+   *Proven in the browser*: `ci vediamo in #prova, ok?` was drawn as
+   `<span class="chan" title="#prova">#prova</span>` plus `, ok?` — the comma stayed prose. A
+   right-click on `#nuovotest9` (no window yet) offered «Entra nel canale», the click added the
+   window and put it in front, and a right-click on the same name afterwards offered «Vai al
+   canale», which selected it. *Tests*:
+   `channels.test.ts` (sentence, punctuation, URL, bare seal, dedup, `splitChannels` recomposes
+   the text).
+
 2g. ~~**«Esci dal canale» now leaves.**~~ **Done.** The `DELETE` was going through — the local row
    «ho chiesto di uscire» is only written on a 2xx — but the window kept looking joined, because
    the state change waited for a `part` row and grappa answers a PART by dropping the channel from

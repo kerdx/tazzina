@@ -4,6 +4,7 @@ import type { GrappaWindow, Identity, Message } from '../types';
 import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
 import type { Bounds } from '../layout';
 import { ChatPane } from './ChatPane';
+import { ChannelMenu } from './ChannelMenu';
 import { ProfileRail } from './ProfileRail';
 import { useT } from '../i18n';
 import { orderWindows } from '../settings';
@@ -95,6 +96,13 @@ export function Chat({
   const [network, setNetwork] = useState('*');
   const [infoOpen, setInfoOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // A channel name in a thread, right-clicked: where and which.
+  const [channelAt, setChannelAt] = useState<{ name: string; at: { x: number; y: number } } | null>(
+    null,
+  );
+  // A `/join` was sent from a name in a thread: the window is born later, and
+  // when it is born it should be the one on screen.
+  const [joining, setJoining] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [sidebarW, setSidebarW] = useState(() => readWidth('sidebar', SIDEBAR));
   const [railW, setRailW] = useState(() => readWidth('rail', RAIL));
@@ -106,6 +114,14 @@ export function Chat({
     if (!focus) return;
     if (windows.some((window) => window.id === focus.id)) setActiveId(focus.id);
   }, [focus?.seq, focus?.id, windows.length]);
+
+  useEffect(() => {
+    if (joining === null) return;
+    const born = windows.find((window) => window.name === joining);
+    if (!born) return;
+    setActiveId(born.id);
+    setJoining(null);
+  }, [joining, windows]);
 
   const active = windows.find((window) => window.id === activeId) ?? windows[0];
   const railVisible = infoOpen && Boolean(active) && viewport >= RAIL_BREAKPOINT;
@@ -272,6 +288,7 @@ export function Chat({
             onToggleInfo={() => setInfoOpen((value) => !value)}
             onNotice={(body) => onNotice(active, body)}
             onRefreshMembers={() => onRefreshMembers(active)}
+            onChannel={(name, at) => setChannelAt({ name, at })}
           />
         ) : (
           <section className="chat-pane chat-pane-empty">
@@ -309,6 +326,29 @@ export function Chat({
           </>
         )}
       </div>
+
+      {channelAt && (
+        <ChannelMenu
+          name={channelAt.name}
+          known={windows.some((window) => window.name === channelAt.name)}
+          at={channelAt.at}
+          onClose={() => setChannelAt(null)}
+          onPick={() => {
+            const known = windows.find((window) => window.name === channelAt.name);
+            if (known) {
+              setActiveId(known.id);
+              return;
+            }
+            // A window that is not there yet is born from the command, and the
+            // command needs a channel to be sent in: the one on screen, or the
+            // first channel the reader has.
+            const from = active?.kind === 'channel' ? active : windows.find((w) => w.kind === 'channel');
+            if (!from) return;
+            onSend(from, `/join ${channelAt.name}`);
+            setJoining(channelAt.name);
+          }}
+        />
+      )}
 
       {settingsOpen && (
         <SettingsDialog

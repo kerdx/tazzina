@@ -37,6 +37,8 @@ interface Props {
   onNotice: (body: string) => void;
   /** Ask the app to read the member list again. */
   onRefreshMembers: () => void;
+  /** A channel name in a message was right-clicked. */
+  onChannel?: (name: string, at: { x: number; y: number }) => void;
 }
 
 export function ChatPane({
@@ -53,6 +55,7 @@ export function ChatPane({
   onToggleInfo,
   onNotice,
   onRefreshMembers,
+  onChannel,
 }: Props) {
   const tr = useT();
   const [draft, setDraft] = useState('');
@@ -262,6 +265,7 @@ export function ChatPane({
         hasOlder={hasOlder && search === null}
         onLoadOlder={onLoadOlder}
         onReply={setReply}
+        onChannel={onChannel}
       />
       )}
 
