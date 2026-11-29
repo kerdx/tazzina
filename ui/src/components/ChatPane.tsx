@@ -65,6 +65,17 @@ export function ChatPane({
   /** Where the caret was when the picker opened: an insertion goes there. */
   const caret = useRef<number | null>(null);
 
+  // Opening a window puts the caret in the composer.
+  //
+  // The pane is remounted per window (`Chat` keys it by id), so this runs once
+  // per switch: a client is for writing, and reaching for the mouse between two
+  // channels is the tax this removes. The search bar, if it is open, keeps the
+  // keyboard — it is the thing the reader just asked for.
+  useEffect(() => {
+    if (search === null) field.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // An open search takes the keyboard, and Escape gives it back: the button
   // that opened it is a header button, not a mode the reader has to leave.
   useEffect(() => {

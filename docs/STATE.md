@@ -265,6 +265,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2f. ~~**The caret is already where you write.**~~ **Done.** Choosing a window puts the focus in the
+   composer (`ChatPane` is keyed by window id, so the mount effect runs once per switch); the
+   thread search, when it is open, keeps the keyboard because it is what the reader just asked
+   for. *Proven in the browser*: after login `document.activeElement` was the composer textarea,
+   clicking `#prova` brought it back there, `Input.insertText` landed in the draft with no click,
+   and `Ctrl+F` moved the focus to the search field.
+
 2e. ~~**The settings screen.**~~ **Done.** The old dialog was two hand-written radio groups; the new
    one is a shell around `ui/src/preferences.ts`, where the settings are data: 3 groups
    (Aspetto, Conversazioni, Avvisi), 5 rows today (tema con 6 palette, lingua, ordine, forma
