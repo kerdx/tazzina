@@ -404,6 +404,22 @@ export function App() {
             // asked for, which is the window the last verb was sent from.
             const at = lastVerb.current;
             if (at) say(at, `rifiutato: ${applied.error}`);
+            else {
+              // No verb asked for it, so it was a subscription the server
+              // refused. The topic names the window when it is a channel's; the
+              // user topic names none, and a refused user topic means no
+              // counters, no query list and no window state will ever arrive, so
+              // it is said in the first window rather than swallowed.
+              const refused = applied.refused;
+              const where = refused?.window
+                ? latest.current.windows.find(
+                    (window) =>
+                      window.name === refused.window &&
+                      (refused.network === undefined || window.network === refused.network),
+                  )
+                : latest.current.windows[0];
+              if (where) say(where, `sottoscrizione rifiutata: ${applied.error}`);
+            }
           }
           if (
             shouldNotify({

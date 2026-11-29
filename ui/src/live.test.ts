@@ -432,6 +432,35 @@ describe('window state from the user topic', () => {
     expect(applyLive({ type: 'reply', payload: { status: 'ok', response: {} } } as unknown as LiveLine, [], 'tazzina').error).toBeUndefined();
   });
 
+  it('names the window a refused subscription was for', () => {
+    // A `phx_join` the server refused is not a verb's answer: without the topic's
+    // window, nothing on screen would say why the channel stays silent, and a
+    // refused *user* topic loses the counters and the query list too.
+    const channel = applyLive(
+      {
+        type: 'reply',
+        topic: 'grappa:user:tazzina/network:azzurra/channel:#prova',
+        payload: { status: 'error', response: { error: 'unauthorized' } },
+      } as unknown as LiveLine,
+      [],
+      'tazzina',
+    );
+    expect(channel.error).toBe('unauthorized');
+    expect(channel.refused).toEqual({ network: 'azzurra', window: '#prova' });
+
+    const user = applyLive(
+      {
+        type: 'reply',
+        topic: 'grappa:user:tazzina',
+        payload: { status: 'error', response: { error: 'unauthorized' } },
+      } as unknown as LiveLine,
+      [],
+      'tazzina',
+    );
+    // The user topic names no window: the caller says it where it will be read.
+    expect(user.refused).toEqual({});
+  });
+
   it('asks the caller to leave when the bearer is severed', () => {
     const applied = applyLive(
       event('grappa:user:tazzina', { kind: 'web_session_severed', code: 'rate_limit_flood' }),

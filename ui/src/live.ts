@@ -55,6 +55,16 @@ export interface Applied {
   banlist?: { channel: string; mode: string; entries: Record<string, unknown>[] };
   /** A refused verb, for the caller to show in the window it belongs to. */
   error?: string;
+  /**
+   * The window whose subscription the server refused, when the refusal was a
+   * `phx_join` reply rather than a verb's answer.
+   *
+   * A channel topic names its window (`grappa:user:u/network:x/channel:#y`), the
+   * user topic does not: the second case carries no `window`, and the caller has
+   * to say it somewhere a reader will look, because a refused user topic means no
+   * counters, no `query_windows_list` and no window state at all.
+   */
+  refused?: { network?: string; window?: string };
   /** A window that is new to the client: its topic is not subscribed yet. */
   opened?: { network: string; window: string };
   /** A `/WHOIS` answer: the caller draws it where the question was asked. */
@@ -129,7 +139,21 @@ export function applyLive(
     const reply = line.payload as { status?: string; response?: { error?: string } } | undefined;
     const token = reply?.response?.error;
     if (reply?.status === 'error' && token) {
-      return { ...untouched(windows), error: token };
+      // A rejected reply is either a verb's answer or a refused subscription. The
+      // topic it was on says which: a channel topic names the window, so the
+      // caller can put the refusal in it. Silently dropping this is how a window
+      // that will never speak again looks exactly like a quiet one.
+      const where = parseTopic(line.topic);
+      return {
+        ...untouched(windows),
+        error: token,
+        refused: where
+          ? {
+              ...(where.network === undefined ? {} : { network: where.network }),
+              ...(where.window === undefined ? {} : { window: where.window }),
+            }
+          : {},
+      };
     }
     return untouched(windows);
   }
