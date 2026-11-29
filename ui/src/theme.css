@@ -157,11 +157,10 @@
 /* A selected conversation is filled with the accent, the way every macOS sidebar
  * does it — and every child has to be re-inked, or the preview goes gray on blue. */
 [data-skin='macos'] .chat-row.is-active {
-  background: color-mix(in srgb, var(--accent) 88%, transparent);
-}
-
-[data-skin='macos'] .chat-row.is-active::before {
-  display: none;
+  /* The fill, not the accent: white on 88% of `--accent` is 3.5:1 in the light
+     theme, and this row is 13px of white text. */
+  background: var(--accent-fill);
+  box-shadow: none;
 }
 
 [data-skin='macos'] .chat-row.is-active .chat-row-name,
@@ -172,7 +171,9 @@
 
 [data-skin='macos'] .chat-row.is-active .chat-row-preview,
 [data-skin='macos'] .chat-row.is-active .chat-row-time {
-  color: rgba(255, 255, 255, 0.78);
+  /* 0.78 of white on the fill was 4.0:1 in the dark theme; 0.95 is 4.6:1 there
+     and 5.1:1 in the light one, and still reads quieter than the name. */
+  color: rgba(255, 255, 255, 0.95);
 }
 
 [data-skin='macos'] .chat-row.is-active .unread:not(.is-mention) {
@@ -186,6 +187,13 @@
 
 [data-skin='macos'] .bubble {
   padding: 7px 13px 8px;
+}
+
+/* iMessage answers with a caption, not a tinted block: on that palette's
+   `--bubble-in` the tint took the quote's ink down to 4.0:1. */
+[data-skin='macos'] .bubble-quote {
+  padding: 0 0 2px;
+  background: none;
 }
 
 [data-skin='macos'] .bubble.is-media {
@@ -597,14 +605,6 @@
   gap: 0;
 }
 
-[data-skin='irssi'] .chat-row.is-active {
-  background: var(--accent-soft);
-}
-
-[data-skin='irssi'] .chat-row.is-active::before {
-  display: none;
-}
-
 [data-skin='irssi'] .chat-row.is-active .chat-row-name {
   color: var(--accent-ink);
 }
@@ -711,9 +711,7 @@
 }
 
 [data-skin='irssi'] .row-line.is-mention .bubble {
-  padding-left: 6px;
   background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 [data-skin='irssi'] .bubble-meta,
@@ -763,17 +761,31 @@
   font-size: inherit;
 }
 
+/* One line of log, not two: the accepted answer above is written `> <nick>
+ * text`, so the block that is a grid everywhere else is inline here. */
 [data-skin='irssi'] .bubble-quote {
+  display: block;
   flex-basis: 100%;
   margin: 0;
-  padding: 0 0 0 6px;
-  border-left: 1px solid var(--divider-strong);
+  padding: 0;
+  background: none;
   border-radius: 0;
 }
 
 [data-skin='irssi'] .bubble-quote .quote-text {
   font-size: var(--font-12);
   color: var(--text-tertiary);
+}
+
+/* A reply in this skin is a quoted line, not a paragraph that begins with a
+ * name: without the `> <nick>` the quoted sentence reads as if the quoted person
+ * had just said it. */
+[data-skin='irssi'] .bubble-quote .quote-author::before {
+  content: '> <';
+}
+
+[data-skin='irssi'] .bubble-quote .quote-author::after {
+  content: '> ';
 }
 
 /* The pastel pair is drawn for a dark bubble: on paper those nicks land at
