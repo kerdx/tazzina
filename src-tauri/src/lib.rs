@@ -16,6 +16,9 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
 use tauri::State;
+// The plugin's builder is the path on the platforms where the daemon takes
+// the name and icon from the app itself; Linux sets both explicitly.
+#[cfg(not(all(unix, not(target_os = "macos"))))]
 use tauri_plugin_notification::NotificationExt;
 use tazzina_core::rest::Rest;
 use tazzina_core::wire::Subject;
@@ -559,13 +562,49 @@ async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
 /// error the reader can act on, so it stays quiet.
 #[tauri::command(rename_all = "snake_case")]
 fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    push_notification(&app, &title, &body);
+    Ok(())
+}
+
+/// The app's icon for a notification: bundled as a resource in an installed
+/// app, next to the manifest in a debug build.
+fn notification_icon(app: &tauri::AppHandle) -> Option<String> {
+    if let Ok(dir) = app.path().resource_dir() {
+        let bundled = dir.join("icons").join("icon.png");
+        if bundled.is_file() {
+            return Some(bundled.display().to_string());
+        }
+    }
+    let dev = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/icon.png");
+    if dev.is_file() {
+        return Some(dev.display().to_string());
+    }
+    None
+}
+
+/// Linux and the BSDs: the daemon shows the executable's name and a generic
+/// icon unless the notification says its own `app_name` and icon, so here the
+/// notification is built directly instead of through the plugin.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn push_notification(app: &tauri::AppHandle, title: &str, body: &str) {
+    let mut notification = notify_rust::Notification::new();
+    notification.appname("tazzina").summary(title).body(body);
+    if let Some(icon) = notification_icon(app) {
+        notification.icon(&icon);
+    }
+    // A refused notification (no daemon, no bus) is not an error the reader
+    // can act on: it stays quiet.
+    let _ = notification.show();
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn push_notification(app: &tauri::AppHandle, title: &str, body: &str) {
     let _ = app
         .notification()
         .builder()
         .title(title)
         .body(body)
         .show();
-    Ok(())
 }
 
 /// Re-spell the tray in the language the reader chose.

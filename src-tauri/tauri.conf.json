@@ -30,6 +30,7 @@
     "active": true,
     "targets": "all",
     "category": "SocialNetworking",
+    "resources": ["icons/icon.png"],
     "shortDescription": "grappa desktop client",
     "longDescription": "IRC a bolle, sempre connesso: il client desktop per un bouncer grappa."
   }
