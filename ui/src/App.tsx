@@ -137,6 +137,8 @@ export function App() {
   const [loadingOlder, setLoadingOlder] = useState<string | null>(null);
   /** Windows whose scrollback has run out: no more «carica i precedenti». */
   const [noOlder, setNoOlder] = useState<Record<string, boolean>>({});
+  /** Windows whose first page of scrollback has been asked for already. */
+  const historyAsked = useRef(new Set<string>());
   /** The socket the composer writes verbs to; null between sessions. */
   const connection = useRef<Connection | null>(null);
   /**
@@ -578,8 +580,29 @@ export function App() {
       setRoom((current) => ({ ...current, windows: markRead(current.windows, window.id) }));
       setBadge((count) => Math.max(0, count - window.unread));
       writeCursor(window, newestId(latest.current.messages, window.id));
+      // A window the query list drew has no row in the room yet, and `/boot`
+      // does not carry them: the newest page is the only thing that can fill
+      // the thread. Asked once per window, on the same request the scrollback
+      // uses — never a page per window at boot.
+      if (historyAsked.current.has(window.id) || noOlder[window.id]) return;
+      if (latest.current.messages.some((message) => message.windowId === window.id)) return;
+      historyAsked.current.add(window.id);
+      void fetchHistory(stage.identity.server, stage.token, window.network, window.name, {
+        limit: 50,
+      })
+        .then((rows) => {
+          if (pageExhausted(rows, 50)) setNoOlder((current) => ({ ...current, [window.id]: true }));
+          setRoom((current) => ({
+            ...current,
+            messages: [...current.messages, ...threadPage(rows, window.id, stage.identity.nick, current.messages)],
+          }));
+        })
+        .catch(() => {
+          // The question stays open: the reader can ask again from the button.
+          historyAsked.current.delete(window.id);
+        });
     },
-    [loadMembers, stage, writeCursor],
+    [loadMembers, noOlder, stage, writeCursor],
   );
 
   // Every row that arrives in the window being read moves its cursor: a window
@@ -599,12 +622,11 @@ export function App() {
     (window: GrappaWindow) => {
       if (stage.at !== 'chat' || !stage.token) return;
       const before = oldestId(room.messages, window.id);
-      if (before === null) return;
+      // A window drawn from the pushed query list has no row yet, so there is
+      // no cursor to page from: the newest page is the first page.
+      const page = before === null ? { limit: 50 } : { before, limit: 50 };
       setLoadingOlder(window.id);
-      void fetchHistory(stage.identity.server, stage.token, window.network, window.name, {
-        before,
-        limit: 50,
-      })
+      void fetchHistory(stage.identity.server, stage.token, window.network, window.name, page)
         .then((rows) => {
           if (pageExhausted(rows, 50)) {
             setNoOlder((current) => ({ ...current, [window.id]: true }));
