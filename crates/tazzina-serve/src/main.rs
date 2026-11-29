@@ -177,6 +177,8 @@ async fn main() -> Result<()> {
         .route("/dev/notify", post(notify))
         .route("/dev/set_locale", post(set_locale))
         .route("/dev/members", post(members))
+        .route("/dev/directory", post(directory))
+        .route("/dev/featured", post(featured))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
         .route("/dev/read_cursor", post(read_cursor))
@@ -319,6 +321,37 @@ async fn read_cursor(Json(args): Json<CursorArgs>) -> Result<Json<Value>, Failur
         .await
         .map_err(Failure::rest)?;
     Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+struct DirectoryArgs {
+    server: String,
+    token: String,
+    network: String,
+    limit: Option<u32>,
+    cursor: Option<String>,
+}
+
+async fn directory(Json(args): Json<DirectoryArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .directory(&args.network, args.limit, args.cursor.as_deref())
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(serde_json::to_value(reply).expect("wire types serialize")))
+}
+
+#[derive(Deserialize)]
+struct FeaturedArgs {
+    server: String,
+    token: String,
+    network: String,
+}
+
+async fn featured(Json(args): Json<FeaturedArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest.featured(&args.network).await.map_err(Failure::rest)?;
+    Ok(Json(serde_json::to_value(reply).expect("wire types serialize")))
 }
 
 async fn members(Json(args): Json<MembersArgs>) -> Result<Json<Value>, Failure> {

@@ -61,6 +61,8 @@ interface Props {
   /** Read a window's member list again. */
   onRefreshMembers: (window: GrappaWindow) => void;
   onRead: (window: GrappaWindow) => void;
+  /** Opens the channel directory of the network in view. */
+  onDirectory: () => void;
   onLoadOlder: (window: GrappaWindow) => void;
   onDisconnect: () => void;
   /** A window the app wants shown now; `seq` re-fires for the same window. */
@@ -95,6 +97,7 @@ export function Chat({
   onNotice,
   onRefreshMembers,
   onRead,
+  onDirectory,
   onLoadOlder,
   onDisconnect,
   focus,
@@ -297,6 +300,7 @@ export function Chat({
           order={display.order}
           layout={display.layout}
           onCommand={(window, command) => onSend(window, command)}
+          onDirectory={onDirectory}
         />
 
         {active ? (

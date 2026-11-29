@@ -99,6 +99,44 @@ export const notice = (
   });
 
 /** `GET …/members`: `{members: [{nick, modes: ["@"]}]}`. */
+export interface DirectoryEntry {
+  name: string;
+  topic?: string;
+  user_count?: number;
+  featured?: boolean;
+}
+
+export interface Directory {
+  status: string;
+  total?: number;
+  entries?: DirectoryEntry[];
+  captured_at?: string | null;
+  next_cursor?: string | null;
+}
+
+export interface Featured {
+  channels?: DirectoryEntry[];
+}
+
+/** `GET …/directory?limit=&cursor=` — the cached LIST scan of one network. */
+export const directory = (
+  server: string,
+  token: string,
+  network: string,
+  page: { limit?: number; cursor?: string } = {},
+) =>
+  call<Directory>('directory', {
+    server,
+    token,
+    network,
+    limit: page.limit,
+    cursor: page.cursor,
+  });
+
+/** `GET …/featured` — the channels the server recommends on one network. */
+export const featured = (server: string, token: string, network: string) =>
+  call<Featured>('featured', { server, token, network });
+
 export const members = (server: string, token: string, network: string, channel: string) =>
   call<{ members?: { nick: string; modes?: string[] }[] }>('members', {
     server,

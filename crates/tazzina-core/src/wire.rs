@@ -16,6 +16,40 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
+/// One row of `GET /networks/:slug/directory` and of `/featured`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DirectoryEntry {
+    pub name: String,
+    #[serde(default)]
+    pub topic: String,
+    #[serde(default)]
+    pub user_count: usize,
+    #[serde(default)]
+    pub featured: bool,
+}
+
+/// `GET /networks/:slug/directory` — the bouncer's cached LIST scan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Directory {
+    pub status: String,
+    #[serde(default)]
+    pub total: usize,
+    #[serde(default)]
+    pub entries: Vec<DirectoryEntry>,
+    #[serde(default)]
+    pub captured_at: Option<String>,
+    /// Opaque cursor for the next page, when the scan is not finished.
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+/// `GET /networks/:slug/featured` — the channels the server itself recommends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Featured {
+    #[serde(default)]
+    pub channels: Vec<DirectoryEntry>,
+}
+
 /// `GET /boot` — networks, channels and the newest page per channel, in one
 /// request. The shape is `BootJSONBootJson`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

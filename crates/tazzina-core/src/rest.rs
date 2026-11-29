@@ -17,7 +17,7 @@ use thiserror::Error;
 use url::Url;
 
 use crate::proto::ServerConfig;
-use crate::wire::{Boot, Me, Row, Subject};
+use crate::wire::{Boot, Directory, Featured, Me, Row, Subject};
 
 /// The header the server's `:api` pipeline reads on every request.
 pub const CLIENT_ID_HEADER: &str = "x-grappa-client-id";
@@ -381,6 +381,34 @@ impl Rest {
         let path = format!("/networks/{}/channels", escape_path(network));
         self.post_value(&path, serde_json::json!({ "name": channel, "key": key }))
             .await
+    }
+
+    /// `GET /networks/:slug/directory?limit=&cursor=` — the cached LIST scan,
+    /// newest first, with an opaque cursor for the next page.
+    pub async fn directory(
+        &self,
+        network: &str,
+        limit: Option<u32>,
+        cursor: Option<&str>,
+    ) -> Result<Directory, RestError> {
+        let mut query = String::new();
+        if let Some(limit) = limit {
+            query.push_str(&format!("?limit={limit}"));
+        }
+        if let Some(cursor) = cursor {
+            let separator = if query.is_empty() { "?" } else { "&" };
+            query.push_str(&format!("{separator}cursor={}", escape_path(cursor)));
+        }
+        let path = format!("/networks/{}/directory{}", escape_path(network), query);
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /networks/:slug/featured` — the recommended channels of one network.
+    pub async fn featured(&self, network: &str) -> Result<Featured, RestError> {
+        let path = format!("/networks/{}/featured", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
     }
 
     /// `DELETE /networks/:slug/channels/:channel_id?reason=…` — the PART. It also

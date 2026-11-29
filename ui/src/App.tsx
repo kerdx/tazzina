@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
+import { DirectoryDialog } from './components/DirectoryDialog';
 import { Onboarding } from './components/Onboarding';
 import {
   boot as fetchBoot,
@@ -137,6 +138,8 @@ export function App() {
   const [loadingOlder, setLoadingOlder] = useState<string | null>(null);
   /** Windows whose scrollback has run out: no more «carica i precedenti». */
   const [noOlder, setNoOlder] = useState<Record<string, boolean>>({});
+  /** The channel directory pane is open. */
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   /** Windows whose first page of scrollback has been asked for already. */
   const historyAsked = useRef(new Set<string>());
   /** The socket the composer writes verbs to; null between sessions. */
@@ -765,6 +768,21 @@ export function App() {
     [say, stage],
   );
 
+  /** Join from the directory pane: the answer lands in the network's `$server` window, or in the one in view. */
+  const onDirectoryJoin = useCallback(
+    (network: string, channel: string) => {
+      if (stage.at !== 'chat') return;
+      const from =
+        latest.current.windows.find(
+          (window) => window.network === network && window.name === '$server',
+        ) ??
+        latest.current.windows.find((window) => window.network === network) ??
+        latest.current.windows[0];
+      if (from) onJoin(from, channel);
+    },
+    [onJoin, stage],
+  );
+
   const onSend = useCallback(
     (window: GrappaWindow, body: string) => {
       if (stage.at !== 'chat' || !stage.token) return;
@@ -940,6 +958,7 @@ export function App() {
       }}
     />
   ) : (
+    <>
     <Chat
       identity={stage.identity}
       windows={room.windows}
@@ -964,8 +983,23 @@ export function App() {
       focus={focus}
       onRead={onRead}
       onLoadOlder={onLoadOlder}
+      onDirectory={() => setDirectoryOpen(true)}
       onDisconnect={() => setStage({ at: 'door' })}
       onAskTopic={askTopic}
     />
+    {directoryOpen && stage.at === 'chat' && (
+      <DirectoryDialog
+        server={stage.identity.server}
+        token={stage.token ?? ''}
+        networks={networks.current.map((ref) => ref.slug ?? '')}
+        network={
+          latest.current.windows[0]?.network ?? networks.current[0]?.slug ?? ''
+        }
+        windows={room.windows}
+        onJoin={onDirectoryJoin}
+        onClose={() => setDirectoryOpen(false)}
+      />
+    )}
+    </>
   );
 }

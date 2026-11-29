@@ -48,7 +48,7 @@ Dropped as out of scope, with the reason:
 | me (badge/unread/cursors) | `GET /me` (420) answers `badge_count`, `unread_counts`, `read_cursors` in bulk (§6a) | `rest.rs::me`/`me_state` → `api.ts::me`, fetched once per session start: `App.tsx` sets the TopBar badge and folds per-window counters in with `thread.ts::withUnread`; opening a window posts `…/read-cursor` at its newest id and clears the counter locally (`App.tsx::onRead`) | the counters are a boot snapshot: `window_counts` and `read_cursor_set` are dropped, so they do not move until the next reload, and `severity`/`mentions` collapse to one boolean | M |
 | boot | `GET /boot` (437): networks + channels + newest page per channel, the two-request cold boot (§6a) | `rest.rs::boot` → `boot.ts::conversationsFromBoot`, called by the door before entering the chat **and again after a reconnect** (`App.tsx::resync` → `resync.ts::mergeBoot`), so the hole a dropped socket leaves is filled with the same two requests | nothing for the message gap; `/boot` is not asked again on a network event the socket missed (§4.14) | S |
 | networks / session | `GET /networks` (576), `PATCH /networks/:slug` (665), `/identity` (672), `/profile` (679), `/keep_nick` (686), `/perform` (758–759), `/password` (766), `/server_pass` (774–775), `POST /nick` (813), `POST /session/networks` (418), `DELETE /session/networks/:slug` (398); §4e, §4n | `boot.ts` reads `id`, `slug`, `nick`, `connection_state`, `connection`; there is no request method for any of the routes beyond the reads inside `/boot` | the app cannot attach, park, reconnect or detach a network, edit identity/perform, set server_pass, or change nick | L |
-| channels (join/part/topic/list/directory/featured) | `GET/POST /channels` (777–778), `DELETE /channels/:channel_id` (779), `POST …/topic` (780), `GET /directory` + `POST /directory/refresh` (790–791), `GET /featured` (794) | windows come from `/boot.channels` plus any DM name found in `/boot.heads`; `/topic` works through the WS verb (`command.rs::Topic` → `topic_set`/`topic_clear`); no REST call for list/join/part/directory/featured | there is no way to open a channel the account is not already in and no way to part one: the window set is frozen at boot | M |
+| channels (join/part/topic/list/directory/featured) | `GET/POST /channels` (777–778), `DELETE /channels/:channel_id` (779), `POST …/topic` (780), `GET /directory` + `POST /directory/refresh` (790–791), `GET /featured` (794) | windows come from `/boot.channels` plus any DM name found in `/boot.heads`; `/topic` works through the WS verb (`command.rs::Topic` → `topic_set`/`topic_clear`); join/part go through REST (`join`/`part` commands, also from `DirectoryDialog.tsx`); directory + featured through REST (`directory`/`featured` commands → `DirectoryDialog.tsx`); no REST call for list (grappa has no `/list` route) | a channel joined elsewhere (`channels_changed`) never appears: the window set is still boot plus live events | S |
 | messages (send/page back/page by time/count) | `POST …/messages` (797, §5a), `GET …/messages` with id cursors and `before_time`/`after_time`/`around_time` (§5i), `GET …/messages/count?after=&cap=` (§5e) | send is live (`rest.rs::send_message` ← `App.tsx::onSend`); paging back is wired: `history` with `before` + `limit: 50`, reversed and deduped by `thread.ts::threadPage`, behind a "Carica i precedenti" button (`MessageList.tsx`); a gap is resumed from `/boot` after a reconnect, deduped by `resync.ts::mergeBoot` | `Page` builds id cursors only, so `before_time`/`after_time`/`around_time` are unreachable, and `?after=` (CLI-only) and `/messages/count` still measure nothing | M |
 | members | `GET …/members` (808); `members_seeded` on 366 RPL_ENDOFNAMES (§9) | `App.tsx` fetches members once per window at session start (`api.ts::members` → `membersFrom`); live `join`/`part`/`quit`/`kick`/`mode` rows keep it in step (`live.ts::applyLive`) | the list is seeded once and never re-seeded — `members_seeded` is dropped, and a rename does not migrate the row (`live.ts` tests `row.kind === 'nick'`, `wire.rs` spells it `nick_change`) | S |
 | uploads / media | `POST /api/uploads` (603), `POST /api/uploads/encrypted` (607, §4k), `GET /uploads/:slug` (658, no auth), `POST /themes/background` (614); caps are readable but not actionable (§8b) | nothing: no upload method in `rest.rs`; `MessageList.tsx` renders `attachment`, and nothing produces one | no upload and no preview: a real session cannot send a file, and an inbound upload link stays plain text | L |
@@ -115,7 +115,7 @@ webview cannot send a line it composed itself.
 | `connection_state_changed` | user; refresh `GET /networks` | dropped | a network that drops keeps showing its boot state | S |
 | `dcc_offer` | user; an offer awaiting consent, `offer_id`/`from`/`filename`/`size` (§4b) | classified, dropped; no `GET …/dcc_offers` to recover the cold path | the prompt never appears and the hold expires | M |
 | `dcc_offer_resolved` | user; `accepted`/`refused`/`expired` (§4b) | dropped | as above | S |
-| `directory_complete` | user; the `/LIST` scan finished | dropped | no directory pane | S |
+| `directory_complete` | user; the `/LIST` scan finished | dropped | the pane is fed by REST `GET …/directory`, so these scan events stay dropped | S |
 | `directory_failed` | user; the scan failed or timed out | dropped | as above | S |
 | `directory_progress` | user; scan progress count | dropped | as above | S |
 | `e2e_incoming` | user; a multi-line encrypted message began (§4l) | dropped | no reassembly state to fill | L |
@@ -278,7 +278,7 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 
 | feature | cicchetto (where) | tazzina today | verdict |
 |---|---|---|---|
-| Channel directory, featured list, join from it | `DirectoryPane.tsx` (`GET /directory`, `/featured`) | nothing; `/list` answers that *IRC* has no such verb, which says nothing about grappa's route | **take it, M** — today a channel you do not already know is unreachable |
+| Channel directory, featured list, join from it | `DirectoryPane.tsx` (`GET /directory`, `/featured`) | done: the globe button in the sidebar opens `DirectoryDialog.tsx` — `GET …/directory` paged by `next_cursor` plus `GET …/featured`, per-network tabs, search, and a join button per row that uses the same `POST …/channels` door as `/join`; a row already open as a window reads «Aperto» and is disabled | have |
 | WHOIS as a card in the thread | `WhoisCard.tsx` | done: `Command::Whois` → `whois_bundle` folded by `live.ts` → a card in the thread where the question was asked (`components/WhoisCard.tsx`), §4 | have |
 | WHOWAS | `WhowasCard.tsx` | done: `Command::Whowas` → `whowas_bundle` folded by `live.ts` → one row where the question was asked (`/whowas <nick>`) | have |
 | Ban list window | `BanlistModal.tsx` | done: `Command::Banlist` → `banlist_bundle` → one row per mask, `#canale · maschera (da chi)`, and a row that says `elenco vuoto`; `/banlist [lettera]` | have |
@@ -316,9 +316,9 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 
 ### 5d. What this changes now
 
-Tab completion, WHOWAS and the ban list are done. What is left at the top is the channel directory
-(`take it, M`), which is the last wall a hand meets today — `§3` still owns the order of everything
-else, and a row here is a verdict, not a schedule.
+Tab completion, WHOWAS, the ban list and the channel directory are done. What is left at the top
+lives in the table above — `§3` still owns the order of everything else, and a row here is a
+verdict, not a schedule.
 
 The point of the table is that the next "cicchetto does it" gets a link: `take it` with an effort,
 `later` with a reason it can wait, or `never` with the sentence that settles it. A feature is not

@@ -8,7 +8,7 @@ import { WindowMenu } from './WindowMenu';
 import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
 import { modLabel } from '../keys';
-import { BellOffIcon, CloseIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
+import { BellOffIcon, CloseIcon, GlobeIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
 
 interface Props {
   windows: GrappaWindow[];
@@ -25,6 +25,8 @@ interface Props {
   layout: Layout;
   /** What the channel menu does: it runs a slash command on that window. */
   onCommand: (window: GrappaWindow, command: string) => void;
+  /** Opens the channel directory of the network in view. */
+  onDirectory?: () => void;
 }
 
 // A plain helper, so `t`/`tc` rather than a hook: the language is read at call
@@ -54,6 +56,7 @@ export function Sidebar({
   order,
   layout,
   onCommand,
+  onDirectory,
 }: Props) {
   const tr = useT();
   const [menu, setMenu] = useState<{ window: GrappaWindow; at: { x: number; y: number } } | null>(
@@ -186,6 +189,17 @@ export function Sidebar({
             <kbd>{modLabel()}K</kbd>
           )}
         </label>
+        {onDirectory && (
+          <button
+            type="button"
+            className="icon-button dir-open"
+            onClick={onDirectory}
+            aria-label={tr('list.directoryOpen')}
+            title={tr('list.directoryOpen')}
+          >
+            <GlobeIcon size={18} />
+          </button>
+        )}
 
         {layout === 'tabs' && (
         <div className="folders" role="tablist" aria-label={tr('list.networks')}>

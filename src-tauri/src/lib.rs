@@ -152,6 +152,34 @@ async fn members(
         .map_err(|error| error.detail())
 }
 
+/// `GET …/directory?limit=&cursor=` — the cached LIST scan of one network.
+#[tauri::command(rename_all = "snake_case")]
+async fn directory(
+    server: String,
+    token: String,
+    network: String,
+    limit: Option<u32>,
+    cursor: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = rest
+        .directory(&network, limit, cursor.as_deref())
+        .await
+        .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
+/// `GET …/featured` — the channels the server recommends on one network.
+#[tauri::command(rename_all = "snake_case")]
+async fn featured(server: String, token: String, network: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = rest
+        .featured(&network)
+        .await
+        .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `POST /networks/:slug/channels` — the join door. `202` means "asked", not
 /// "in": the window appears on the user topic.
 #[tauri::command(rename_all = "snake_case")]
@@ -690,6 +718,8 @@ pub fn run() {
             notify,
             set_locale,
             members,
+            directory,
+            featured,
             me,
             history,
             join,
