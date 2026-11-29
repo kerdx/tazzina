@@ -26,6 +26,7 @@ import {
   withTopic,
 } from './topics';
 import type { TopicBook } from './topics';
+import { PUBLIC_SERVER } from './servers';
 import { openSocket } from './socket';
 import {
   dropRow,
@@ -108,7 +109,7 @@ export function App() {
     }),
   );
   const [server, setServer] = useState(
-    () => localStorage.getItem(SERVER_KEY) ?? 'http://192.168.1.40:4000',
+    () => localStorage.getItem(SERVER_KEY) ?? PUBLIC_SERVER,
   );
   const [stage, setStage] = useState<Stage>({ at: 'door' });
   const [room, setRoom] = useState<Room>({ windows: [], messages: [] });

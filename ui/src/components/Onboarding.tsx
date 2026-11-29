@@ -5,7 +5,7 @@ import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
-import { blamesAddress, explain } from '../doorError';
+import { blamesAddress, explain, hostOf } from '../doorError';
 import type { Locale } from '../i18n';
 import {
   CheckIcon,
@@ -35,6 +35,8 @@ interface Props {
 }
 
 type Credential = 'token' | 'password';
+
+import { SUGGESTED_SERVERS } from '../servers';
 
 /** The reveal button names the field it is about to unmask, not "the secret". */
 type SecretLabel = 'door.passwordShow' | 'door.passwordHide' | 'door.tokenShow' | 'door.tokenHide';
@@ -96,12 +98,12 @@ export function Onboarding({
   const normalise = (value: string) => value.trim().replace(/\/+$/, '');
   const ready = normalise(server).length > 0 && secret.length > 0;
 
-  async function onProbe() {
+  async function onProbe(target: string = server) {
     setBusy('probe');
     setProblem(null);
     setProbeResult(null);
     try {
-      const info = await probe(normalise(server));
+      const info = await probe(normalise(target));
       setProbeResult(
         tr(info.push ? 'door.probeChipPush' : 'door.probeChip', {
           version: info.version,
@@ -193,7 +195,7 @@ export function Onboarding({
         <ul className="door-points">
           <li>
             <LockIcon size={16} />
-            <span>{tr('door.point.self')}</span>
+            <span>{tr('door.point.any')}</span>
           </li>
           <li>
             <UsersIcon size={16} />
@@ -246,7 +248,7 @@ export function Onboarding({
             <button
               type="button"
               className="btn btn-quiet"
-              onClick={onProbe}
+              onClick={() => void onProbe()}
               disabled={busy !== null || normalise(server).length === 0}
             >
               {busy === 'probe' ? tr('door.probing') : tr('door.probe')}
@@ -258,6 +260,22 @@ export function Onboarding({
               </span>
             )}
           </div>
+
+          <p className="door-suggest">
+            <span>{tr('door.suggest')}</span>
+            {SUGGESTED_SERVERS.map((url) => (
+              <button
+                key={url}
+                type="button"
+                onClick={() => {
+                  setServer(url);
+                  void onProbe(url);
+                }}
+              >
+                {hostOf(url)}
+              </button>
+            ))}
+          </p>
 
           <div className="door-divider" role="separator" />
 

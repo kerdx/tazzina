@@ -304,6 +304,19 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2q. ~~**A public instance is a first-class server.**~~ **Done.** The door claimed «Gira sul tuo server,
+   non sul nostro», which is one promise too many: this client talks to anyone's grappa, and the
+   maintainer's instance (`https://irc.sindro.me`, answering `protocol_version: 68`) is one of them.
+   The line became «Qualsiasi grappa: il tuo, o uno pubblico», the pitch («Un client per grappa: il
+   tuo server, o un'istanza pubblica») says the same, `servers.ts` holds `PUBLIC_SERVER` and
+   `SUGGESTED_SERVERS` in one place, the door offers the public instance as a chip under the address
+   field (one click fills the field *and* probes it), and the first run — nothing in
+   `localStorage['tazzina.server']` — now starts there instead of the developer's LAN box
+   (`http://192.168.1.40:4000`, which answered only on one machine). *Proven in the browser*: with
+   `tazzina.server` removed the field read `https://irc.sindro.me`, the chip drew
+   «grappa 1.7.0 · protocollo 68 · floor 1 · push aes128gcm», and clicking the shortcut refilled the
+   same field from a stale address.
+
 2p. ~~**The door, made to look like a product.**~~ **Done.** Three things changed shape. The screen is
    now a header (wordmark left, language and theme right) over two panels instead of three grid
    children fighting for a row; the brand half is left-aligned — cup, tagline, three facts («Gira sul

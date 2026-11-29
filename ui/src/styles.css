@@ -2373,6 +2373,39 @@ kbd {
   flex-wrap: wrap;
 }
 
+/* «Or this one»: a server offered as a shortcut, quiet enough not to compete
+   with the address field it fills in. */
+.door-suggest {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-11);
+  color: var(--text-tertiary);
+}
+
+.door-suggest button {
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  border: 1px solid var(--divider);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-11);
+  cursor: pointer;
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
+}
+
+.door-suggest button:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-line);
+}
+
+.door-suggest button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
