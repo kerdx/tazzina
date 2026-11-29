@@ -36,6 +36,22 @@ A token, once minted, lands in `$XDG_CONFIG_HOME/tazzina/token` (0600). On this 
 Stop with `scripts/local-grappa.sh down`, `purge` to drop the database too. The containers were
 still running when this file was written: they are test infrastructure, not a service.
 
+**A public name that points at a LAN address trips the router.** `grappa.kerd.dedyn.io` is a public
+deSEC record with `A 192.168.178.107`; at home it is answered by the Pi-hole as a local record
+(`TTL 0`, `aa`), while the Fritz!Box (192.168.178.1) answers `NOERROR` with an empty answer section
+— rebind protection, a public name resolving to a private IP. `systemd-resolved` prefers the
+router's IPv6 resolver, so the name resolves for a while (from cache) and then stops with
+`EAI_NODATA` («No address associated with hostname»), which is what the door used to read as «il DNS
+non conosce quel nome». The server was never the problem: `curl --resolve
+grappa.kerd.dedyn.io:443:192.168.178.107 https://grappa.kerd.dedyn.io/api/config` answers
+`protocol_version: 68`. Fix applied on this box (Wi-Fi connection `A11`), so only the Pi-hole is
+asked:
+
+```sh
+nmcli connection modify A11 ipv6.ignore-auto-dns yes && nmcli connection up A11
+nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11   # undo
+```
+
 ## 3. Wire facts, measured — not read
 
 | fact | how it was learned | enforced in | test |
