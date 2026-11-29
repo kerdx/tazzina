@@ -20,7 +20,7 @@ use tauri::State;
 // the name and icon from the app itself; Linux sets both explicitly.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 use tauri_plugin_notification::NotificationExt;
-use tazzina_core::rest::Rest;
+use tazzina_core::rest::{Login, LoginStep, Rest};
 use tazzina_core::wire::Subject;
 use tazzina_core::{command, event, phoenix::Frame, ws};
 use tokio::sync::mpsc;
@@ -63,17 +63,10 @@ async fn probe(server: String) -> Result<Probe, String> {
     })
 }
 
-/// A per-client token (sent as the password, per the contract) or nick and
-/// password. The reply's token is the bearer for every later call.
-#[tauri::command(rename_all = "snake_case")]
-async fn login(server: String, identifier: String, password: String) -> Result<LoginReply, String> {
-    let rest = client(&server)?;
-    let reply = rest
-        .login(&identifier, &password)
-        .await
-        .map_err(|error| error.detail())?;
-    // Re-spelled, not serialised from the enum: the `unknown` fallback has no
-    // JSON form worth inventing.
+/// The login reply as the webview reads it. The subject is re-spelled, not
+/// serialised from the enum: the `unknown` fallback has no JSON form worth
+/// inventing.
+fn login_json(reply: &Login) -> Value {
     let subject = match &reply.subject {
         Some(Subject::User { id, name }) => serde_json::json!({"kind": "user", "id": id, "name": name}),
         Some(Subject::Visitor { id, registered, incognito }) => serde_json::json!({
@@ -84,9 +77,46 @@ async fn login(server: String, identifier: String, password: String) -> Result<L
         }),
         _ => Value::Null,
     };
+    serde_json::json!({ "token": reply.token, "subject": subject })
+}
+
+/// A per-client token (sent as the password, per the contract) or nick and
+/// password. The reply's token is the bearer for every later call; a TOTP
+/// account gets `{"challenge_token": …}` instead, and answers it with
+/// `totp_verify`.
+#[tauri::command(rename_all = "snake_case")]
+async fn login(server: String, identifier: String, password: String) -> Result<Value, String> {
+    let rest = client(&server)?;
+    match rest
+        .login_step(&identifier, &password)
+        .await
+        .map_err(|error| error.detail())?
+    {
+        LoginStep::Done(reply) => Ok(login_json(&reply)),
+        LoginStep::Totp { challenge_token } => {
+            Ok(serde_json::json!({ "challenge_token": challenge_token }))
+        }
+    }
+}
+
+/// `POST /auth/totp/verify` — the second factor against a challenge from
+/// `login`. A wrong code is a 401 and burns the challenge; the door starts a
+/// fresh login for a new one.
+#[tauri::command(rename_all = "snake_case")]
+async fn totp_verify(
+    server: String,
+    challenge_token: String,
+    code: String,
+) -> Result<LoginReply, String> {
+    let rest = client(&server)?;
+    let reply = rest
+        .totp_verify(&challenge_token, &code)
+        .await
+        .map_err(|error| error.detail())?;
+    let value = login_json(&reply);
     Ok(LoginReply {
-        token: reply.token,
-        subject,
+        token: value["token"].as_str().unwrap_or_default().to_string(),
+        subject: value["subject"].clone(),
     })
 }
 
@@ -712,6 +742,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             probe,
             login,
+            totp_verify,
             boot,
             send,
             notice,
@@ -767,7 +798,12 @@ fn silence_black_window() {
 
 fn client(server: &str) -> Result<Rest, String> {
     let base = Url::parse(server.trim()).map_err(|error| format!("indirizzo non valido: {error}"))?;
-    Rest::new(base).map_err(|error| error.detail())
+    // One installation id for the whole app run: a TOTP challenge is bound to
+    // the client id that asked for it, and a fresh id per command would make
+    // `totp_verify` answer a challenge issued to another id.
+    Rest::new(base)
+        .map(|rest| rest.with_client_id(tazzina_core::rest::installation_id()))
+        .map_err(|error| error.detail())
 }
 
 #[cfg(all(test, target_os = "linux"))]

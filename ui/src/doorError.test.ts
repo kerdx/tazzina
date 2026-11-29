@@ -64,6 +64,16 @@ describe('explain', () => {
     expect(explain(new Error('403 client_token_scope'), 'http://box:4000').text).toBe(
       translateFor('it', 'door.errorScope', {}),
     );
+    // Measured on grappa: a wrong TOTP code is a 401 invalid_two_factor, and the
+    // relay spells it «http 401 `invalid_two_factor` …»: the specific case has
+    // to win over the generic 401, or the reader is told their password is wrong.
+    expect(explain(new Error('invalid_two_factor'), 'http://box:4000').text).toBe(
+      translateFor('it', 'door.errorBadCode', {}),
+    );
+    expect(
+      explain(new Error('http 401 `invalid_two_factor` {"error":"invalid_two_factor"}'), 'http://box:4000')
+        .text,
+    ).toBe(translateFor('it', 'door.errorBadCode', {}));
   });
 
   it('never says «token» to a reader who typed a password', () => {

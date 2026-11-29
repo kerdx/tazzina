@@ -12,7 +12,18 @@ export interface LoginReply {
   token: string;
   /** `AuthJSONSubjectWire`: a user carries a `name`, a visitor does not. */
   subject: { kind: 'user' | 'visitor' | string; id?: string; name?: string } | null;
+  /**
+   * Present instead of `token` when the account has TOTP: grappa's 202 body
+   * is `{"two_factor_required": true, "challenge_token": "…"}`. Answer it
+   * with `totpVerify`.
+   */
+  challenge_token?: string;
 }
+
+/** One step of the sign-in: the token, or a challenge waiting for its code. */
+export type LoginStep =
+  | { kind: 'ok'; reply: LoginReply }
+  | { kind: 'totp'; challengeToken: string };
 
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -54,12 +65,24 @@ async function call<T>(
 export const probe = (server: string, signal?: AbortSignal) =>
   call<Probe>('probe', { server }, signal);
 
-export const login = (
+export const login = async (
   server: string,
   identifier: string,
   password: string,
   signal?: AbortSignal,
-) => call<LoginReply>('login', { server, identifier, password }, signal);
+): Promise<LoginStep> => {
+  const reply = await call<LoginReply>('login', { server, identifier, password }, signal);
+  if (reply.challenge_token) return { kind: 'totp', challengeToken: reply.challenge_token };
+  return { kind: 'ok', reply };
+};
+
+/** `POST /auth/totp/verify` — the code against a login's challenge. */
+export const totpVerify = (
+  server: string,
+  challengeToken: string,
+  code: string,
+  signal?: AbortSignal,
+) => call<LoginReply>('totp_verify', { server, challenge_token: challengeToken, code }, signal);
 
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });

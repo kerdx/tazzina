@@ -61,6 +61,8 @@ export function explain(
       };
     case 'scope':
       return { text: say('door.errorScope', {}), detail: raw };
+    case 'badcode':
+      return { text: say('door.errorBadCode', {}), detail: raw };
     default:
       // Nothing recognised: the raw answer is the whole explanation.
       return { text: raw };
@@ -92,7 +94,7 @@ export function blamesAddress(problem: unknown): boolean {
  */
 export const PROBE_SECONDS = 8;
 
-type Kind = 'nodata' | 'dns' | 'unreachable' | 'timeout' | 'rejected' | 'scope' | 'other';
+type Kind = 'nodata' | 'dns' | 'unreachable' | 'timeout' | 'rejected' | 'scope' | 'badcode' | 'other';
 
 function textOf(problem: unknown): string {
   return problem instanceof Error ? problem.message : String(problem);
@@ -112,6 +114,11 @@ function kindOf(text: string): Kind {
   if (/failed to fetch|networkerror|load failed|error sending request|connection refused/i.test(text)) {
     return 'unreachable';
   }
+  // Before the generic 401: a wrong second factor also arrives as a 401, and
+  // «nick or password wrong» is the wrong sentence for a mistyped code. The
+  // challenge it was answered against is burned, so the advice is to let the
+  // door ask again, not to retype the same code.
+  if (/invalid_two_factor/.test(text)) return 'badcode';
   if (/\b401\b|invalid_credentials/.test(text)) return 'rejected';
   if (/\b403\b|client_token_scope/.test(text)) return 'scope';
   return 'other';

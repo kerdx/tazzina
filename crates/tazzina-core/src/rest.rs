@@ -10,6 +10,8 @@
 //!   cursors, unread counts and the badge. Fanning out one request per channel
 //!   is how a reverse proxy answers 503 to a client that looked fine locally.
 
+use std::sync::OnceLock;
+
 use reqwest::{Client, RequestBuilder};
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,6 +23,15 @@ use crate::wire::{Boot, Directory, Featured, Me, Row, Subject};
 
 /// The header the server's `:api` pipeline reads on every request.
 pub const CLIENT_ID_HEADER: &str = "x-grappa-client-id";
+
+/// One installation id per process. The server binds a TOTP challenge to the
+/// `x-grappa-client-id` that asked for it (measured: a verify under a different
+/// id answers 401 `invalid_two_factor`), so a shell that mints a fresh id per
+/// request could never answer its own challenge.
+pub fn installation_id() -> &'static str {
+    static ID: OnceLock<String> = OnceLock::new();
+    ID.get_or_init(|| uuid::Uuid::new_v4().to_string())
+}
 
 #[derive(Debug, Error)]
 pub enum RestError {
@@ -113,6 +124,40 @@ pub struct Login {
     pub token: String,
     #[serde(default)]
     pub subject: Option<Subject>,
+}
+
+/// One step of the sign-in: the account's token, or a TOTP challenge waiting
+/// for its code. Measured on grappa: the 202 body is
+/// `{"two_factor_required": true, "challenge_token": "…"}`, no `error` field.
+#[derive(Debug, Clone)]
+pub enum LoginStep {
+    Done(Login),
+    Totp { challenge_token: String },
+}
+
+/// The measured 202 shape, decoded: `two_factor_required` with a
+/// `challenge_token` is a question, not a refusal. A legacy 2xx body with an
+/// `error` token stays a refusal.
+fn login_step_of(value: Value) -> Result<LoginStep, RestError> {
+    if value.get("two_factor_required").is_some() {
+        if let Some(challenge_token) = value.get("challenge_token").and_then(Value::as_str) {
+            return Ok(LoginStep::Totp {
+                challenge_token: challenge_token.to_string(),
+            });
+        }
+    }
+    if value.get("error").is_some() {
+        return Err(RestError::Api(ApiError {
+            status: 202,
+            code: value
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            retry_after_ms: None,
+            body: value,
+        }));
+    }
+    Ok(LoginStep::Done(serde_json::from_value(value)?))
 }
 
 /// A logged-in-ish REST client: the base URL, an optional bearer, and the
@@ -240,25 +285,44 @@ impl Rest {
     }
 
     pub async fn login(&self, identifier: &str, password: &str) -> Result<Login, RestError> {
+        match self.login_step(identifier, password).await? {
+            LoginStep::Done(login) => Ok(login),
+            // A TOTP account is not a refusal: it is a second question, and a
+            // caller that cannot ask it gets the code, not a parsed-away body.
+            LoginStep::Totp { .. } => Err(RestError::Api(ApiError {
+                status: 202,
+                code: Some("two_factor_required".to_string()),
+                retry_after_ms: None,
+                body: serde_json::json!({"error": "two_factor_required"}),
+            })),
+        }
+    }
+
+    /// `POST /auth/login`, one step at a time. A 202 carries no `error` field:
+    /// `two_factor_required: true` plus the `challenge_token` the second
+    /// factor is answered against.
+    pub async fn login_step(&self, identifier: &str, password: &str) -> Result<LoginStep, RestError> {
         let value = self
             .post_value(
                 "/auth/login",
                 serde_json::json!({"identifier": identifier, "password": password}),
             )
             .await?;
-        if value.get("error").is_some() {
-            // 202 two_factor_required arrives as a success status with an
-            // error token; surface it as the refusal it is.
-            return Err(RestError::Api(ApiError {
-                status: 202,
-                code: value
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
-                retry_after_ms: None,
-                body: value,
-            }));
-        }
+        login_step_of(value)
+    }
+
+    /// `POST /auth/totp/verify` — the second factor. A wrong code is a 401
+    /// `invalid_two_factor` and burns the challenge: the caller starts a fresh
+    /// login to get a new one.
+    pub async fn totp_verify(&self, challenge_token: &str, code: &str) -> Result<Login, RestError> {
+        let value = self
+            .post_value(
+                "/auth/totp/verify",
+                serde_json::json!({"challenge_token": challenge_token, "code": code}),
+            )
+            .await?;
+        // A non-2xx is already an `ApiError` out of `finish`; a 2xx without a
+        // token is not a login reply, and `from_value` says so.
         Ok(serde_json::from_value(value)?)
     }
 
@@ -656,6 +720,29 @@ mod tests {
         );
         // A login reply without a token is not a login reply.
         assert!(serde_json::from_value::<Login>(serde_json::json!({"subject": {}})).is_err());
+    }
+
+    #[test]
+    fn a_202_two_factor_body_is_a_challenge_not_a_refusal() {
+        // Measured on the local bouncer after TOTP enrollment.
+        let step = login_step_of(serde_json::json!({
+            "two_factor_required": true,
+            "challenge_token": "SFMyNTY.challenge"
+        }))
+        .unwrap();
+        match step {
+            LoginStep::Totp { challenge_token } => assert_eq!(challenge_token, "SFMyNTY.challenge"),
+            LoginStep::Done(_) => panic!("a 202 with two_factor_required is not a login"),
+        }
+        // A 200 after /auth/totp/verify is an ordinary login reply.
+        let step = login_step_of(serde_json::json!({
+            "token": "t",
+            "subject": {"kind": "user", "id": "u1", "name": "tazzina"}
+        }))
+        .unwrap();
+        assert!(matches!(step, LoginStep::Done(_)));
+        // A legacy 2xx body carrying an `error` token is still a refusal.
+        assert!(login_step_of(serde_json::json!({"error": "invalid_credentials"})).is_err());
     }
 
     #[test]

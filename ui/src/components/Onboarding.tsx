@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Display } from '../settings';
 import type { Identity } from '../types';
-import { boot, login, me, probe } from '../api';
+import { boot, login, me, probe, totpVerify } from '../api';
+import type { LoginReply } from '../api';
 import { conversationsFromBoot } from '../boot';
 import { topicUserOf } from '../identity';
 import type { Conversation } from '../boot';
@@ -105,8 +106,13 @@ export function Onboarding({
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The field that stopped the login, named while it is still empty: a caret
   // that jumps is the right ending, but silence is not an answer.
-  const [missing, setMissing] = useState<'address' | 'identifier' | 'secret' | null>(null);
+  const [missing, setMissing] = useState<'address' | 'identifier' | 'secret' | 'code' | null>(null);
   const [connecting, setConnecting] = useState(false);
+  // A TOTP account: the login answered 202 with a challenge, and the door is
+  // now asking the second question. Null means the credential step is showing.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [verifying, setVerifying] = useState(false);
   const serverInput = useRef<HTMLInputElement | null>(null);
   // The probe in flight, so the reader can stop it; and two flags it needs to
   // tell a timeout from a cancellation when the rejection arrives.
@@ -121,19 +127,23 @@ export function Onboarding({
   const connectCancelled = useRef(false);
   const identifierInput = useRef<HTMLInputElement | null>(null);
   const secretInput = useRef<HTMLInputElement | null>(null);
+  const codeInput = useRef<HTMLInputElement | null>(null);
 
   const normalise = (value: string) => value.trim().replace(/\/+$/, '');
   const addressBad = problem !== null && blamesAddress(problem);
   const addressMissing = missing === 'address' && normalise(server).length === 0;
   const identifierMissing = missing === 'identifier' && identifier.length === 0;
   const secretMissing = missing === 'secret' && secret.length === 0;
+  const codeMissing = missing === 'code' && code.length === 0;
   const missingText = addressMissing
     ? tr('door.missingAddress')
     : identifierMissing
       ? tr('door.missingIdentifier')
       : secretMissing
         ? tr(credential === 'token' ? 'door.missingToken' : 'door.missingSecret')
-        : null;
+        : codeMissing
+          ? tr('door.totpMissing')
+          : null;
   // `tr`, not `t`: the module-level language changes one render after this one,
   // and an error left on screen has to flip with the rest of the door.
   const secretBad = problemFrom === 'connect' && problem !== null && isCredentialRefusal(problem);
@@ -283,63 +293,23 @@ export function Onboarding({
     try {
       const base = normalise(server);
       const info = await probe(base, controller.signal);
-      const reply = await login(
+      const step = await login(
         base,
         credential === 'token' ? identifier || 'token' : identifier,
         secret,
         controller.signal,
       );
-      // An address that answered is an address worth keeping, even if the
-      // reader never saved it: the list is what they have been to.
-      keepServer(base);
-      let conversation: Conversation | null = null;
-      let note = t('door.noteConnected', { server: base });
-      // The socket's topics name the account, and the account's name is in the
-      // login subject — `/me` says the same. The nick `/boot` reports is the
-      // one a network shows, and a topic built with it is refused.
-      let topicUser = topicUserOf(reply.subject);
-      if (topicUser === null) {
-        try {
-          topicUser = topicUserOf(await me(base, reply.token));
-        } catch {
-          topicUser = null;
-        }
-      }
-      try {
-        conversation = conversationsFromBoot(await boot(base, reply.token));
-        const subjectNick = reply.subject?.kind === 'user' ? reply.subject.name : undefined;
-        note = t('door.noteBoot', {
-          windows: tc('door.noteWindows', conversation.windows.length),
-          rows: tc('door.noteRows', conversation.messages.length),
-        });
-        onConnected(
-          {
-            server: base,
-            nick: conversation.nick ?? subjectNick ?? t('common.you'),
-            topicUser: topicUser ?? identifier,
-            version: info.version,
-            protocol: info.protocol,
-          },
-          conversation,
-          note,
-          reply.token,
-        );
+      if (step.kind === 'totp') {
+        // A TOTP account is a second question, not a refusal: the door asks
+        // for the code instead of reporting an error nobody can act on.
+        keepServer(base);
+        setChallenge(step.challengeToken);
+        setCode('');
+        setMissing(null);
+        setProblem(null);
         return;
-      } catch {
-        note = t('door.noteNoBoot');
       }
-      onConnected(
-        {
-          server: base,
-          nick: identifier || t('common.you'),
-          topicUser: topicUser ?? identifier,
-          version: info.version,
-          protocol: info.protocol,
-        },
-        conversation,
-        note,
-        reply.token,
-      );
+      await enterWith(step.reply, info, base);
     } catch (failure) {
       // A cancelled sign-in is the reader's own doing: it clears the wait and
       // blames nobody, exactly like the address check.
@@ -357,6 +327,110 @@ export function Onboarding({
       setConnecting(false);
     }
   }
+
+  /** Everything that happens once a token exists: remember the address, boot, enter. */
+  async function enterWith(
+    reply: LoginReply,
+    info: { version: string; protocol: number },
+    base: string,
+  ) {
+    // An address that answered is an address worth keeping, even if the
+    // reader never saved it: the list is what they have been to.
+    keepServer(base);
+    let conversation: Conversation | null = null;
+    let note = t('door.noteConnected', { server: base });
+    // The socket's topics name the account, and the account's name is in the
+    // login subject — `/me` says the same. The nick `/boot` reports is the
+    // one a network shows, and a topic built with it is refused.
+    let topicUser = topicUserOf(reply.subject);
+    if (topicUser === null) {
+      try {
+        topicUser = topicUserOf(await me(base, reply.token));
+      } catch {
+        topicUser = null;
+      }
+    }
+    try {
+      conversation = conversationsFromBoot(await boot(base, reply.token));
+      const subjectNick = reply.subject?.kind === 'user' ? reply.subject.name : undefined;
+      note = t('door.noteBoot', {
+        windows: tc('door.noteWindows', conversation.windows.length),
+        rows: tc('door.noteRows', conversation.messages.length),
+      });
+      onConnected(
+        {
+          server: base,
+          nick: conversation.nick ?? subjectNick ?? t('common.you'),
+          topicUser: topicUser ?? identifier,
+          version: info.version,
+          protocol: info.protocol,
+        },
+        conversation,
+        note,
+        reply.token,
+      );
+      return;
+    } catch {
+      note = t('door.noteNoBoot');
+    }
+    onConnected(
+      {
+        server: base,
+        nick: identifier || t('common.you'),
+        topicUser: topicUser ?? identifier,
+        version: info.version,
+        protocol: info.protocol,
+      },
+      conversation,
+      note,
+      reply.token,
+    );
+  }
+
+  /**
+   * The second factor. A wrong code is a 401 `invalid_two_factor` and burns
+   * the challenge it was answered against (measured on the local bouncer), so
+   * a failure asks for a fresh one before the reader tries again.
+   */
+  async function onVerifyCode(event: React.FormEvent) {
+    event.preventDefault();
+    if (verifying || challenge === null) return;
+    const digits = code.replace(/\D/g, '');
+    if (digits.length === 0) {
+      setMissing('code');
+      codeInput.current?.focus();
+      return;
+    }
+    setMissing(null);
+    setVerifying(true);
+    setProblem(null);
+    const base = normalise(server);
+    try {
+      const reply = await totpVerify(base, challenge, digits);
+      await enterWith(reply, probeResult ?? { version: '', protocol: 0 }, base);
+    } catch (failure) {
+      setProblem(failure);
+      setProblemFrom('connect');
+      try {
+        const step = await login(
+          base,
+          credential === 'token' ? identifier || 'token' : identifier,
+          secret,
+        );
+        if (step.kind === 'totp') setChallenge(step.challengeToken);
+      } catch {
+        // The original failure stays on screen: the refresh is best-effort.
+      }
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  // The code field takes the caret when the second question appears.
+  useEffect(() => {
+    if (challenge === null) return;
+    codeInput.current?.focus();
+  }, [challenge]);
 
   // One block, two homes: an address that does not answer is news next to the
   // address, a refused credential is news next to the button that sent it.
@@ -407,7 +481,14 @@ export function Onboarding({
               </h1>
             </header>
 
-            <form className="door-form" onSubmit={onConnect} aria-busy={connecting || undefined}>
+            <form
+              className="door-form"
+              onSubmit={(event) => {
+                if (challenge === null) void onConnect(event);
+                else void onVerifyCode(event);
+              }}
+              aria-busy={connecting || verifying || undefined}
+            >
               <label className={`field ${addressBad || addressMissing ? 'is-invalid' : ''}`}>
                 <span className="field-label">{tr('door.server')}</span>
                 <div className="input-shell">
@@ -489,6 +570,46 @@ export function Onboarding({
 
               <div className="door-divider" role="separator" />
 
+              {challenge !== null && (
+                <div className="door-totp">
+                  <p className="door-totp-ask">{tr('door.totpAsk')}</p>
+                  <label className={`field ${codeMissing ? 'is-invalid' : ''}`}>
+                    <span className="field-label">{tr('door.totpCode')}</span>
+                    <div className="input-shell">
+                      <LockIcon size={17} className="input-icon" />
+                      <input
+                        ref={codeInput}
+                        id="door-code"
+                        value={code}
+                        aria-invalid={codeMissing || undefined}
+                        onChange={(event) =>
+                          setCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        placeholder={tr('door.totpCodePlaceholder')}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        spellCheck={false}
+                      />
+                    </div>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-link"
+                    onClick={() => {
+                      setChallenge(null);
+                      setCode('');
+                      setProblem(null);
+                      setProblemFrom(null);
+                      (credential === 'password' ? identifierInput : secretInput).current?.focus();
+                    }}
+                  >
+                    {tr('door.totpBack')}
+                  </button>
+                </div>
+              )}
+
+              {challenge === null && (
+              <>
               {/* One Tab stop and arrows inside, the way a radio group behaves:
                   two Tab stops made the pair feel like two buttons that happen to
                   sit together. The visible label is the group's name, so what
@@ -600,6 +721,8 @@ export function Onboarding({
                   <small id="door-token-note">{tr('door.tokenHint')}</small>
                 )}
               </label>
+              </>
+              )}
 
               {missingText && (
               <div className="alert" role="status">
@@ -612,14 +735,20 @@ export function Onboarding({
               <button
                 type="submit"
                 className="btn btn-primary door-go"
-                disabled={connecting}
-                aria-busy={connecting || undefined}
+                disabled={connecting || verifying}
+                aria-busy={connecting || verifying || undefined}
               >
-                {connecting && <span className="spinner" aria-hidden="true" />}
-                {connecting ? tr('door.connecting') : tr('door.connect')}
+                {(connecting || verifying) && <span className="spinner" aria-hidden="true" />}
+                {challenge !== null
+                  ? verifying
+                    ? tr('door.totpVerifying')
+                    : tr('door.totpSubmit')
+                  : connecting
+                    ? tr('door.connecting')
+                    : tr('door.connect')}
               </button>
 
-              {connecting && (
+              {(connecting || verifying) && (
                 <p className="door-wait" role="status">
                   {tr('door.connectingTo', { host: hostOf(normalise(server)) })}
                   <button type="button" className="probe-cancel" onClick={cancelConnect}>

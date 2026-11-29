@@ -27,7 +27,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tazzina_core::command as verb;
 use tazzina_core::phoenix::Frame;
-use tazzina_core::rest::{Rest, RestError};
+use tazzina_core::rest::{Login, LoginStep, Rest, RestError};
 use tazzina_core::wire::{Boot, Subject};
 use tower_http::cors::CorsLayer;
 use tazzina_core::event;
@@ -171,6 +171,7 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .route("/dev/probe", post(probe))
         .route("/dev/login", post(login))
+        .route("/dev/totp_verify", post(totp_verify))
         .route("/dev/boot", post(boot))
         .route("/dev/send", post(send))
         .route("/dev/notice", post(notice))
@@ -206,14 +207,10 @@ async fn probe(Json(args): Json<ProbeArgs>) -> Result<Json<Value>, Failure> {
     })))
 }
 
-async fn login(Json(args): Json<LoginArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let reply = rest
-        .login(&args.identifier, &args.password)
-        .await
-        .map_err(Failure::rest)?;
-    // The subject is re-spelled here rather than serialised from the enum: a
-    // `#[serde(other)]` fallback has no JSON form worth inventing.
+/// The login reply as the UI reads it. The subject is re-spelled here rather
+/// than serialised from the enum: a `#[serde(other)]` fallback has no JSON
+/// form worth inventing.
+fn login_json(reply: &Login) -> Value {
     let subject = match &reply.subject {
         Some(Subject::User { id, name }) => json!({"kind": "user", "id": id, "name": name}),
         Some(Subject::Visitor { id, registered, incognito }) => json!({
@@ -224,7 +221,37 @@ async fn login(Json(args): Json<LoginArgs>) -> Result<Json<Value>, Failure> {
         }),
         _ => Value::Null,
     };
-    Ok(Json(json!({ "token": reply.token, "subject": subject })))
+    json!({ "token": reply.token, "subject": subject })
+}
+
+async fn login(Json(args): Json<LoginArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?;
+    match rest
+        .login_step(&args.identifier, &args.password)
+        .await
+        .map_err(Failure::rest)?
+    {
+        LoginStep::Done(reply) => Ok(Json(login_json(&reply))),
+        // A TOTP account answers 202 with a challenge, not a refusal: the UI
+        // asks for the code and calls /dev/totp_verify with this token.
+        LoginStep::Totp { challenge_token } => Ok(Json(json!({ "challenge_token": challenge_token }))),
+    }
+}
+
+#[derive(Deserialize)]
+struct TotpArgs {
+    server: String,
+    challenge_token: String,
+    code: String,
+}
+
+async fn totp_verify(Json(args): Json<TotpArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?;
+    let reply = rest
+        .totp_verify(&args.challenge_token, &args.code)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(login_json(&reply)))
 }
 
 async fn boot(Json(args): Json<BootArgs>) -> Result<Json<Boot>, Failure> {
@@ -546,7 +573,12 @@ fn windows_of(boot: &tazzina_core::wire::Boot) -> Vec<String> {
 fn client(server: &str) -> Result<Rest, Failure> {
     let base = Url::parse(server.trim())
         .map_err(|error| Failure::blunt(format!("indirizzo non valido: {error}")))?;
-    Rest::new(base).map_err(|error| Failure::blunt(error.to_string()))
+    // One installation id for the whole shell: a TOTP challenge is bound to
+    // the client id that asked for it, and a fresh id per request would make
+    // every verify answer a challenge it never saw.
+    Rest::new(base)
+        .map(|rest| rest.with_client_id(tazzina_core::rest::installation_id()))
+        .map_err(|error| Failure::blunt(error.to_string()))
 }
 
 /// A refusal the UI can print: the message is meant to be read, so the status

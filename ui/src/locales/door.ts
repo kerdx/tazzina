@@ -77,6 +77,16 @@ export const it = {
     'Token rifiutato: è stato revocato, o non è un token per-client.',
   'door.errorScope':
     'Questa operazione richiede una sessione browser: un token per-client non amministra.',
+  'door.errorBadCode':
+    'Codice non valido: ogni tentativo usa la richiesta, quindi riprova con il codice corrente dell’app di autenticazione.',
+  'door.totpAsk':
+    'Questo account ha la verifica in due passaggi. Inserisci il codice a 6 cifre che la tua app di autenticazione mostra ora.',
+  'door.totpCode': 'Codice di verifica',
+  'door.totpCodePlaceholder': '123 456',
+  'door.totpMissing': 'Inserisci il codice a 6 cifre.',
+  'door.totpSubmit': 'Verifica e entra',
+  'door.totpVerifying': 'Verifico il codice…',
+  'door.totpBack': 'Indietro',
 } as const;
 
 export const en: Record<keyof typeof it, string> = {
@@ -156,6 +166,16 @@ export const en: Record<keyof typeof it, string> = {
   'door.errorRejectedToken': 'Token refused: it was revoked, or it is not a per-client token.',
   'door.errorScope':
     'This operation needs a browser session: a per-client token does not administer.',
+  'door.errorBadCode':
+    'Code not valid: each attempt spends the challenge, so retry with the code your authenticator shows now.',
+  'door.totpAsk':
+    'This account has two-factor verification. Enter the 6-digit code your authenticator app shows right now.',
+  'door.totpCode': 'Verification code',
+  'door.totpCodePlaceholder': '123456',
+  'door.totpMissing': 'Enter the 6-digit code.',
+  'door.totpSubmit': 'Verify and sign in',
+  'door.totpVerifying': 'Verifying the code…',
+  'door.totpBack': 'Back',
 };
 
 export const door = { it, en };
