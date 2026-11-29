@@ -111,9 +111,9 @@ function openWebSocket(url: string, handlers: Handlers): Connection {
 
 function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): Connection {
   // The shell re-dials on its own (the socket lives in Rust, and a channel
-  // protocol run in the webview could not survive a `tauri://` page reload).
-  // It says `{"type":"reopened"}` when a socket it had already opened is back;
-  // that line is a transport fact, not a frame, so it stops here.
+  // protocol run in the webview could not survive a `tauri://` page reload). It
+  // says `{"type":"reopened"}` when a socket it had already opened is back; that
+  // line is a transport fact, not a frame, so it stops here.
   const id = api.transformCallback((line) => {
     if ((line as { type?: unknown } | null)?.type === 'reopened') {
       handlers.onStatus?.('open');
@@ -128,10 +128,34 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
     toJSON: () => `__CHANNEL__:${id}`,
   };
 
-  void api
-    .invoke('socket_start', { ...target, on_line: channel })
-    .then(() => handlers.onStatus?.('open'))
-    .catch(() => handlers.onStatus?.('error'));
+  // The shell re-dials only a socket it has already opened: the first dial is
+  // this side's, and when it fails `socket_start` returns an error and the Rust
+  // supervisor was never spawned. A session that logged in on a bad minute then
+  // stays deaf for as long as the window is open, with nothing on screen saying
+  // so — no messages, no members, no topic. So the first dial is retried here,
+  // with the same doubling backoff the browser path uses.
+  let closed = false;
+  let opened = false;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let backoff = 500;
+
+  const connect = () => {
+    void api
+      .invoke('socket_start', { ...target, on_line: channel })
+      .then(() => {
+        backoff = 500;
+        handlers.onStatus?.('open');
+        if (opened) handlers.onReopen?.();
+        opened = true;
+      })
+      .catch(() => {
+        handlers.onStatus?.('error');
+        if (closed) return;
+        retry = setTimeout(connect, backoff);
+        backoff = Math.min(backoff * 2, 15_000);
+      });
+  };
+  connect();
 
   return {
     send: (line) => {
@@ -152,6 +176,8 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
       return true;
     },
     close: () => {
+      closed = true;
+      if (retry) clearTimeout(retry);
       void api.invoke('socket_stop');
     },
   };

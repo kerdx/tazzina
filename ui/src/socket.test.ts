@@ -72,6 +72,49 @@ describe('openSocket in Tauri', () => {
     expect(lines).toHaveLength(1);
     opened.close();
   });
+
+  it('dials again when the first socket_start fails', async () => {
+    // The shell re-dials only a socket it has already opened: a first dial that
+    // failed left the session deaf for as long as the window stayed open — no
+    // frames, no members, no topic — with nothing on screen saying so. Measured
+    // on a session against a real grappa: logged in, `tazzina.server.last`
+    // written, no socket at all and an empty topic book.
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    let attempts = 0;
+    (globalThis as { window?: unknown }).window = {
+      __TAURI_INTERNALS__: {
+        invoke: async (command: string) => {
+          calls.push(command);
+          if (command !== 'socket_start') return undefined;
+          attempts += 1;
+          if (attempts === 1) throw new Error('socket rifiutato');
+          return undefined;
+        },
+        transformCallback: () => 11,
+      },
+    };
+
+    const statuses: string[] = [];
+    const opened = openSocket(
+      { server: 'http://localhost:4000', token: 't', user: 'tazzina' },
+      {
+        onLine: () => {},
+        onStatus: (status) => statuses.push(status),
+      },
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.filter((call) => call === 'socket_start')).toHaveLength(1);
+    expect(statuses).toEqual(['error']);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(calls.filter((call) => call === 'socket_start')).toHaveLength(2);
+    expect(statuses).toEqual(['error', 'open']);
+
+    opened.close();
+    vi.useRealTimers();
+  });
 });
 
 describe('openSocket across a dropped relay', () => {
