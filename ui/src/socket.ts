@@ -33,6 +33,12 @@ export interface Target {
 export interface Handlers {
   onLine: (line: unknown) => void;
   onStatus?: (status: Status) => void;
+  /**
+   * The socket opened **again** in the same session: it had opened once, went
+   * away, and is back. The session now has a hole in it that only `/boot` can
+   * fill, so the caller is told once per return and never at the first open.
+   */
+  onReopen?: () => void;
 }
 
 interface Internals {
@@ -57,6 +63,7 @@ export function relayUrl(server: string, token: string, user: string): string {
 /** Backoff that doubles to 15 s: a dropped socket is a normal Tuesday on a phone. */
 function openWebSocket(url: string, handlers: Handlers): Connection {
   let closed = false;
+  let opened = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
   let backoff = 500;
   let socket: WebSocket | null = null;
@@ -66,6 +73,8 @@ function openWebSocket(url: string, handlers: Handlers): Connection {
     socket.onopen = () => {
       backoff = 500;
       handlers.onStatus?.('open');
+      if (opened) handlers.onReopen?.();
+      opened = true;
     };
     socket.onmessage = (event) => {
       try {
@@ -101,7 +110,18 @@ function openWebSocket(url: string, handlers: Handlers): Connection {
 }
 
 function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): Connection {
-  const id = api.transformCallback((line) => handlers.onLine(line));
+  // The shell re-dials on its own (the socket lives in Rust, and a channel
+  // protocol run in the webview could not survive a `tauri://` page reload).
+  // It says `{"type":"reopened"}` when a socket it had already opened is back;
+  // that line is a transport fact, not a frame, so it stops here.
+  const id = api.transformCallback((line) => {
+    if ((line as { type?: unknown } | null)?.type === 'reopened') {
+      handlers.onStatus?.('open');
+      handlers.onReopen?.();
+      return;
+    }
+    handlers.onLine(line);
+  });
   const channel = {
     __TAURI_CHANNEL_MARKER__: true,
     id,

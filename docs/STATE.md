@@ -10,7 +10,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/tazzina` |
 | toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **56 Rust** (`cargo test`: 50 wire + 6 CLI), **91 UI** (`npm --prefix ui test`) |
+| tests | **58 Rust** (`cargo test`: 52 core + 6 CLI), **200 UI** in 20 files (`npm --prefix ui test`) |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -117,6 +117,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    hand from a browser and cannot administer. The token is still one click away, and `?lang=`/the
    language pill sit on the same screen for the same reason: the first screen is where a reader who
    cannot use the app fixes that.
+
+14. **A reconnect is the cold boot's two questions, not a fan-out.** When the socket comes
+    back, the session asks `/boot` and `/me` — the same two requests as a cold boot, so §10's
+    rule holds across a drop too — and `resync.ts::mergeBoot` folds the answer into the room on
+    screen: windows keep their counters, their members and their `state`, rows the thread
+    already drew stay where they were read, and a window `/boot` no longer lists is left alone
+    because leaving is a row the thread already carries (`thread.ts::markLeft`). `lastAt` moves
+    forward or not at all: a stale answer must not age a window that kept talking. Both
+    transports report the return —
+    `openWebSocket` on its second `open`, the Tauri shell with a `{"type":"reopened"}` line
+    the supervisor sends after a re-dial — so one rule holds in the dev shell and in the app.
 
 ## 5. Bugs already paid for — do not re-introduce them
 
@@ -241,7 +252,8 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    frames into windows; the composer posts to `/dev/send`; backoff to 15 s). *Proven*: logged in
    from the door as `tazzina`, the thread filled from the socket, the member list came from
    `GET …/members`, and a `voice` verb sent through the relay landed as `MODE +v` with
-   `member_modes`. *Left*: backfill from `?after=` on reconnect (the Tauri half is item 3).
+   `member_modes`. *Left*: nothing — a reconnect asks `/boot` again and fills the hole
+   (§4.14); `?after=` on a single window is still unread but no longer needed for this.
 2. ~~**Verbs from the UI.**~~ **Done**: `slash.ts` parses `/op`, `/deop`, `/halfop`,
    `/dehalfop`, `/voice`, `/devoice`, `/kick`, `/ban`, `/unban`, `/mode`, `/topic`, `/help`, and
    the member menu offers what `actionsFor` allows. *Proven in the browser*: `/voice tazzina`
@@ -545,9 +557,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 56 tests: 50 wire + 6 CLI
+cargo test                                   # 58 tests: 52 core + 6 CLI
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 115 UI tests, 11 files
+npm --prefix ui test                         # 200 UI tests, 20 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/

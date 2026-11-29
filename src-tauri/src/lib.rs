@@ -6,7 +6,7 @@
 //! app is not a web page in a frame.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -238,8 +238,19 @@ enum Outgoing {
     Open { network: String, window: String },
 }
 
+/// The one session the window holds: the channel a verb travels on, and whether
+/// a socket is up right now.
+#[derive(Clone)]
+struct Session {
+    commands: mpsc::Sender<Outgoing>,
+    /// A verb that waited for a re-dial and fired a minute later is a verb the
+    /// reader believes already happened. While no socket is up, a command answers
+    /// like one that never opened.
+    connected: Arc<AtomicBool>,
+}
+
 #[derive(Default)]
-struct Live(Mutex<Option<mpsc::Sender<Outgoing>>>);
+struct Live(Mutex<Option<Session>>);
 
 /// Did the tray icon make it onto this desktop?
 ///
@@ -281,6 +292,9 @@ async fn socket_start(
     let boot = rest.boot().await.map_err(|error| error.detail())?;
     let base = Url::parse(server.trim()).map_err(|error| format!("indirizzo non valido: {error}"))?;
 
+    // The first dial belongs to this command: on the door a refused socket has to
+    // fail loudly, not be retried behind the reader's back. From here on the
+    // supervisor owns the connection.
     let (upstream, frames) = ws::connect(&ws::Connect {
         base: &base,
         token: &token,
@@ -290,27 +304,38 @@ async fn socket_start(
     .map_err(|error| format!("socket rifiutato: {error}"))?;
 
     let (tx, rx) = mpsc::channel::<Outgoing>(32);
-    *live.0.lock().expect("the session lock was poisoned") = Some(tx);
+    let connected = Arc::new(AtomicBool::new(true));
+    *live.0.lock().expect("the session lock was poisoned") = Some(Session {
+        commands: tx,
+        connected: Arc::clone(&connected),
+    });
 
     // The task owns the socket: a command pushes into `rx`, the socket's frames
     // come out of `frames`, and neither side blocks the other.
-    tauri::async_runtime::spawn(relay(base, user, boot, upstream, frames, rx, on_line));
+    tauri::async_runtime::spawn(supervise(
+        base,
+        token,
+        user,
+        boot,
+        (upstream, frames),
+        connected,
+        rx,
+        on_line,
+    ));
     Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn relay(
-    base: Url,
-    user: String,
-    boot: tazzina_core::wire::Boot,
+    user: &str,
+    boot: &tazzina_core::wire::Boot,
     mut upstream: ws::Sink,
     mut frames: ws::Stream,
-    mut commands: mpsc::Receiver<Outgoing>,
-    on_line: Channel<String>,
-) {
-    let _ = base; // the socket is already opened; the URL only built it
+    commands: &mut mpsc::Receiver<Outgoing>,
+    on_line: &Channel<String>,
+) -> Ended {
     let mut next_ref = 1usize;
-    let mut joins: Vec<String> = vec![event::user_topic(&user)];
+    let mut joins: Vec<String> = vec![event::user_topic(user)];
     // What is drawn, not what `/boot` calls a channel: a DM lives only in
     // `heads`, and `$server` is where a connection hears about itself.
     let mut slugs: Vec<String> = boot.networks.iter().map(|n| n.slug.clone()).collect();
@@ -320,7 +345,7 @@ async fn relay(
         }
     }
     for slug in slugs {
-        joins.push(event::channel_topic(&user, &slug, "$server"));
+        joins.push(event::channel_topic(user, &slug, "$server"));
         let mut wanted: Vec<String> = boot
             .channels
             .get(&slug)
@@ -334,7 +359,7 @@ async fn relay(
             }
         }
         for name in wanted {
-            joins.push(event::channel_topic(&user, &slug, &name));
+            joins.push(event::channel_topic(user, &slug, &name));
         }
     }
     for topic in joins {
@@ -346,7 +371,7 @@ async fn relay(
         .is_err()
         {
             let _ = on_line.send(json!({"type": "error", "message": "socket chiuso in apertura"}).to_string());
-            return;
+            return Ended::Socket;
         }
         next_ref += 1;
     }
@@ -359,11 +384,11 @@ async fn relay(
         tokio::select! {
             _ = heartbeat.tick() => {
                 if ws::send(&mut upstream, &Frame::heartbeat()).await.is_err() {
-                    break;
+                    return Ended::Socket;
                 }
             }
             frame = ws::next_frame(&mut frames) => {
-                let Some(Ok(frame)) = frame else { break };
+                let Some(Ok(frame)) = frame else { return Ended::Socket };
                 let kind = if frame.reply().is_some() { "reply" } else { "frame" };
                 let line = json!({
                     "type": kind,
@@ -373,28 +398,113 @@ async fn relay(
                     "ref": frame.reference,
                 });
                 if on_line.send(line.to_string()).is_err() {
-                    break;
+                    return Ended::Session;
                 }
             }
             command = commands.recv() => {
-                let Some(command) = command else { break };
+                let Some(command) = command else { return Ended::Session };
                 let reference = next_ref.to_string();
                 next_ref += 1;
                 let frame = match command {
-                    Outgoing::Verb(verb) => verb.frame(event::user_topic(&user), reference),
+                    Outgoing::Verb(verb) => verb.frame(event::user_topic(user), reference),
                     Outgoing::Open { network, window } => Frame::join(
-                        event::channel_topic(&user, &network, &window),
+                        event::channel_topic(user, &network, &window),
                         json!({}),
                     )
                     .with_ref(reference),
                 };
                 if ws::send(&mut upstream, &frame).await.is_err() {
-                    break;
+                    return Ended::Socket;
                 }
             }
         }
     }
-    let _ = on_line.send(json!({"type": "closed"}).to_string());
+    // Every arm above returns: a run of `relay` ends either with the socket or
+    // with the session, and the supervisor is the one that decides what next.
+}
+
+/// The ladder between two dials: 500 ms, doubling, capped at 15 s.
+///
+/// `ui/src/socket.ts` climbs the same ladder in front of the dev shell's relay,
+/// because the two transports are one product: a socket that comes back in half
+/// a second on one screen and in a minute on the other reads as a bug.
+fn backoff(attempt: u32) -> Duration {
+    let step = 500u64.saturating_mul(1 << attempt.min(5));
+    Duration::from_millis(step.min(15_000))
+}
+
+/// What ended one `relay` run.
+enum Ended {
+    /// The window is gone: `socket_stop` dropped the sender, or the channel the
+    /// frames travel on did. There is nothing left to dial for.
+    Session,
+    /// The socket died under a live session, so there is something to dial for.
+    Socket,
+}
+
+/// Keep the socket up for as long as the window is there.
+///
+/// When it dies this task waits, asks `/boot` again and re-dials with the same
+/// token, then re-joins every topic the new answer names. `/boot` is asked again
+/// because a channel joined while the socket was down is not in the first answer
+/// — and because re-joining a channel the account has left would subscribe to a
+/// window that no longer exists.
+///
+/// The webview is told `reopened` instead: it is the only side that can ask what
+/// it missed, and a reconnect is not a cold boot — the room on screen stays.
+#[allow(clippy::too_many_arguments)]
+async fn supervise(
+    base: Url,
+    token: String,
+    user: String,
+    mut boot: tazzina_core::wire::Boot,
+    first: (ws::Sink, ws::Stream),
+    connected: Arc<AtomicBool>,
+    mut commands: mpsc::Receiver<Outgoing>,
+    on_line: Channel<String>,
+) {
+    let mut socket = Some(first);
+    let mut attempt = 0u32;
+    let mut opened = false;
+
+    loop {
+        if let Some((upstream, frames)) = socket.take() {
+            // The first open is the door's own session; every later one is a
+            // socket that came back, and the only line that says so.
+            if opened && on_line.send(json!({ "type": "reopened" }).to_string()).is_err() {
+                return;
+            }
+            opened = true;
+            connected.store(true, Ordering::Relaxed);
+            let ended = relay(&user, &boot, upstream, frames, &mut commands, &on_line).await;
+            connected.store(false, Ordering::Relaxed);
+            if matches!(ended, Ended::Session) {
+                return;
+            }
+        }
+
+        tokio::time::sleep(backoff(attempt)).await;
+        attempt = attempt.saturating_add(1);
+
+        let Ok(rest) = client(base.as_str()) else {
+            continue;
+        };
+        let Ok(fresh) = rest.with_token(token.clone()).boot().await else {
+            continue;
+        };
+        boot = fresh;
+
+        if let Ok((sink, frames)) = ws::connect(&ws::Connect {
+            base: &base,
+            token: &token,
+            client_proto: None,
+        })
+        .await
+        {
+            socket = Some((sink, frames));
+            attempt = 0;
+        }
+    }
 }
 
 /// Ask the socket to subscribe to a window that was not in `/boot` (a join, an
@@ -402,11 +512,15 @@ async fn relay(
 /// relay only joined the topics it knew at connect time.
 #[tauri::command(rename_all = "snake_case")]
 async fn open(network: String, window: String, live: State<'_, Live>) -> Result<(), String> {
-    let sender = live.0.lock().expect("the session lock was poisoned").clone();
-    let Some(sender) = sender else {
+    let session = live.0.lock().expect("the session lock was poisoned").clone();
+    let Some(session) = session else {
         return Err("nessun socket aperto".into());
     };
-    sender
+    if !session.connected.load(Ordering::Relaxed) {
+        return Err("il socket si è chiuso".into());
+    }
+    session
+        .commands
         .send(Outgoing::Open { network, window })
         .await
         .map_err(|_| "il socket si è chiuso".to_string())
@@ -424,10 +538,14 @@ async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
         .lock()
         .expect("the session lock was poisoned")
         .clone();
-    let Some(sender) = sender else {
+    let Some(session) = sender else {
         return Err("nessun socket aperto".into());
     };
-    sender
+    if !session.connected.load(Ordering::Relaxed) {
+        return Err("il socket si è chiuso".into());
+    }
+    session
+        .commands
         .send(Outgoing::Verb(command))
         .await
         .map_err(|_| "il socket si è chiuso".to_string())
@@ -624,5 +742,25 @@ mod tests {
         // `0` is a choice, and so is any other value: the environment wins.
         assert_eq!(no_dmabuf(Some("0")), None);
         assert_eq!(no_dmabuf(Some("1")), None);
+    }
+}
+
+#[cfg(test)]
+mod dialing {
+    use super::backoff;
+    use std::time::Duration;
+
+    /// Half a second, doubling, and then it stops: a session that has been down
+    /// for an hour must not wait an hour to be noticed.
+    #[test]
+    fn the_ladder_doubles_and_stops_at_fifteen_seconds() {
+        assert_eq!(backoff(0), Duration::from_millis(500));
+        assert_eq!(backoff(1), Duration::from_millis(1_000));
+        assert_eq!(backoff(2), Duration::from_millis(2_000));
+        assert_eq!(backoff(3), Duration::from_millis(4_000));
+        assert_eq!(backoff(4), Duration::from_millis(8_000));
+        assert_eq!(backoff(5), Duration::from_millis(15_000));
+        assert_eq!(backoff(31), Duration::from_millis(15_000));
+        assert_eq!(backoff(u32::MAX), Duration::from_millis(15_000));
     }
 }

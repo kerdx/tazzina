@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
 import { Onboarding } from './components/Onboarding';
 import {
+  boot as fetchBoot,
   history as fetchHistory,
   notice as sendNotice,
   notify as raiseNotification,
@@ -15,7 +16,8 @@ import {
 } from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, blankWindow, membersFrom } from './live';
-import { rowToMessage } from './boot';
+import { conversationsFromBoot, rowToMessage } from './boot';
+import { mergeBoot } from './resync';
 import { openSocket } from './socket';
 import {
   dropRow,
@@ -231,6 +233,34 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage]);
 
+  /**
+   * A socket that came back has a hole in it, and only the server can fill it.
+   *
+   * The answer to "what did I miss" is the cold boot's own question, so it is
+   * the cold boot's two requests — `/boot` and `/me`, never a read per channel.
+   * `mergeBoot` folds them into the room on screen rather than replacing it:
+   * windows keep their counters, their members and their state, and every row
+   * already drawn stays where it was read.
+   */
+  const resync = useCallback(() => {
+    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+    const base = stage.identity.server;
+    const token = stage.token;
+    void Promise.all([fetchBoot(base, token), fetchMe(base, token)])
+      .then(([payload, state]) => {
+        const fresh = conversationsFromBoot(payload);
+        setRoom((current) => {
+          const merged = mergeBoot(current, fresh);
+          return { ...merged, windows: withUnread(merged.windows, state) };
+        });
+        setBadge(state.badge_count ?? 0);
+      })
+      .catch(() => {
+        // A hole that cannot be filled now is filled by the next return, or by
+        // «carica i precedenti». No line in the thread for a request nobody saw.
+      });
+  }, [stage]);
+
   // The socket. One relay, one reducer, and every row it produces is a row the
   // server said — nothing is invented optimistically.
   useEffect(() => {
@@ -308,6 +338,9 @@ export function App() {
             messages: settle(current.messages, applied.row),
           }));
         },
+        // The first open is this session's own; a later one is a socket that
+        // went away and came back, and the session has a hole to fill.
+        onReopen: resync,
       },
     );
     connection.current = live;
@@ -315,7 +348,7 @@ export function App() {
       connection.current = null;
       live.close();
     };
-  }, [stage]);
+  }, [resync, stage]);
 
   const say = useCallback((window: GrappaWindow, body: string) => {
     setRoom((current) => ({
