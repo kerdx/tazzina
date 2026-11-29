@@ -37,6 +37,16 @@ the project's memory; a claim in either is reproducible with a command in
 - `cargo clippy --all-targets` stays silent in both workspaces; `npm --prefix ui
   test` stays green.
 
+## Git: only your own work
+
+This tree is shared, and more than one session may be editing it. Stage explicit
+paths, never `git add -A` / `git add .`, and never `git commit -a`: a file you did
+not change is not yours to commit.
+
+A push publishes **commits, not files**. Before every push run
+`git log origin/main..main`: if an unpushed commit is not yours, stop and say so
+instead of publishing someone else's work.
+
 ## Fresh clone
 
 ```sh
