@@ -175,6 +175,7 @@ async fn main() -> Result<()> {
         .route("/dev/send", post(send))
         .route("/dev/notice", post(notice))
         .route("/dev/notify", post(notify))
+        .route("/dev/set_locale", post(set_locale))
         .route("/dev/members", post(members))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
@@ -237,6 +238,13 @@ async fn send(Json(args): Json<SendArgs>) -> Result<Json<Value>, Failure> {
         .await
         .map_err(Failure::rest)?;
     Ok(Json(json!({ "row": row })))
+}
+
+/// The tray menu's language, in a browser: there is no tray, and the route keeps
+/// the two transports one shape.
+async fn set_locale(Json(args): Json<Value>) -> Json<Value> {
+    let _ = args;
+    Json(json!({ "ok": true }))
 }
 
 /// A desktop notification, in a browser: accepted and dropped. The window that

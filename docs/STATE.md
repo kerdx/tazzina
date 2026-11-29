@@ -309,6 +309,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `tauri-plugin-notification`; the dev shell answers `/dev/notify` and drops it, so the browser
    path stays one shape. *Proven by test*: `mentions` treats a nick as a word (`tazzinaro` is not
    a mention), and `shouldNotify` says no for your own line, a muted window and a visible app.
+   The tray's two rows follow the app's language too: `tray_labels` spells them in `it` or `en`,
+   and the `set_locale` command re-spells the live menu items when the reader switches, because a
+   menu stuck in one language beside a window that changed is a menu that looks bolted on.
 4. ~~**`/me`.**~~ **Done in both shells**: the badge is `/me`'s `badge_count`, the per-window
    counters land on their windows, opening a window POSTs the cursor for its newest row, and
    the thread pages back with `?before=` until a short page ends it. *Left*: the live

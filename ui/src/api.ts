@@ -62,6 +62,9 @@ export const sendMessage = (server: string, token: string, network: string, chan
     body,
   });
 
+/** The shell's own chrome — the tray menu — speaks the app's language. */
+export const setLocale = (locale: string) => call<{ ok?: boolean }>('set_locale', { locale });
+
 /** A desktop notification. In a browser it is a no-op the dev shell accepts. */
 export const notify = (title: string, body: string) => call<{ ok?: boolean }>('notify', { title, body });
 

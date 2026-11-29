@@ -5,6 +5,7 @@ import {
   history as fetchHistory,
   notice as sendNotice,
   notify as raiseNotification,
+  setLocale as tellShell,
   join as joinChannel,
   members as fetchMembers,
   me as fetchMe,
@@ -150,6 +151,10 @@ export function App() {
     setLocale(locale);
     localStorage.setItem(LOCALE_KEY, locale);
     document.documentElement.lang = locale;
+    // The window is not the only surface with words in it: the tray has two.
+    void tellShell(locale).catch(() => {
+      // A browser has no tray, and the dev shell answers anyway.
+    });
   }, [locale]);
 
   const openDemo = () => {

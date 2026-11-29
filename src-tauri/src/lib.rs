@@ -249,6 +249,23 @@ struct Live(Mutex<Option<mpsc::Sender<Outgoing>>>);
 /// unreachable.
 static TRAY_READY: AtomicBool = AtomicBool::new(false);
 
+/// The two tray rows, in the app's two languages.
+///
+/// The tray is built in Rust and the language is chosen in the webview, so the
+/// rows are re-spelled when the reader switches: a menu that stays in one
+/// language while the window changes is a menu that looks bolted on.
+fn tray_labels(locale: &str) -> (&'static str, &'static str) {
+    if locale.starts_with("en") {
+        ("Show tazzina", "Quit")
+    } else {
+        ("Mostra tazzina", "Esci")
+    }
+}
+
+/// The tray's own rows, kept so `set_locale` can re-spell them.
+#[derive(Default)]
+struct TrayRows(Mutex<Option<(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)>>);
+
 /// Open the socket and stream its frames to the webview through a
 /// `tauri::ipc::Channel`, one JSON line per frame — the same line shape the dev
 /// shell's relay produces, so the UI's reducer has one input, not two.
@@ -433,6 +450,20 @@ fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), Stri
     Ok(())
 }
 
+/// Re-spell the tray in the language the reader chose.
+///
+/// An unknown language falls back to Italian, which is where the app starts.
+#[tauri::command(rename_all = "snake_case")]
+fn set_locale(locale: String, rows: State<'_, TrayRows>) -> Result<(), String> {
+    let (show, quit) = tray_labels(&locale);
+    let guard = rows.0.lock().expect("the tray lock was poisoned");
+    if let Some((show_item, quit_item)) = guard.as_ref() {
+        show_item.set_text(show).map_err(|error| error.to_string())?;
+        quit_item.set_text(quit).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command(rename_all = "snake_case")]
 fn socket_stop(live: State<'_, Live>) {
     // Dropping the sender ends the relay task: `commands.recv()` answers `None`.
@@ -447,11 +478,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(Live::default())
+        .manage(TrayRows::default())
         .setup(|app| {
             // The tray is the difference between a window and an app: closing it
             // hides it, and the icon is the way back.
-            let show = MenuItem::with_id(app, "show", "Mostra tazzina", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Esci", true, None::<&str>)?;
+            let (show_text, quit_text) = tray_labels("it");
+            let show = MenuItem::with_id(app, "show", show_text, true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", quit_text, true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("tazzina")
@@ -469,6 +502,10 @@ pub fn run() {
                 });
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
+            }
+            if let Some(rows) = app.try_state::<TrayRows>() {
+                *rows.0.lock().expect("the tray lock was poisoned") =
+                    Some((show.clone(), quit.clone()));
             }
             match tray.build(app) {
                 Ok(_) => TRAY_READY.store(true, Ordering::Relaxed),
@@ -494,6 +531,7 @@ pub fn run() {
             send,
             notice,
             notify,
+            set_locale,
             members,
             me,
             history,
@@ -547,7 +585,7 @@ fn client(server: &str) -> Result<Rest, String> {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::no_dmabuf;
+    use super::{no_dmabuf, tray_labels};
 
     /// The one boundary no other test can see.
     ///
@@ -569,7 +607,15 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 16, "the handler list changed size");
+        assert_eq!(commands.len(), 17, "the handler list changed size");
+    }
+
+    #[test]
+    fn the_tray_speaks_the_apps_language() {
+        assert_eq!(tray_labels("it"), ("Mostra tazzina", "Esci"));
+        assert_eq!(tray_labels("en"), ("Show tazzina", "Quit"));
+        // An unknown language is Italian: that is where the app starts.
+        assert_eq!(tray_labels("fr"), ("Mostra tazzina", "Esci"));
     }
 
     #[test]
