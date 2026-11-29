@@ -939,32 +939,6 @@ kbd {
   flex: none;
 }
 
-/* The topic is a line of its own, not a tail on the member count: it is what
-   the channel is about, and it can be long. The bar gives it two lines; what
-   does not fit is in the hover, not cut in the middle of a word. */
-.chat-head-title p.chat-topic {
-  color: var(--text-tertiary);
-  font-size: var(--font-12);
-  line-height: 1.35;
-  min-height: 16px;
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-
-.chat-topic .chan,
-.chat-topic a {
-  color: var(--accent-ink);
-}
-
-.chat-topic-none {
-  font-style: italic;
-  opacity: 0.75;
-}
-
 /* The two header buttons that open a panel: the panel is anchored to them. */
 .head-menu {
   position: relative;

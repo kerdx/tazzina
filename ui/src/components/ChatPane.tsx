@@ -16,7 +16,6 @@ import {
   UsersIcon,
 } from './Icons';
 import { MessageList } from './MessageList';
-import { RichText } from './RichText';
 import { complete } from '../complete';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
@@ -139,8 +138,15 @@ export function ChatPane({
     members === 1
       ? tr('list.members.one', { n: members })
       : tr('list.members.other', { n: members });
+  // Canale: il sottotitolo porta numero di utenti e topic insieme, di fianco al
+  // nome in cima alla finestra. Il topic è un assaggio: tronca con l'ellissi e
+  // l'hover (title) dà il testo intero con chi l'ha impostato e quando.
+  const topicSnippet =
+    window.topic === undefined || window.topic === '' ? null : window.topic;
   const subtitle = isChannel
-    ? membersLabel
+    ? [membersLabel, topicSnippet ?? (window.topic === '' ? tr('list.topicNone') : null)]
+        .filter((part) => part !== null)
+        .join(' · ')
     : `${window.network}${window.e2e ? ` · ${tr('list.encrypted')}` : ''}${
         window.presence === 'online' ? ` · ${tr('list.online')}` : ''
       }`;
@@ -175,16 +181,7 @@ export function ChatPane({
             {window.e2e && <LockIcon size={14} className="title-icon" />}
             {window.muted && <BellOffIcon size={14} className="title-icon" />}
           </h2>
-          <p>{subtitle}</p>
-          {isChannel && (
-            <p className="chat-topic" title={topicTitle}>
-              {window.topic === undefined ? null : window.topic === '' ? (
-                <span className="chat-topic-none">{tr('list.topicNone')}</span>
-              ) : (
-                <RichText text={window.topic} />
-              )}
-            </p>
-          )}
+          <p title={isChannel ? topicTitle : undefined}>{subtitle}</p>
         </div>
         <button
           className={`icon-button ${search !== null ? 'is-on' : ''}`}
