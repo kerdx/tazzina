@@ -279,12 +279,36 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `POST …/messages` with `notice_target`: a NOTICE, filed in the window it
+    /// was typed in but addressed to whoever `target` names (a channel or a
+    /// nick). Measured on protocol 68: `201` with a `notice` row. Same door as
+    /// a message, one field apart.
+    pub async fn send_notice(
+        &self,
+        network: &str,
+        channel: &str,
+        target: &str,
+        body: &str,
+    ) -> Result<Value, RestError> {
+        let path = format!(
+            "networks/{}/channels/{}/messages",
+            escape_path(network),
+            escape_path(channel)
+        );
+        self.post_value(
+            &path,
+            serde_json::json!({ "body": body, "notice_target": target }),
+        )
+        .await
+    }
+
     /// `POST /networks/:slug/channels/:channel_id/messages` — the send door.
     ///
     /// `201` answers with the echo row (and quietly advances your read cursor to
     /// it); `202` means a services target, accepted with no row. The body is
-    /// `{"body": …}`: contract §5a also allows `ctcp_target` and `notice_target`,
-    /// which this client does not speak yet, and sending both is a `400`.
+    /// `{"body": …}`. Contract §5a also allows `ctcp_target` (measured: this
+    /// build refuses every shape with `400`) and `notice_target` (see
+    /// `send_notice`); sending both is a `400`.
     ///
     /// The row that comes back is grappa's echo, not the ircd's; whether the
     /// message reached the network is only answered by the channel topic.

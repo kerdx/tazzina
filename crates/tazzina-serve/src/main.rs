@@ -74,6 +74,16 @@ struct SendArgs {
 }
 
 #[derive(Deserialize)]
+struct NoticeArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    target: String,
+    body: String,
+}
+
+#[derive(Deserialize)]
 struct MembersArgs {
     server: String,
     token: String,
@@ -157,6 +167,7 @@ async fn main() -> Result<()> {
         .route("/dev/login", post(login))
         .route("/dev/boot", post(boot))
         .route("/dev/send", post(send))
+        .route("/dev/notice", post(notice))
         .route("/dev/members", post(members))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
@@ -216,6 +227,16 @@ async fn send(Json(args): Json<SendArgs>) -> Result<Json<Value>, Failure> {
     let rest = client(&args.server)?.with_token(args.token);
     let row = rest
         .send_message(&args.network, &args.channel, &args.body)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(json!({ "row": row })))
+}
+
+/// `POST …/messages` with `notice_target`: a NOTICE, not a message.
+async fn notice(Json(args): Json<NoticeArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let row = rest
+        .send_notice(&args.network, &args.channel, &args.target, &args.body)
         .await
         .map_err(Failure::rest)?;
     Ok(Json(json!({ "row": row })))

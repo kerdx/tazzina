@@ -62,6 +62,24 @@ export const sendMessage = (server: string, token: string, network: string, chan
     body,
   });
 
+/** `POST …/messages` with `notice_target`: a NOTICE, not a message. */
+export const notice = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  target: string,
+  body: string,
+) =>
+  call<{ row: WireRow | null }>('notice', {
+    server,
+    token,
+    network,
+    channel,
+    target,
+    body,
+  });
+
 /** `GET …/members`: `{members: [{nick, modes: ["@"]}]}`. */
 export const members = (server: string, token: string, network: string, channel: string) =>
   call<{ members?: { nick: string; modes?: string[] }[] }>('members', {

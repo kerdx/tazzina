@@ -3,6 +3,7 @@ import { Chat } from './components/Chat';
 import { Onboarding } from './components/Onboarding';
 import {
   history as fetchHistory,
+  notice as sendNotice,
   join as joinChannel,
   members as fetchMembers,
   me as fetchMe,
@@ -562,6 +563,27 @@ export function App() {
       }
       if (parsed.kind === 'query') {
         onQuery(window, parsed.nick, parsed.body);
+        return;
+      }
+      if (parsed.kind === 'notify') {
+        // A NOTICE has an echo row like a message has, so it is drawn once:
+        // the server's row is what lands, in the window it was typed in.
+        void sendNotice(
+          stage.identity.server,
+          stage.token,
+          window.network,
+          window.name,
+          parsed.target,
+          parsed.body,
+        )
+          .then((reply) => {
+            const row = reply?.row ? rowToMessage(reply.row, window.id, stage.identity.nick) : null;
+            setRoom((current) => ({ ...current, messages: settle(current.messages, row) }));
+          })
+          .catch((problem: unknown) => {
+            const text = problem instanceof Error ? problem.message : String(problem);
+            say(window, t('app.sendFailed', { text }));
+          });
         return;
       }
       if (parsed.kind === 'names') {

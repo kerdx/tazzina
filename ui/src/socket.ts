@@ -109,7 +109,7 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
   };
 
   void api
-    .invoke('socket_start', { ...target, onLine: channel })
+    .invoke('socket_start', { ...target, on_line: channel })
     .then(() => handlers.onStatus?.('open'))
     .catch(() => handlers.onStatus?.('error'));
 

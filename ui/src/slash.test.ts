@@ -71,6 +71,22 @@ describe('parseSlash', () => {
     expect(answer.kind === 'notice' && answer.body).toContain('/list');
   });
 
+  it('addresses a notice to a channel or a nick, the way IRC spells it', () => {
+    expect(parseSlash('/notice #tazzina ciao a tutti', at)).toEqual({
+      kind: 'notify',
+      target: '#tazzina',
+      body: 'ciao a tutti',
+    });
+    expect(parseSlash('/notice pippo guarda qui', at)).toEqual({
+      kind: 'notify',
+      target: 'pippo',
+      body: 'guarda qui',
+    });
+    expect(parseSlash('/notice', at).kind).toBe('notice');
+    // A target without text is not a notice, and neither is text without one.
+    expect(parseSlash('/notice pippo', at).kind).toBe('notice');
+  });
+
   it('keeps the spaces of a kick reason', () => {
     expect(parseSlash('/kick pippo basta   così', at)).toEqual({
       kind: 'verb',

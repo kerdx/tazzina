@@ -265,6 +265,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2d0. ~~**NOTICE, the field that does work.**~~ **Done**: `rest::send_notice` (same door as a message,
+   plus `notice_target`), carried by `/dev/notice` in the dev shell and by `notice` in the
+   desktop commands, typed as `/notice #canale testo` or `/notice nick testo`. The target is
+   mandatory because the alternative — guessing where the nick ends and the sentence begins —
+   turned `/notice ciao a tutti` into a notice to `ciao`. *Proven against the local grappa*:
+   `POST /dev/notice` with a bogus token answered `401` (the route is wired), and
+   `/notice #tazzina ciao dal notice` drew its row at 14:59.
+
 2d. ~~**Keys and the commands that were missing.**~~ **Done.** `Alt+↑`/`Alt+↓` walk the same
    list the sidebar draws (`orderWindows`, so pinned first and the chosen order), wrapping at
    both ends; `Ctrl/⌘+F` opens the thread search and `Esc` closes what is on top (panels
@@ -275,12 +283,20 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `/names` wrote `#menu-2: @tazzina`, `/list` answered with its notice, `/whois tazzina`
    painted the card.
 
-3. ~~**The Tauri shell.**~~ **Compiles, launches and draws.** Fourteen commands, the socket as a
-   Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts`
-   picks one). The window was black on Linux — the DMABUF bug in §5.24 — and now starts painted
-   without any variable to export. *Left*: log in from the app and press send — the IPC path has not
-   been exercised by a human yet; window state, tray, close-to-tray, notifications and the deep-link
-   still are not written.
+3. ~~**The Tauri shell.**~~ **Compiles, launches and draws.** Fifteen commands (NOTICE joined), the
+   socket as a Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports
+   (`ui/src/socket.ts` picks one). The window was black on Linux — the DMABUF bug in §5.24 — and now
+   starts painted without any variable to export.
+   Two things were broken and are fixed: `beforeDevCommand` said `npm --prefix ui run dev` while Tauri
+   runs it *inside* `ui/`, so `cargo tauri dev` died on a missing `ui/ui/package.json`; and Tauri's
+   default argument naming is camelCase, so `read_cursor` wanted `messageId` while the webview sent
+   `message_id` — the desktop cursor never moved and nothing said so. Every command is now
+   `#[tauri::command(rename_all = "snake_case")]` and `socket_start` sends `on_line`, which makes one
+   payload shape for the IPC and for the dev shell's `/dev/*`. `every_command_reads_snake_case_arguments`
+   in `src-tauri/src/lib.rs` is the guard: it reads that file because no other test can see the boundary.
+   *Left*: a human still has to log in from the window and press send — this box has no screenshot tool
+   and the window is a Wayland surface, so the click-through cannot be automated from here. Window
+   state, tray, close-to-tray, notifications and the deep-link are not written.
 4. ~~**`/me`.**~~ **Done in both shells**: the badge is `/me`'s `badge_count`, the per-window
    counters land on their windows, opening a window POSTs the cursor for its newest row, and
    the thread pages back with `?before=` until a short page ends it. *Left*: the live

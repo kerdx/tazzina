@@ -33,9 +33,16 @@ pub struct LoginReply {
     subject: Value,
 }
 
+/// Every command carries `rename_all = "snake_case"` on purpose.
+///
+/// Tauri's default is camelCase, while the dev shell (`crates/tazzina-serve`)
+/// and every wire struct use snake_case: without the attribute `read_cursor`
+/// wanted `messageId` and the webview sent `message_id`, so the desktop cursor
+/// never moved and nothing said so. One rule, one shape for both transports.
+///
 /// Build the identity, protocol floor and push capability — the first call of
 /// any client, and the one that tells the user they typed the right address.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn probe(server: String) -> Result<Probe, String> {
     let rest = client(&server)?;
     let config = rest.config().await.map_err(|error| error.to_string())?;
@@ -50,7 +57,7 @@ async fn probe(server: String) -> Result<Probe, String> {
 
 /// A per-client token (sent as the password, per the contract) or nick and
 /// password. The reply's token is the bearer for every later call.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn login(server: String, identifier: String, password: String) -> Result<LoginReply, String> {
     let rest = client(&server)?;
     let reply = rest
@@ -77,7 +84,7 @@ async fn login(server: String, identifier: String, password: String) -> Result<L
 
 /// Networks, channels and the newest page of each, in one request — the cold
 /// boot that must not fan out per channel.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn boot(server: String, token: String) -> Result<tazzina_core::wire::Boot, String> {
     let rest = client(&server)?.with_token(token);
     rest.boot().await.map_err(|error| error.to_string())
@@ -85,7 +92,7 @@ async fn boot(server: String, token: String) -> Result<tazzina_core::wire::Boot,
 
 /// `POST …/messages`. The echo comes back here *and* on the channel topic; the
 /// socket is the authority on what the channel shows.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn send(
     server: String,
     token: String,
@@ -104,9 +111,27 @@ async fn send(
     Ok(json!({ "row": row }))
 }
 
+/// `POST …/messages` with `notice_target`: a NOTICE, drawn like any other row.
+#[tauri::command(rename_all = "snake_case")]
+async fn notice(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    target: String,
+    body: String,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let row = rest
+        .send_notice(&network, &channel, &target, &body)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(json!({ "row": row }))
+}
+
 /// `GET …/members`: `{members: [{nick, modes: ["@"]}]}`, seeded into the list the
 /// socket then keeps honest.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn members(
     server: String,
     token: String,
@@ -121,7 +146,7 @@ async fn members(
 
 /// `POST /networks/:slug/channels` — the join door. `202` means "asked", not
 /// "in": the window appears on the user topic.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn join(
     server: String,
     token: String,
@@ -136,7 +161,7 @@ async fn join(
 }
 
 /// `DELETE /networks/:slug/channels/:id` — the PART, and off the autojoin list.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn part(
     server: String,
     token: String,
@@ -151,14 +176,14 @@ async fn part(
 }
 
 /// `GET /me`: the badge, the per-window counters and the read cursors.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn me(server: String, token: String) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
     rest.me().await.map_err(|error| error.to_string())
 }
 
 /// One page of scrollback, newest first. At most one cursor, like the server.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn history(
     server: String,
     token: String,
@@ -185,7 +210,7 @@ async fn history(
 }
 
 /// `POST …/read-cursor`.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn read_cursor(
     server: String,
     token: String,
@@ -214,7 +239,7 @@ struct Live(Mutex<Option<mpsc::Sender<Outgoing>>>);
 /// Open the socket and stream its frames to the webview through a
 /// `tauri::ipc::Channel`, one JSON line per frame — the same line shape the dev
 /// shell's relay produces, so the UI's reducer has one input, not two.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn socket_start(
     server: String,
     token: String,
@@ -345,7 +370,7 @@ async fn relay(
 /// Ask the socket to subscribe to a window that was not in `/boot` (a join, an
 /// invite). Without it a freshly joined channel never carries a message: the
 /// relay only joined the topics it knew at connect time.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn open(network: String, window: String, live: State<'_, Live>) -> Result<(), String> {
     let sender = live.0.lock().expect("the session lock was poisoned").clone();
     let Some(sender) = sender else {
@@ -359,7 +384,7 @@ async fn open(network: String, window: String, live: State<'_, Live>) -> Result<
 
 /// One verb on the open socket. The effect arrives as a row on the channel
 /// topic, never in the answer here.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
     let Some(command) = command::from_json(&value) else {
         return Err("verbo non valido".into());
@@ -378,7 +403,7 @@ async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
         .map_err(|_| "il socket si è chiuso".to_string())
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 fn socket_stop(live: State<'_, Live>) {
     // Dropping the sender ends the relay task: `commands.recv()` answers `None`.
     *live.0.lock().expect("the session lock was poisoned") = None;
@@ -396,6 +421,7 @@ pub fn run() {
             login,
             boot,
             send,
+            notice,
             members,
             me,
             history,
@@ -450,6 +476,29 @@ fn client(server: &str) -> Result<Rest, String> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::no_dmabuf;
+
+    /// The one boundary no other test can see.
+    ///
+    /// Tauri reads a command's arguments from the payload keys and its default
+    /// is camelCase; a forgotten attribute is not a compile error, it is a
+    /// runtime "invalid args" the UI swallows. Reading this file is the only
+    /// way to check it without a webview, so the check lives here.
+    #[test]
+    fn every_command_reads_snake_case_arguments() {
+        let source = include_str!("lib.rs");
+        let commands: Vec<&str> = source
+            .lines()
+            .map(str::trim_start)
+            .filter(|line| line.starts_with("#[tauri::command"))
+            .collect();
+        for line in &commands {
+            assert_eq!(
+                *line, "#[tauri::command(rename_all = \"snake_case\")]",
+                "a command without the snake_case rule reads camelCase keys"
+            );
+        }
+        assert_eq!(commands.len(), 15, "the handler list changed size");
+    }
 
     #[test]
     fn dmabuf_is_disabled_only_when_nobody_said_otherwise() {

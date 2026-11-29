@@ -23,7 +23,9 @@ export type Slash =
   /** A conversation with one person, opened by the client and named by them. */
   | { kind: 'query'; nick: string; body?: string }
   /** The member list of the window you are typing in, written into its thread. */
-  | { kind: 'names' };
+  | { kind: 'names' }
+  /** A NOTICE: same door as a message, one field apart (`notice_target`). */
+  | { kind: 'notify'; target: string; body: string };
 
 export interface SlashContext {
   /** `/boot`'s numeric network id: the WS verbs are keyed by it, not by the slug. */
@@ -110,6 +112,17 @@ export function parseSlash(input: string, context: SlashContext): Slash {
     }
     case 'names':
       return { kind: 'names' };
+    case 'notice': {
+      // The target is part of the command, as in every other IRC client:
+      // `/notice #canale testo` or `/notice nick testo`. Guessing which word is
+      // a nick and which starts the sentence would get `a tutti` wrong.
+      const [target] = args;
+      const body = tail.slice(target?.length ?? 0).replace(/^\s+/, '');
+      if (!target || body === '') {
+        return { kind: 'notice', body: t('commands.needNotice') };
+      }
+      return { kind: 'notify', target, body };
+    }
     case 'list':
       // The verb exists in IRC, not in this protocol's relay: saying so beats
       // answering with a list the client would have invented.
