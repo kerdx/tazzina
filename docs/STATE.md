@@ -304,6 +304,21 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2p. ~~**The door, made to look like a product.**~~ **Done.** Three things changed shape. The screen is
+   now a header (wordmark left, language and theme right) over two panels instead of three grid
+   children fighting for a row; the brand half is left-aligned — cup, tagline, three facts («Gira sul
+   tuo server, non sul nostro», «Resti dentro anche quando chiudi», «Tutte le tue reti in una finestra
+   sola») with the accent on the icons — and the card is 440 px of one column: title at `--font-28`,
+   a hairline of accent along the top edge, a rule between «where the server is» and «who you are»,
+   and **one** primary action at 46 px with the demo demoted to a quiet line underneath. The error
+   block is two parts now: the sentence a reader can act on, then the transport's own line in mono,
+   clamped to three lines (`doorError.ts` returns `{text, detail}`, which is why the locale strings
+   lost their trailing `({text})`). Under 1000 px the brand panel goes and the card centres.
+   *Proven in the browser*: 1440×900 in `dark`, `light` and `macos-light`, plus 900×760 for the
+   stacked layout; the probe chip drew «grappa 1.7.0 · protocollo 68 · floor 1 · push aes128gcm», a
+   dead name reddened the field and printed the two-part alert, a wrong password printed the refusal
+   without reddening anything, and a clean address logged in.
+
 2o. ~~**A channel's topic is a line of its own, and it survives a reload.**~~ **Done.** The topic was
    a tail on the member count and started empty on every login. *Measured*: `GET /boot` carries no
    topics at all (`channels` is `[{name, source, joined}]`, dumped from the local grappa), there is no

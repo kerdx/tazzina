@@ -2,13 +2,16 @@
 export const it = {
   'door.wordmark': 'tazzina',
   'door.tagline': 'IRC a bolle, sempre connesso.',
+  'door.point.self': 'Gira sul tuo server, non sul nostro.',
+  'door.point.stay': 'Resti dentro anche quando chiudi.',
+  'door.point.nets': 'Tutte le tue reti in una finestra sola.',
   'door.title': 'Accedi al tuo bouncer',
   'door.pitch.before': 'Un ',
   'door.pitch.after': " self-hosted, dove l'hai messo tu. Nessun server di terzi in mezzo.",
   'door.server': 'Indirizzo del server',
   'door.serverHint.before': 'In LAN va bene ',
   'door.serverHintExample': 'http://IP:PORTA',
-  'door.serverHint.after': " — è il tuo, e il TLS lo decide la tua rete.",
+  'door.serverHint.after': ' — il TLS lo decide la tua rete.',
   'door.probe': 'Verifica server',
   'door.probing': 'Verifico…',
   'door.probeChip': 'grappa {version} · protocollo {protocol} · floor {floor}',
@@ -30,6 +33,7 @@ export const it = {
   'door.connect': 'Connetti',
   'door.connecting': 'Connetto…',
   'door.demo': 'Guarda la demo',
+  'door.demoAsk': "Solo per dare un'occhiata?",
   'door.noteConnected': 'connesso a {server}',
   'door.noteBoot': '{windows} · {rows} righe dallo scrollback',
   'door.noteWindows.one': '{n} conversazione',
@@ -38,27 +42,30 @@ export const it = {
   'door.noteRows.other': '{n} righe',
   'door.noteNoBoot': 'Connesso, ma /boot non ha risposto: nessuna conversazione da mostrare.',
   'door.errorNoAddress':
-    "{host} esiste, ma il resolver non gli dà nessun indirizzo: di solito è un filtro DNS (Pi-hole, protezione rebind del router) che scarta un nome pubblico puntato a un IP privato. ({text})",
+    "{host} esiste, ma il resolver non gli dà nessun indirizzo: di solito è un filtro DNS (Pi-hole, protezione rebind del router) che scarta un nome pubblico puntato a un IP privato.",
   'door.errorDns':
-    "{host} non risolve: il DNS non conosce quel nome. Un indirizzo dinamico (DuckDNS e simili) va rinnovato; se il grappa è in casa, punta all'indirizzo locale http://127.0.0.1:PORTA. ({text})",
+    "{host} non risolve: il DNS non conosce quel nome. Un indirizzo dinamico (DuckDNS e simili) va rinnovato; se il grappa è in casa, punta all'indirizzo locale http://127.0.0.1:PORTA.",
   'door.errorUnreachable':
-    "Non raggiungo {host}. Controlla l'indirizzo: da qui dev'essere raggiungibile, e in LAN serve http://IP:PORTA. ({text})",
+    "Non raggiungo {host}. Controlla l'indirizzo: da qui dev'essere raggiungibile, e in LAN serve http://IP:PORTA.",
   'door.errorRejected':
-    'Credenziale rifiutata: il token è stato revocato, o non è un token per-client. ({text})',
+    'Credenziale rifiutata: il token è stato revocato, o non è un token per-client.',
   'door.errorScope':
-    'Questa operazione richiede una sessione browser: un token per-client non amministra. ({text})',
+    'Questa operazione richiede una sessione browser: un token per-client non amministra.',
 } as const;
 
 export const en: Record<keyof typeof it, string> = {
   'door.wordmark': 'tazzina',
   'door.tagline': 'Bubbles, always connected.',
+  'door.point.self': 'Runs on your server, not ours.',
+  'door.point.stay': 'Still inside when you close the window.',
+  'door.point.nets': 'Every network in one window.',
   'door.title': 'Sign in to your bouncer',
   'door.pitch.before': 'A self-hosted ',
   'door.pitch.after': ', wherever you put it. No third-party server in between.',
   'door.server': 'Server address',
   'door.serverHint.before': 'On a LAN ',
   'door.serverHintExample': 'http://IP:PORT',
-  'door.serverHint.after': ' is fine — it is yours, and your network decides the TLS.',
+  'door.serverHint.after': ' is fine — your network decides the TLS.',
   'door.probe': 'Check server',
   'door.probing': 'Checking…',
   'door.probeChip': 'grappa {version} · protocol {protocol} · floor {floor}',
@@ -80,6 +87,7 @@ export const en: Record<keyof typeof it, string> = {
   'door.connect': 'Connect',
   'door.connecting': 'Connecting…',
   'door.demo': 'See the demo',
+  'door.demoAsk': 'Just looking around?',
   'door.noteConnected': 'connected to {server}',
   'door.noteBoot': '{windows} · {rows} from the scrollback',
   'door.noteWindows.one': '{n} conversation',
@@ -88,14 +96,14 @@ export const en: Record<keyof typeof it, string> = {
   'door.noteRows.other': '{n} rows',
   'door.noteNoBoot': 'Connected, but /boot did not answer: no conversation to show.',
   'door.errorNoAddress':
-    '{host} exists, but your resolver gives no address for it: usually a DNS filter (Pi-hole, a router\'s rebind protection) dropping a public name pointed at a private IP. ({text})',
+    '{host} exists, but your resolver gives no address for it: usually a DNS filter (Pi-hole, a router\'s rebind protection) dropping a public name pointed at a private IP.',
   'door.errorDns':
-    '{host} does not resolve: the DNS does not know that name. A dynamic address (DuckDNS and the like) has to be renewed; if the grappa is at home, point at the local address http://127.0.0.1:PORT. ({text})',
+    '{host} does not resolve: the DNS does not know that name. A dynamic address (DuckDNS and the like) has to be renewed; if the grappa is at home, point at the local address http://127.0.0.1:PORT.',
   'door.errorUnreachable':
-    'I cannot reach {host}. Check the address: it has to be reachable from here, and on a LAN that means http://IP:PORT. ({text})',
-  'door.errorRejected': 'Credential refused: the token was revoked, or it is not a per-client token. ({text})',
+    'I cannot reach {host}. Check the address: it has to be reachable from here, and on a LAN that means http://IP:PORT.',
+  'door.errorRejected': 'Credential refused: the token was revoked, or it is not a per-client token.',
   'door.errorScope':
-    'This operation needs a browser session: a per-client token does not administer. ({text})',
+    'This operation needs a browser session: a per-client token does not administer.',
 };
 
 export const door = { it, en };

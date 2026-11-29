@@ -1949,14 +1949,34 @@ kbd {
 
 /* -------------------------------------------------------------------- door */
 
+/* The door is two panels behind one header: the product on the left, the form
+ * on the right. The header is part of the door and not of either panel, so the
+ * language and the theme stay reachable while the card scrolls. */
 .door {
+  position: relative;
   height: 100%;
   display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 520px);
+  grid-template-rows: auto minmax(0, 1fr);
   background:
-    radial-gradient(760px 520px at 14% 8%, var(--accent-soft), transparent 62%),
-    radial-gradient(620px 460px at 88% 104%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 60%),
+    radial-gradient(820px 560px at 8% 4%, var(--accent-soft), transparent 62%),
+    radial-gradient(680px 480px at 96% 100%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 62%),
     var(--canvas);
+}
+
+.door-top {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-6);
+}
+
+.door-mark {
+  font-size: var(--font-15);
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .door-theme {
@@ -2002,35 +2022,52 @@ kbd {
   outline-offset: 1px;
 }
 
+/* The selling half: the cup, one line, and three facts about where the data is.
+   Centred vertically against the card, left-aligned inside itself, because a
+   wall of centred text is a brochure and this is a product. */
 .door-art {
   display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: var(--space-7);
+  align-content: center;
+  justify-items: start;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-7);
+  min-height: 0;
+  max-width: 440px;
+  margin-inline: auto;
 }
 
-.door-art-caption {
+.door-tagline {
+  font-size: var(--font-15);
+  color: var(--text-secondary);
+}
+
+.door-points {
   display: grid;
-  justify-items: center;
-  gap: var(--space-1);
-  text-align: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.wordmark-xl {
-  font-size: var(--font-28);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.door-art-caption p {
+.door-points li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   font-size: var(--font-13);
   color: var(--text-secondary);
+}
+
+.door-points svg {
+  flex: none;
+  color: var(--accent);
 }
 
 .cup {
   position: relative;
   width: 240px;
   height: 210px;
+  transform: scale(0.9);
+  transform-origin: left bottom;
 }
 
 .cup-body {
@@ -2120,39 +2157,112 @@ kbd {
   }
 }
 
+/* The card. One column, one primary action, and a rule between «where» and
+   «who»: the two questions a login asks. */
 .door-card {
+  position: relative;
   align-self: center;
   justify-self: center;
-  width: min(460px, 92%);
-  max-height: 92vh;
+  width: min(440px, calc(100% - var(--space-6) * 2));
+  max-height: 100%;
   overflow-y: auto;
-  padding: var(--space-6);
+  padding: var(--space-7);
   border-radius: var(--radius-xl);
   background: var(--surface);
   border: 1px solid var(--divider);
   box-shadow: var(--shadow-3);
 }
 
+/* A hairline of accent along the top edge: enough to say «this is the thing»
+   without a second colour in the card. */
+.door-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  background: linear-gradient(90deg, var(--accent), transparent 72%);
+}
+
 .door-head {
   display: grid;
-  gap: var(--space-1);
-  margin-bottom: var(--space-5);
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
 }
 
 .door-head h1 {
-  font-size: var(--font-20);
+  font-size: var(--font-28);
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
 .door-head p {
   font-size: var(--font-13);
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
 .door-form {
   display: grid;
   gap: var(--space-4);
+}
+
+.door-divider {
+  height: 1px;
+  background: var(--divider);
+  margin: var(--space-1) 0;
+}
+
+/* The two buttons at the bottom: one thing to press, one thing to look at. */
+.door-actions {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.door-actions .btn-primary {
+  height: 46px;
+  font-size: var(--font-14);
+}
+
+.door-foot {
+  text-align: center;
+  font-size: var(--font-12);
+  color: var(--text-tertiary);
+}
+
+.door-foot .btn-link {
+  display: inline;
+  height: auto;
+  padding: 0;
+  font-size: var(--font-12);
+}
+
+/* Two panels become one column before the brand panel gets squeezed: the form
+   is what a reader came for. */
+@media (max-width: 1000px) {
+  .door {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .door-art {
+    display: none;
+  }
+  .door-top {
+    padding: var(--space-3) var(--space-4);
+  }
+  .door-card {
+    padding: var(--space-6);
+    width: min(440px, calc(100% - var(--space-4) * 2));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .door-card,
+  .steam {
+    animation: none;
+  }
 }
 
 .field {
@@ -2351,19 +2461,29 @@ kbd {
 }
 
 .alert {
-  padding: var(--space-2) var(--space-3);
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
   border-radius: var(--radius-md);
   font-size: var(--font-12);
+  line-height: 1.45;
   color: var(--danger);
   background: var(--danger-soft);
   border: 1px solid color-mix(in srgb, var(--danger) 26%, transparent);
 }
 
-.door-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  margin-top: var(--space-1);
+/* The transport's own sentence, kept for a bug report and out of the reader's
+   way: same block, quieter type, three lines at most. */
+.alert-detail {
+  font-family: var(--font-mono);
+  font-size: var(--font-11);
+  line-height: 1.4;
+  color: var(--text-secondary);
+  opacity: 0.85;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 /* --------------------------------------------------------------- responsive */

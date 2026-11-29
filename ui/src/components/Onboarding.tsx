@@ -7,7 +7,15 @@ import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
 import { blamesAddress, explain } from '../doorError';
 import type { Locale } from '../i18n';
-import { CheckIcon, EyeIcon, EyeOffIcon, InfoIcon, LockIcon } from './Icons';
+import {
+  CheckIcon,
+  EyeIcon,
+  EyeOffIcon,
+  GlobeIcon,
+  InfoIcon,
+  LockIcon,
+  UsersIcon,
+} from './Icons';
 import { LanguagePicker } from './LanguagePicker';
 import { ThemePicker } from './ThemePicker';
 
@@ -162,10 +170,15 @@ export function Onboarding({
 
   return (
     <main className="door">
-      <div className="door-theme">
-        <LanguagePicker locale={locale} onLocale={onLocale} />
-        <ThemePicker theme={theme} onTheme={onTheme} />
-      </div>
+      <header className="door-top">
+        <span className="door-mark">
+          tazzina<span className="dot">.</span>
+        </span>
+        <div className="door-theme">
+          <LanguagePicker locale={locale} onLocale={onLocale} />
+          <ThemePicker theme={theme} onTheme={onTheme} />
+        </div>
+      </header>
 
       <section className="door-art" aria-hidden="true">
         <div className="cup">
@@ -176,12 +189,21 @@ export function Onboarding({
           <span className="steam steam-2" />
           <span className="steam steam-3" />
         </div>
-        <div className="door-art-caption">
-          <span className="wordmark-xl">
-            tazzina<span className="dot">.</span>
-          </span>
-          <p>{tr('door.tagline')}</p>
-        </div>
+        <p className="door-tagline">{tr('door.tagline')}</p>
+        <ul className="door-points">
+          <li>
+            <LockIcon size={16} />
+            <span>{tr('door.point.self')}</span>
+          </li>
+          <li>
+            <UsersIcon size={16} />
+            <span>{tr('door.point.stay')}</span>
+          </li>
+          <li>
+            <GlobeIcon size={16} />
+            <span>{tr('door.point.nets')}</span>
+          </li>
+        </ul>
       </section>
 
       <section className="door-card">
@@ -236,6 +258,8 @@ export function Onboarding({
               </span>
             )}
           </div>
+
+          <div className="door-divider" role="separator" />
 
           <div className="segmented" role="tablist" aria-label={tr('door.credential')}>
             <button
@@ -314,7 +338,12 @@ export function Onboarding({
 
           {error && (
             <div className="alert" role="alert">
-              {error}
+              <p>{error.text}</p>
+              {error.detail !== undefined && (
+                <p className="alert-detail" title={error.detail}>
+                  {error.detail}
+                </p>
+              )}
             </div>
           )}
 
@@ -322,10 +351,14 @@ export function Onboarding({
             <button type="submit" className="btn btn-primary" disabled={!ready || busy !== null}>
               {busy === 'connect' ? tr('door.connecting') : tr('door.connect')}
             </button>
+          </div>
+
+          <p className="door-foot">
+            {tr('door.demoAsk')}{' '}
             <button type="button" className="btn btn-link" onClick={onDemo}>
               {tr('door.demo')}
             </button>
-          </div>
+          </p>
         </form>
       </section>
     </main>

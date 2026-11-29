@@ -24,22 +24,30 @@ export function hostOf(server: string): string {
  * the transport reports both through «error sending request», and "renew the
  * dynamic DNS record" is a different job from "switch the box on".
  */
-export function explain(problem: unknown, server: string, say: Say = t): string {
-  const text = textOf(problem);
+export interface Explanation {
+  /** The sentence a reader can act on, in their language. */
+  text: string;
+  /** What the transport said, verbatim: for a bug report, not for reading. */
+  detail?: string;
+}
+
+export function explain(problem: unknown, server: string, say: Say = t): Explanation {
+  const raw = textOf(problem);
   const host = hostOf(server);
-  switch (kindOf(text)) {
+  switch (kindOf(raw)) {
     case 'nodata':
-      return say('door.errorNoAddress', { host, text });
+      return { text: say('door.errorNoAddress', { host }), detail: raw };
     case 'dns':
-      return say('door.errorDns', { host, text });
+      return { text: say('door.errorDns', { host }), detail: raw };
     case 'unreachable':
-      return say('door.errorUnreachable', { host, text });
+      return { text: say('door.errorUnreachable', { host }), detail: raw };
     case 'rejected':
-      return say('door.errorRejected', { text });
+      return { text: say('door.errorRejected', {}), detail: raw };
     case 'scope':
-      return say('door.errorScope', { text });
+      return { text: say('door.errorScope', {}), detail: raw };
     default:
-      return text;
+      // Nothing recognised: the raw answer is the whole explanation.
+      return { text: raw };
   }
 }
 

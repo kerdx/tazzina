@@ -30,57 +30,50 @@ describe('hostOf', () => {
 
 describe('explain', () => {
   it('blames the resolver, not the name, when the name has no address', () => {
-    const text = explain(new Error(nodata), 'https://grappa.example.org');
-    expect(text).toBe(
-      translateFor('it', 'door.errorNoAddress', { host: 'grappa.example.org', text: nodata }),
-    );
+    const { text, detail } = explain(new Error(nodata), 'https://grappa.example.org');
+    expect(text).toBe(translateFor('it', 'door.errorNoAddress', { host: 'grappa.example.org' }));
+    // The transport's sentence is kept, but as a detail: it is for a bug report.
+    expect(detail).toBe(nodata);
     // "renew the dynamic record" would be the wrong advice here: the record is
     // there, something in front of it is dropping the answer.
     expect(text).not.toBe(
-      translateFor('it', 'door.errorDns', { host: 'grappa.example.org', text: nodata }),
+      translateFor('it', 'door.errorDns', { host: 'grappa.example.org' }),
     );
   });
 
   it('names the host when the name does not resolve', () => {
-    const text = explain(new Error(nxdomain), 'https://grappa.example.org');
-    expect(text).toBe(
-      translateFor('it', 'door.errorDns', { host: 'grappa.example.org', text: nxdomain }),
-    );
+    const { text } = explain(new Error(nxdomain), 'https://grappa.example.org');
+    expect(text).toBe(translateFor('it', 'door.errorDns', { host: 'grappa.example.org' }));
     expect(text).toContain('grappa.example.org');
     expect(text).not.toBe(
-      translateFor('it', 'door.errorUnreachable', {
-        host: 'grappa.example.org',
-        text: nxdomain,
-      }),
+      translateFor('it', 'door.errorUnreachable', { host: 'grappa.example.org' }),
     );
   });
 
   it('names the host when the request goes nowhere', () => {
-    expect(explain(new Error(nowhere), 'http://10.0.0.2:4000')).toContain('10.0.0.2:4000');
+    expect(explain(new Error(nowhere), 'http://10.0.0.2:4000').text).toContain('10.0.0.2:4000');
   });
 
   it('still tells a refusal from a transport failure', () => {
-    expect(explain(new Error('http 401'), 'http://box:4000')).toBe(
-      translateFor('it', 'door.errorRejected', { text: 'http 401' }),
+    expect(explain(new Error('http 401'), 'http://box:4000').text).toBe(
+      translateFor('it', 'door.errorRejected', {}),
     );
-    expect(explain(new Error('403 client_token_scope'), 'http://box:4000')).toBe(
-      translateFor('it', 'door.errorScope', { text: '403 client_token_scope' }),
+    expect(explain(new Error('403 client_token_scope'), 'http://box:4000').text).toBe(
+      translateFor('it', 'door.errorScope', {}),
     );
   });
 
   it('leaves an unrecognised failure alone rather than dressing it up', () => {
-    expect(explain(new Error('invalid address: relative URL'), 'box')).toBe(
-      'invalid address: relative URL',
-    );
+    const { text, detail } = explain(new Error('invalid address: relative URL'), 'box');
+    expect(text).toBe('invalid address: relative URL');
+    // Nothing to add when nothing was recognised: the raw line is the sentence.
+    expect(detail).toBeUndefined();
   });
 
   it('speaks the language the reader chose', () => {
     setLocale('en');
-    expect(explain(new Error(nodata), 'https://grappa.example.org')).toBe(
-      translateFor('en', 'door.errorNoAddress', {
-        host: 'grappa.example.org',
-        text: nodata,
-      }),
+    expect(explain(new Error(nodata), 'https://grappa.example.org').text).toBe(
+      translateFor('en', 'door.errorNoAddress', { host: 'grappa.example.org' }),
     );
   });
 });
