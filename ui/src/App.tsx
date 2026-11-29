@@ -20,6 +20,7 @@ import { openSocket } from './socket';
 import {
   dropRow,
   markLeft,
+  markPending,
   markRead,
   newestId,
   nextCursor,
@@ -567,7 +568,15 @@ export function App() {
           parsed.channel,
           parsed.key,
         )
-          .then(() => say(window, t('commands.joinAsked', { channel: parsed.channel })))
+          .then(() => {
+            say(window, t('commands.joinAsked', { channel: parsed.channel }));
+            // The request was accepted: the window says so instead of keeping
+            // the `fuori` it had a second ago.
+            setRoom((current) => ({
+              ...current,
+              windows: markPending(current.windows, `${window.network}/${parsed.channel}`),
+            }));
+          })
           .catch((problem: unknown) => {
             const text = problem instanceof Error ? problem.message : String(problem);
             say(window, t('app.joinRefused', { channel: parsed.channel, text }));

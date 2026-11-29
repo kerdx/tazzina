@@ -274,6 +274,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `#via6`, right-clicked it, «Esci dal canale» — 1.2 s later the row read
    `VI|#via6|fuori|0 membri` and the thread said «ho chiesto di uscire da #via6».
 
+2g0. ~~**«Rientra nel canale» answers at once too.**~~ **Done.** Same shape as the row above, the other
+   direction: `POST /networks/:slug/channels` answers `202`, and a window that keeps reading `fuori`
+   after you asked to come back looks like a button that does nothing. `thread.ts::markPending`
+   writes `pending` on the 202; `window_pending` and `joined` still rule when they arrive.
+   *Proven in the browser*: leaving `#re1` then «Rientra nel canale» sent `POST /dev/join` and the row
+   read `RE|#re1|in corso|1 membro` within four seconds.
+   A grey «Rientra» is not a broken button: it means the client believes you are in the channel, and
+   its `title` says so («Sei già dentro: esci prima»).
+
 2f. ~~**The caret is already where you write.**~~ **Done.** Choosing a window puts the focus in the
    composer (`ChatPane` is keyed by window id, so the mount effect runs once per switch); the
    thread search, when it is open, keeps the keyboard because it is what the reader just asked

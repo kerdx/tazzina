@@ -121,6 +121,20 @@ export function markLeft(windows: GrappaWindow[], windowId: string): GrappaWindo
 }
 
 /**
+ * The window you just asked to join, marked as pending.
+ *
+ * Same lesson as `markLeft`: the `202` on `POST /channels` is an answer, and a
+ * window that keeps reading `fuori` after you asked to come back looks like a
+ * button that does nothing. The `window_pending` and `joined` events still rule;
+ * this is only the first of the three.
+ */
+export function markPending(windows: GrappaWindow[], windowId: string): GrappaWindow[] {
+  return windows.map((window) =>
+    window.id === windowId ? { ...window, state: 'pending' } : window,
+  );
+}
+
+/**
  * Whether a page was the last one.
  *
  * The server answers with fewer rows than asked for when the scrollback runs
