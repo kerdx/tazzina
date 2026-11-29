@@ -253,6 +253,7 @@ export function Chat({
           nick={identity.nick}
           order={display.order}
           layout={display.layout}
+          onCommand={(window, command) => onSend(window, command)}
         />
 
         {active ? (

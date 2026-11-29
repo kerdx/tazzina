@@ -265,6 +265,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2d1. ~~**The menu on a channel.**~~ **Done.** A right-click on a row in the list used to open the
+   *webview's own* menu, whose «Ricarica» reloads the page: the session goes away and the reader
+   lands on the door, which is exactly what a right-click on a channel must never do. Now
+   `main.tsx` blocks `contextmenu` everywhere except in a text field (copy and paste is the one
+   thing the native menu is good at), and a channel row opens `WindowMenu` — «Esci dal canale» and
+   «Rientra nel canale», one of the two enabled at a time (`windowMenu.ts`, so the rule is a test
+   and not a click). The rows run the same slash commands the composer would: `/part` and
+   `/join #name`. *Proven in the browser*: right-click offered the two rows with «Rientra» grey;
+   «Esci» turned the row to `fuori`; the next right-click enabled «Rientra» and greyed «Esci»;
+   «Rientra» put it back to `in corso`.
+
 2d0. ~~**NOTICE, the field that does work.**~~ **Done**: `rest::send_notice` (same door as a message,
    plus `notice_target`), carried by `/dev/notice` in the dev shell and by `notice` in the
    desktop commands, typed as `/notice #canale testo` or `/notice nick testo`. The target is

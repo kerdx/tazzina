@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import type { RefObject } from 'react';
 import type { GrappaWindow, Message } from '../types';
 import { t, tc, useT } from '../i18n';
 import { groupByNetwork, orderWindows } from '../settings';
+import { windowActions } from '../windowMenu';
+import { WindowMenu } from './WindowMenu';
 import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
 import { BellOffIcon, CloseIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
@@ -19,6 +22,8 @@ interface Props {
   nick: string;
   order: Order;
   layout: Layout;
+  /** What the channel menu does: it runs a slash command on that window. */
+  onCommand: (window: GrappaWindow, command: string) => void;
 }
 
 // A plain helper, so `t`/`tc` rather than a hook: the language is read at call
@@ -47,8 +52,12 @@ export function Sidebar({
   nick,
   order,
   layout,
+  onCommand,
 }: Props) {
   const tr = useT();
+  const [menu, setMenu] = useState<{ window: GrappaWindow; at: { x: number; y: number } } | null>(
+    null,
+  );
   const networks = ['*', ...Array.from(new Set(windows.map((window) => window.network)))];
   const needle = query.trim().toLowerCase();
   const matching = windows.filter(
@@ -83,7 +92,16 @@ export function Sidebar({
         aria-selected={window.id === activeId}
         className={`chat-row ${window.id === activeId ? 'is-active' : ''}`}
         data-state={window.state ?? undefined}
+        aria-haspopup={windowActions(window).length > 0 ? 'menu' : undefined}
         onClick={() => onSelect(window.id)}
+        onContextMenu={(event) => {
+          // The webview's own menu offers Reload, which throws the session away
+          // and lands on the door. A right-click here is about a channel.
+          event.preventDefault();
+          const rows = windowActions(window);
+          if (rows.length === 0) return;
+          setMenu({ window, at: { x: event.clientX, y: event.clientY } });
+        }}
       >
         <Avatar name={window.name} size={42} presence={window.presence ?? null} />
         <span className="chat-row-main">
@@ -134,6 +152,15 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
+      {menu && (
+        <WindowMenu
+          name={menu.window.name}
+          actions={windowActions(menu.window)}
+          at={menu.at}
+          onClose={() => setMenu(null)}
+          onPick={(action) => onCommand(menu.window, action.command)}
+        />
+      )}
       <div className="sidebar-top">
         <label className="search-field">
           <SearchIcon size={18} />
