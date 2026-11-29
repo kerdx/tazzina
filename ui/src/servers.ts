@@ -42,7 +42,7 @@ export const PUBLIC_SERVER: ServerEntry = {
 };
 
 export const SEED: readonly ServerEntry[] = [
-  { id: 'grappa.kerd.dedyn.io', name: 'Primo', url: 'https://grappa.kerd.dedyn.io' },
+  { id: 'grappa.kerd.dedyn.io', name: 'grappa.kerd.dedyn.io', url: 'https://grappa.kerd.dedyn.io' },
   PUBLIC_SERVER,
 ];
 

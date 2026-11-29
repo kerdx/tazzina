@@ -286,6 +286,22 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     flex column, form first, brand line last, `overflow-y: auto` on the panels (a grid row
     collapsed to zero, flex does not), plus `@media (max-height: 620px)` giving back 24px of
     padding and gaps so the primary stays in view at 720×560.
+34. **A control that decides which fields exist, with no name on screen.** The pair
+    «Token per-client / Nick e password» carried only an `aria-label`, so changing it made the
+    nick field appear or vanish with nothing saying who decided; the token's whole guidance was
+    the API (`POST /me/client-tokens`) in 11px; and the three questions a first run asks — what a
+    bouncer is, which address, what a token is — had no answer anywhere in the screen. Fix: a
+    visible «Come entri» that is the group's `aria-labelledby`, one consequence line per door
+    («Il nick e la password del tuo account» / «Un token per-client: una credenziale sola, legata
+    a questo client»), the endpoint moved into a folded help at the foot of the card, and the seed
+    server named after its host instead of «Primo», which reads like an ordinal left over.
+35. **A centred card moves when it grows.** An inline error made the card taller, and centring it
+    in the row slid it 14px upward: the primary action moved out from under the pointer between
+    two clicks. Fix: both columns start on the same line (`align-items: start`, padding
+    `clamp(24px, 9vh, 80px)`) and `.door-panels` scrolls when the card passes the window — which
+    is also what the folded help needs, since the page is exactly one viewport tall. The brand
+    column now begins where the card begins, not 139px below it.
+
 
 
 ## 6. What the tests protect

@@ -2032,6 +2032,9 @@ kbd {
 }
 
 .door-top {
+  /* Last in the source, first on screen: the form is the task, the tools are
+     chrome, and a keyboard should not cross three of them to reach «Connetti». */
+  order: -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2040,7 +2043,7 @@ kbd {
 }
 
 .door-mark {
-  font-size: var(--font-15);
+  font-size: var(--font-20);
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -2140,11 +2143,19 @@ kbd {
   display: grid;
   grid-template-columns: minmax(0, 440px) minmax(0, 408px);
   justify-content: center;
-  align-content: center;
-  align-items: center;
+  /* Both columns start on the same line and neither is centred in the row.
+     Centring the card meant an error that grew it also slid it upward, and the
+     button moved out from under the pointer between two clicks. */
+  align-content: start;
+  align-items: start;
   gap: clamp(var(--space-6), 4vw, var(--space-8));
   min-height: 0;
-  padding: var(--space-5) var(--space-6) var(--space-7);
+  /* The page is exactly one window tall, so a card that grows (an error, the
+     help open) has to scroll inside this row: with the content top-aligned and
+     no overflow, the bottom of the card was simply cut off at 1440x900. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(var(--space-6), 9vh, 80px) var(--space-6) var(--space-7);
 }
 
 /* The brand half: the icon, one line at the size of a headline, and three facts
@@ -2152,7 +2163,7 @@ kbd {
    is a brochure. */
 .door-art {
   display: grid;
-  align-content: center;
+  align-content: start;
   justify-items: start;
   gap: var(--space-4);
   min-height: 0;
@@ -2214,7 +2225,7 @@ kbd {
 
 .door-card {
   position: relative;
-  margin: auto;
+  margin: 0;
   width: 100%;
   padding: var(--space-6);
   border-radius: var(--radius-xl);
@@ -2258,6 +2269,50 @@ kbd {
   margin-block: var(--space-1);
 }
 
+/* The pair of doors with its name above and its consequence below: the control
+   decides which fields exist, and a control that silent is a trap. */
+.door-cred {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.door-cred-note {
+  font-size: var(--font-11);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* The three questions the door used to leave open, folded away: help that is
+   there when wanted and never in front of the form. */
+.door-help {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--divider);
+  font-size: var(--font-12);
+  color: var(--text-secondary);
+}
+
+.door-help summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.door-help summary:hover {
+  color: var(--text-primary);
+}
+
+.door-help summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.door-help p {
+  margin-top: var(--space-2);
+  line-height: 1.5;
+  max-width: 46ch;
+}
+
 /* Two classes, because `.btn` sets 40px later in this file: the door's primary
    action is the one button a thumb has to hit, and it is 44. */
 .door-form .door-go {
@@ -2290,12 +2345,6 @@ kbd {
 @keyframes spinner-turn {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 2s;
   }
 }
 

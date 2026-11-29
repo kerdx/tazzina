@@ -374,25 +374,6 @@ export function Onboarding({
 
   return (
     <main className="door">
-      <header className="door-top">
-        <span className="door-mark">
-          {tr('door.wordmark')}
-          <span className="dot">.</span>
-        </span>
-        <div className="door-tools">
-          <LanguagePicker locale={locale} onLocale={onLocale} />
-          <ThemePicker theme={theme} onTheme={onTheme} withLabel />
-          <button
-            type="button"
-            className="icon-button door-settings"
-            aria-label={tr('common.settings')}
-            title={tr('shell.settingsHint', { mod: modLabel() })}
-            onClick={() => setSettingsOpen(true)}
-          >
-            <SlidersIcon size={18} />
-          </button>
-        </div>
-      </header>
 
       <div className="door-panels">
         <section className="door-art">
@@ -510,11 +491,16 @@ export function Onboarding({
 
               {/* One Tab stop and arrows inside, the way a radio group behaves:
                   two Tab stops made the pair feel like two buttons that happen to
-                  sit together. */}
-              <div
+                  sit together. The visible label is the group's name, so what
+                  decides which fields appear is not a silent pair of buttons. */}
+              <div className="door-cred">
+                <p className="field-label" id="door-credential-label">
+                  {tr('door.credentialLabel')}
+                </p>
+                <div
                 className="segmented"
                 role="radiogroup"
-                aria-label={tr('door.credential')}
+                aria-labelledby="door-credential-label"
                 onKeyDown={(event) => {
                   const { key } = event;
                   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key))
@@ -547,6 +533,12 @@ export function Onboarding({
                     {option === 'token' ? tr('door.token') : tr('door.password')}
                   </button>
                 ))}
+                </div>
+                <p className="door-cred-note">
+                  {credential === 'token'
+                    ? tr('door.credentialToken')
+                    : tr('door.credentialPassword')}
+                </p>
               </div>
 
               {credential === 'password' && (
@@ -605,11 +597,7 @@ export function Onboarding({
                   </button>
                 </div>
                 {credential === 'token' && (
-                  <small id="door-token-note">
-                    {tr('door.tokenHint.before')}
-                    <code>POST /me/client-tokens</code>
-                    {tr('door.tokenHint.after')}
-                  </small>
+                  <small id="door-token-note">{tr('door.tokenHint')}</small>
                 )}
               </label>
 
@@ -641,9 +629,40 @@ export function Onboarding({
               )}
 
             </form>
+
+            <details className="door-help">
+              <summary>{tr('door.help.summary')}</summary>
+              <p>{tr('door.help.bouncer')}</p>
+              <p>{tr('door.help.address')}</p>
+              <p>{tr('door.help.token')}</p>
+            </details>
           </section>
         </div>
       </div>
+
+      {/* The tools come after the form in the source and before it on screen:
+          the primary action is what a keyboard or a screen reader is here for, and
+          twelve Tab stops of language, theme and settings in front of «Connetti»
+          made a login feel like a settings screen. `order` keeps the layout. */}
+      <header className="door-top">
+        <span className="door-mark">
+          {tr('door.wordmark')}
+          <span className="dot">.</span>
+        </span>
+        <div className="door-tools">
+          <LanguagePicker locale={locale} onLocale={onLocale} />
+          <ThemePicker theme={theme} onTheme={onTheme} withLabel />
+          <button
+            type="button"
+            className="icon-button door-settings"
+            aria-label={tr('common.settings')}
+            title={tr('shell.settingsHint', { mod: modLabel() })}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <SlidersIcon size={18} />
+          </button>
+        </div>
+      </header>
 
       {settingsOpen && (
         <SettingsSheet
