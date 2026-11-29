@@ -658,7 +658,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    demand.
 6. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
    cache with Range. *Done when*: pasting an image uploads it, posts the link, and the preview
-   renders from local cache with no reload.
+   renders from local cache with no reload. **In progress**: paperclip and paste upload
+   (`rest::upload_b64`, bytes base64 so both shells share one shape), the link is posted through
+   the ordinary send path, and `/uploads/<slug>` links in any body draw the attachment card as an
+   external link (never embedded — §4.8). *Proven in the browser*: picking `pixel.png` wrote
+   «Carico pixel.png…», then the echo row with the card `i4tlh4….png · PNG`. *Left*: thumbnails
+   and the local cache preview; the wire carries no `attachment` field in this build (measured:
+   a body that is only the URL comes back a plain `privmsg`), so the card is derived from the
+   link path.
 7. **The shell, made an app.** Window state, tray, close-to-tray, notifications with a deep-link
    to the message, and a signed bundle (`cargo tauri build`). *Done when*: closing the window
    leaves the tray, a mention raises a notification that focuses the right window, and the shell
@@ -684,8 +691,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
   which was also the only channel.)
 - What exactly do `window_counts.severity` values mean, and how do DMs count versus channels?
 - Pagination: `?before=` / `?after=` shapes, and `/messages/count` thresholds — contract §5i/§5e.
-- The upload door: multipart field names, retention settings, and whether `/uploads/:slug` can be
-  rendered inline (it always answers `application/octet-stream` + `attachment`).
+- ~~The upload door~~ **Answered**: multipart field `file` + optional `expire` (seconds, default
+  ~24 h); 201 `{url, slug, expires_at}`, 413 `file_too_large {max_bytes: 10485760}`, 415
+  `unsupported_media_type`. `/uploads/:slug` answers inline with the inferred content-type,
+  `accept-ranges` and `cache-control: public` — images can render same-origin, CSP permitting.
 - Presence muting (`{"presence": false}` join param) needs `protocol_version >= 7`; not used yet.
 - Whether a per-client token (`POST /me/client-tokens`) logs in through the same door as a password
   on a real deployment: on paper yes (the token goes in the `password` field).

@@ -48,8 +48,8 @@ export const it = {
   'list.searchInThread.close': 'Chiudi la ricerca',
   'list.searchInThread.count': '{n} su {total}',
   'list.searchInThread.none': 'Nessuna riga dice «{query}»',
-  'list.attachUnavailable':
-    'gli allegati non passano da questa versione del protocollo: il testo sì.',
+  'list.uploading': 'Carico {name}…',
+  'list.uploadFailed': 'Upload di {name} non riuscito: {text}',
   'list.more.topic': 'Argomento…',
   'list.topicNone': 'nessun argomento',
   'list.topicBy': 'impostato da {nick}',
@@ -125,8 +125,8 @@ export const en: Record<keyof typeof it, string> = {
   'list.searchInThread.close': 'Close search',
   'list.searchInThread.count': '{n} of {total}',
   'list.searchInThread.none': 'No line says «{query}»',
-  'list.attachUnavailable':
-    'attachments do not go through this version of the protocol: text does.',
+  'list.uploading': 'Uploading {name}…',
+  'list.uploadFailed': 'Upload of {name} failed: {text}',
   'list.more.topic': 'Topic…',
   'list.topicNone': 'no topic',
   'list.topicBy': 'set by {nick}',

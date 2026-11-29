@@ -34,6 +34,8 @@ interface Props {
   note: string;
   theme: Theme;
   onSend: (body: string) => void;
+  /** Upload a picked or pasted file, then post its link in this window. */
+  onUploadFile: (file: File) => void;
   /** The older page is in flight for this window. */
   loadingOlder?: boolean;
   /** False once the server answered with a short page. */
@@ -57,12 +59,12 @@ export function ChatPane({
   note,
   theme,
   onSend,
+  onUploadFile,
   loadingOlder = false,
   hasOlder = true,
   onLoadOlder,
   infoOpen,
   onToggleInfo,
-  onNotice,
   onRefreshMembers,
   onChannel,
   completeWith,
@@ -75,6 +77,8 @@ export function ChatPane({
   const [moreOpen, setMoreOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const searchField = useRef<HTMLInputElement | null>(null);
+  /** The picker behind the paperclip: opened by the button, filled by the OS. */
+  const fileInput = useRef<HTMLInputElement | null>(null);
   /** Where the caret was when the picker opened: an insertion goes there. */
   const caret = useRef<number | null>(null);
 
@@ -329,10 +333,24 @@ export function ChatPane({
             className="icon-button"
             aria-label={tr('list.attachFile')}
             title={tr('list.attach')}
-            onClick={() => onNotice(tr('list.attachUnavailable'))}
+            onClick={() => fileInput.current?.click()}
           >
             <PaperclipIcon size={20} />
           </button>
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={(event) => {
+              const picked = event.target.files?.[0];
+              // Reset before uploading: picking the same file twice must fire
+              // again, and a cancelled dialog must not.
+              event.target.value = '';
+              if (picked) onUploadFile(picked);
+            }}
+          />
 
           <textarea
             ref={field}
@@ -341,6 +359,15 @@ export function ChatPane({
             onChange={(event) => {
               setDraft(event.target.value);
               caret.current = event.target.selectionStart;
+            }}
+            onPaste={(event) => {
+              // An image on the clipboard is an upload, not text: it goes
+              // through the paperclip's door and the link lands in the draft's
+              // channel, not as a pasted path.
+              const pasted = Array.from(event.clipboardData?.files ?? []);
+              if (pasted.length === 0) return;
+              event.preventDefault();
+              for (const file of pasted) onUploadFile(file);
             }}
             onSelect={(event) => {
               caret.current = event.currentTarget.selectionStart;

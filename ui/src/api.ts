@@ -84,6 +84,20 @@ export const totpVerify = (
   signal?: AbortSignal,
 ) => call<LoginReply>('totp_verify', { server, challenge_token: challengeToken, code }, signal);
 
+/** The answer of `POST /api/uploads`: the link to post, and its slug. */
+export interface UploadReply {
+  url: string;
+  slug: string;
+  expires_at?: string | null;
+}
+
+/** `POST /api/uploads` — the bytes travel base64 so both shells take one shape. */
+export const uploadFile = (
+  server: string,
+  token: string,
+  file: { filename: string; mime?: string; data_b64: string; expire?: number },
+) => call<UploadReply>('upload', { server, token, ...file });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 

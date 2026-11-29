@@ -51,6 +51,8 @@ interface Props {
   /** Windows whose scrollback has run out. */
   noOlder: Record<string, boolean>;
   onSend: (window: GrappaWindow, body: string) => void;
+  /** Upload a file and post its link in the window. */
+  onUploadFile: (window: GrappaWindow, file: File) => void;
   /** Enter a channel from a name in a thread: the app sends it and says so. */
   onJoin: (window: GrappaWindow, channel: string) => void;
   onVerb: (window: GrappaWindow, event: string, payload: Record<string, unknown>) => void;
@@ -91,6 +93,7 @@ export function Chat({
   loadingOlder,
   noOlder,
   onSend,
+  onUploadFile,
   onJoin,
   onVerb,
   onQuery,
@@ -311,6 +314,7 @@ export function Chat({
             note={note}
             theme={theme}
             onSend={(body) => onSend(active, body)}
+            onUploadFile={(file) => onUploadFile(active, file)}
             loadingOlder={loadingOlder === active.id}
             hasOlder={!noOlder[active.id]}
             onLoadOlder={() => onLoadOlder(active)}

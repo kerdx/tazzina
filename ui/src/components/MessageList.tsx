@@ -7,6 +7,7 @@ import { WhoisCard } from './WhoisCard';
 import { Avatar, authorColor } from './Avatar';
 import { ArrowDownIcon, CopyIcon, FileIcon, LockIcon, ReplyIcon } from './Icons';
 import { RichText } from './RichText';
+import { attachmentOf, uploadLinksOf } from '../upload';
 
 interface Props {
   messages: Message[];
@@ -184,6 +185,11 @@ function Row({
   onChannel?: (name: string, at: { x: number; y: number }) => void;
 }) {
   const tr = useT();
+  // This build's wire rows carry no `attachment`: an upload is a link in the
+  // body, recognised by its `/uploads/<slug>` path, and the card is drawn from
+  // that. A wire attachment, when a server sends one, still wins.
+  const link = message.attachment ? undefined : uploadLinksOf(message.body ?? '')[0];
+  const attachment = message.attachment ?? (link ? attachmentOf(message.body ?? '', link) : undefined);
   return (
     <div
       className={`row-line ${message.own ? 'is-own' : ''} ${grouped ? 'is-grouped' : ''} ${
@@ -197,7 +203,7 @@ function Row({
       <div
         className={`bubble ${message.own ? 'is-own' : ''} ${
           message.mention ? 'is-mention' : ''
-        } ${message.attachment && !message.body ? 'is-media' : ''}`}
+        } ${attachment && !message.body ? 'is-media' : ''}`}
       >
         <span className="bubble-author" style={{ color: authorColor(message.author) }}>
           {message.author}
@@ -210,9 +216,9 @@ function Row({
           </div>
         )}
 
-        {message.attachment && <AttachmentView attachment={message.attachment} />}
+        {attachment && <AttachmentView attachment={attachment} url={link?.url} />}
 
-        {message.body && message.body !== message.attachment?.name && (
+        {message.body && message.body !== attachment?.name && (
           <p className="bubble-text">
             <RichText text={message.body} onChannel={onChannel} />
           </p>
@@ -241,9 +247,18 @@ function Row({
   );
 }
 
-function AttachmentView({ attachment }: { attachment: NonNullable<Message['attachment']> }) {
-  if (attachment.kind === 'image') {
-    return (
+function AttachmentView({
+  attachment,
+  url,
+}: {
+  attachment: NonNullable<Message['attachment']>;
+  /** Where the card opens when clicked: uploads open outside the scrollback. */
+  url?: string;
+}) {
+  // Media opens by click and never embeds in the thread: the card is a link,
+  // the preview is a placeholder, exactly like RichText's external links.
+  const body =
+    attachment.kind === 'image' ? (
       <figure className="attachment-image" style={{ aspectRatio: attachment.ratio ?? 16 / 10 }}>
         <span className="attachment-thumb" aria-hidden="true" />
         <figcaption>
@@ -251,17 +266,21 @@ function AttachmentView({ attachment }: { attachment: NonNullable<Message['attac
           <span>{attachment.meta}</span>
         </figcaption>
       </figure>
+    ) : (
+      <div className="attachment-file">
+        <span className="attachment-icon">
+          <FileIcon size={20} />
+        </span>
+        <span className="attachment-info">
+          <strong>{attachment.name}</strong>
+          <span>{attachment.meta}</span>
+        </span>
+      </div>
     );
-  }
+  if (!url) return body;
   return (
-    <div className="attachment-file">
-      <span className="attachment-icon">
-        <FileIcon size={20} />
-      </span>
-      <span className="attachment-info">
-        <strong>{attachment.name}</strong>
-        <span>{attachment.meta}</span>
-      </span>
-    </div>
+    <a href={url} target="_blank" rel="noreferrer noopener" className="attachment-link">
+      {body}
+    </a>
   );
 }

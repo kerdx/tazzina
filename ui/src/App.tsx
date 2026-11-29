@@ -14,7 +14,9 @@ import {
   part as partChannel,
   readCursor,
   sendMessage,
+  uploadFile,
 } from './api';
+import { fileToB64 } from './upload';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage } from './boot';
 import type { NetworkRef } from './boot';
@@ -933,6 +935,32 @@ export function App() {
     [onJoin, onQuery, onVerb, say, sendText, stage],
   );
 
+  /**
+   * Upload a picked or pasted file and post its link in the window. The ask is
+   * written first (like a join): a row that never appears reads as a button
+   * that does nothing. The link goes through the ordinary send path, so the
+   * echo arrives on the channel topic like any message.
+   */
+  const onUploadFile = useCallback(
+    async (window: GrappaWindow, file: File) => {
+      if (stage.at !== 'chat' || !stage.token) return;
+      say(window, t('list.uploading', { name: file.name }));
+      try {
+        const data_b64 = await fileToB64(file);
+        const reply = await uploadFile(stage.identity.server, stage.token, {
+          filename: file.name,
+          mime: file.type || undefined,
+          data_b64,
+        });
+        onSend(window, reply.url);
+      } catch (problem) {
+        const text = problem instanceof Error ? problem.message : String(problem);
+        say(window, t('list.uploadFailed', { name: file.name, text }));
+      }
+    },
+    [onSend, say, stage],
+  );
+
   return stage.at === 'door' ? (
     <Onboarding
       initialServer={server}
@@ -975,6 +1003,7 @@ export function App() {
       loadingOlder={loadingOlder}
       noOlder={noOlder}
       onSend={onSend}
+      onUploadFile={onUploadFile}
       onJoin={onJoin}
       onVerb={onVerb}
       onQuery={onQuery}

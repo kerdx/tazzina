@@ -13,7 +13,7 @@
 use std::sync::OnceLock;
 
 use reqwest::{Client, RequestBuilder};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 use url::Url;
@@ -39,6 +39,8 @@ pub enum RestError {
     Transport(#[from] reqwest::Error),
     #[error(transparent)]
     Url(#[from] url::ParseError),
+    #[error("base64 non valido: {0}")]
+    BadBase64(#[from] base64::DecodeError),
     #[error("{0}")]
     Api(ApiError),
 }
@@ -133,6 +135,16 @@ pub struct Login {
 pub enum LoginStep {
     Done(Login),
     Totp { challenge_token: String },
+}
+
+/// The answer of `POST /api/uploads`. The `url` carries the server's own
+/// public origin, which is not necessarily the address the reader typed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Upload {
+    pub url: String,
+    pub slug: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
 }
 
 /// The measured 202 shape, decoded: `two_factor_required` with a
@@ -414,6 +426,50 @@ impl Rest {
         );
         self.post_value(&path, serde_json::json!({ "body": body }))
             .await
+    }
+
+    /// `POST /api/uploads` — multipart `file` + optional `expire` (seconds,
+    /// default about a day). Measured on the local grappa: **201**
+    /// `{"url": "…/uploads/<slug>.<ext>", "slug": "…", "expires_at": "…"}`;
+    /// over the cap (10 MiB here) it is `413 {"error":"file_too_large",
+    /// "max_bytes":…}`, and bytes it cannot infer are `415
+    /// unsupported_media_type`. The bytes travel base64 so the webview and
+    /// the desktop shell send one shape.
+    pub async fn upload_b64(
+        &self,
+        filename: &str,
+        mime: Option<&str>,
+        data_b64: &str,
+        expire_secs: Option<u64>,
+    ) -> Result<Upload, RestError> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str(mime.unwrap_or("application/octet-stream"))
+            .map_err(RestError::Transport)?;
+        let mut form = reqwest::multipart::Form::new().part("file", part);
+        if let Some(expire) = expire_secs {
+            form = form.text("expire", expire.to_string());
+        }
+        let value = self.post_multipart("/api/uploads", form).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    async fn post_multipart(
+        &self,
+        path: &str,
+        form: reqwest::multipart::Form,
+    ) -> Result<Value, RestError> {
+        let mut request = self
+            .http
+            .post(self.url(path)?)
+            .multipart(form)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        self.finish(request).await
     }
 
     /// `GET /networks/:slug/channels/:channel_id/members` —
@@ -720,6 +776,21 @@ mod tests {
         );
         // A login reply without a token is not a login reply.
         assert!(serde_json::from_value::<Login>(serde_json::json!({"subject": {}})).is_err());
+    }
+
+    #[test]
+    fn an_upload_reply_carries_url_slug_and_expiry() {
+        // Measured: 201 {"url":"…/uploads/<slug>.png","slug":"…","expires_at":"…"}
+        let upload: Upload = serde_json::from_value(serde_json::json!({
+            "url": "https://localhost/uploads/66o6o4ckoicsqqy2d7v25xtjlm.png",
+            "slug": "66o6o4ckoicsqqy2d7v25xtjlm",
+            "expires_at": "2026-11-30T21:53:02Z"
+        }))
+        .unwrap();
+        assert_eq!(upload.slug, "66o6o4ckoicsqqy2d7v25xtjlm");
+        // The refusal shapes are plain error bodies, handled by `finish`.
+        let too_large = serde_json::json!({"error": "file_too_large", "max_bytes": 10485760});
+        assert_eq!(too_large["error"], "file_too_large");
     }
 
     #[test]

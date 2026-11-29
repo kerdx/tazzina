@@ -241,6 +241,26 @@ async fn part(
         .map_err(|error| error.detail())
 }
 
+/// `POST /api/uploads` — the file travels as base64 in JSON so the webview and
+/// the dev shell send one shape. 201 `{url, slug, expires_at}`; a 413/415 is
+/// an Err the door can print.
+#[tauri::command(rename_all = "snake_case")]
+async fn upload(
+    server: String,
+    token: String,
+    filename: String,
+    mime: Option<String>,
+    data_b64: String,
+    expire: Option<u64>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = rest
+        .upload_b64(&filename, mime.as_deref(), &data_b64, expire)
+        .await
+        .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `GET /me`: the badge, the per-window counters and the read cursors.
 #[tauri::command(rename_all = "snake_case")]
 async fn me(server: String, token: String) -> Result<Value, String> {
@@ -755,6 +775,7 @@ pub fn run() {
             history,
             join,
             part,
+            upload,
             open,
             read_cursor,
             socket_start,

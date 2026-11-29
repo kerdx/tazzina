@@ -1595,6 +1595,23 @@ kbd {
   opacity: 0.72;
 }
 
+.attachment-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-md);
+}
+
+.attachment-link:hover .attachment-file,
+.attachment-link:hover .attachment-image {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.attachment-link:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
 .attachment-file {
   display: flex;
   align-items: center;

@@ -134,6 +134,16 @@ struct PartArgs {
 }
 
 #[derive(Deserialize)]
+struct UploadArgs {
+    server: String,
+    token: String,
+    filename: String,
+    mime: Option<String>,
+    data_b64: String,
+    expire: Option<u64>,
+}
+
+#[derive(Deserialize)]
 struct CursorArgs {
     server: String,
     token: String,
@@ -185,6 +195,7 @@ async fn main() -> Result<()> {
         .route("/dev/read_cursor", post(read_cursor))
         .route("/dev/join", post(join))
         .route("/dev/part", post(part))
+        .route("/dev/upload", post(upload))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());
@@ -338,6 +349,23 @@ async fn part(Json(args): Json<PartArgs>) -> Result<Json<Value>, Failure> {
         .await
         .map_err(Failure::rest)?;
     Ok(Json(reply))
+}
+
+/// `POST /api/uploads` — the file travels as base64 in JSON, so the dev shell
+/// and the Tauri command take one shape. The server answers 201
+/// `{url, slug, expires_at}`; 413/415 arrive as `Failure`.
+async fn upload(Json(args): Json<UploadArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .upload_b64(
+            &args.filename,
+            args.mime.as_deref(),
+            &args.data_b64,
+            args.expire,
+        )
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
 }
 
 /// `POST …/read-cursor`: the one write a scrollback needs.
