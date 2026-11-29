@@ -543,6 +543,36 @@ export function App() {
     [say, sendText, stage],
   );
 
+  /**
+   * A join is a network request, and the window it travels from is the one in
+   * view: it already knows its network, and its thread is where the answer has
+   * to appear. Everything that asks to enter a channel comes through here, so
+   * there is one place that says what happened.
+   */
+  const onJoin = useCallback(
+    (window: GrappaWindow, channel: string, key?: string) => {
+      if (stage.at !== 'chat' || !stage.token) return;
+      // The ask is written first: a row that never appears reads as a button
+      // that does nothing, and that is exactly what a refused request looked
+      // like from the outside.
+      say(window, t('commands.joinAsked', { channel }));
+      void joinChannel(stage.identity.server, stage.token, window.network, channel, key)
+        .then(() => {
+          // The request was accepted: the window says so instead of keeping the
+          // `fuori` it had a second ago.
+          setRoom((current) => ({
+            ...current,
+            windows: markPending(current.windows, `${window.network}/${channel}`),
+          }));
+        })
+        .catch((problem: unknown) => {
+          const text = problem instanceof Error ? problem.message : String(problem);
+          say(window, t('app.joinRefused', { channel, text }));
+        });
+    },
+    [say, stage],
+  );
+
   const onSend = useCallback(
     (window: GrappaWindow, body: string) => {
       if (stage.at !== 'chat' || !stage.live || !stage.token) return;
@@ -561,26 +591,7 @@ export function App() {
         return;
       }
       if (parsed.kind === 'join') {
-        void joinChannel(
-          stage.identity.server,
-          stage.token,
-          window.network,
-          parsed.channel,
-          parsed.key,
-        )
-          .then(() => {
-            say(window, t('commands.joinAsked', { channel: parsed.channel }));
-            // The request was accepted: the window says so instead of keeping
-            // the `fuori` it had a second ago.
-            setRoom((current) => ({
-              ...current,
-              windows: markPending(current.windows, `${window.network}/${parsed.channel}`),
-            }));
-          })
-          .catch((problem: unknown) => {
-            const text = problem instanceof Error ? problem.message : String(problem);
-            say(window, t('app.joinRefused', { channel: parsed.channel, text }));
-          });
+        onJoin(window, parsed.channel, parsed.key);
         return;
       }
       if (parsed.kind === 'part') {
@@ -645,7 +656,7 @@ export function App() {
       if (parsed.body === '' || parsed.body === undefined) return;
       sendText(window, parsed.body);
     },
-    [onQuery, onVerb, say, sendText, stage],
+    [onJoin, onQuery, onVerb, say, sendText, stage],
   );
 
   return stage.at === 'door' ? (
@@ -687,6 +698,7 @@ export function App() {
       loadingOlder={loadingOlder}
       noOlder={noOlder}
       onSend={onSend}
+      onJoin={onJoin}
       onVerb={onVerb}
       onQuery={onQuery}
       onNotice={say}

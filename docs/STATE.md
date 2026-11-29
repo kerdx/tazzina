@@ -281,6 +281,22 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2m. ~~**«Entra nel canale» non poteva più tacere.**~~ **Done.** The row on a `#channel` used to send
+   `/join #name` through the composer's slash parser, from "the window on screen, or the first
+   channel" — two hops, one of which could return without a word (`onSend` bails when the stage is
+   not live), and a `from` that could be undefined on a DM-only screen. Now `Chat` calls
+   `onJoin(window, channel)` directly: the window in view always has a network, its thread is where
+   the answer belongs, and `App::onJoin` writes «ho chiesto di entrare in …» *before* the request,
+   so a click always leaves a mark and a refusal leaves a second one with the reason. The lookup is
+   `channels.ts::channelTarget`, which prefers the window on the network you are looking at and
+   compares names the way IRC does (`sameChannel`, no case) — the same name on another network no
+   longer steals the selection, and `#Prova` in a sentence finds `#prova`. *Proven in the browser*:
+   a body with `#provanuova9`, right-click → «Entra nel canale», and the row
+   «ho chiesto di entrare in #provanuova9» was in the thread it was clicked from while the new
+   window appeared and took the focus; a second right-click on the same name offered
+   «Vai al canale». *Tests*: `channelTarget` (case, same network first, a DM still has somewhere to
+   send from, nothing at all).
+
 2l. ~~**«Il nome non esiste» era la diagnosi sbagliata.**~~ **Fixed.** `EAI_NODATA` («No address
    associated with hostname») means the name exists and the answer came back empty, which is a
    resolver or a filter talking — not a missing record, and not «il DNS non conosce quel nome».

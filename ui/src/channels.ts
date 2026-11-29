@@ -8,6 +8,8 @@
  *
  * One rule, in one place, so the menu and the tests agree on what a name is.
  */
+import type { GrappaWindow } from './types';
+
 export interface Piece {
   kind: 'text' | 'channel';
   value: string;
@@ -60,4 +62,38 @@ export function splitChannels(text: string): Piece[] {
   }
   if (at < text.length) pieces.push({ kind: 'text', value: text.slice(at) });
   return pieces;
+}
+
+/**
+ * IRC compares channel names without case, so `#Prova` in a sentence is the
+ * `#prova` in the sidebar. The server's spelling is what is drawn; the
+ * comparison is what decides whether you already have the window.
+ */
+export function sameChannel(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+export interface ChannelTarget {
+  /** A window that already holds the name, the one on this network first. */
+  known?: GrappaWindow;
+  /** Where a join travels from: the window in view, whatever kind it is. */
+  from?: GrappaWindow;
+}
+
+/**
+ * What the menu on a name should do, decided from the windows there are.
+ *
+ * `from` is the window on screen and not "the first channel": a join is a
+ * network request, the window in view already knows its network, and a menu row
+ * that silently does nothing because no channel was open is worse than a menu
+ * row that fails out loud.
+ */
+export function channelTarget(
+  windows: GrappaWindow[],
+  active: GrappaWindow | undefined,
+  name: string,
+): ChannelTarget {
+  const matching = windows.filter((window) => sameChannel(window.name, name));
+  const known = matching.find((window) => window.network === active?.network) ?? matching[0];
+  return { ...(known ? { known } : {}), ...(active ? { from: active } : {}) };
 }

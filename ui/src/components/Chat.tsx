@@ -14,6 +14,7 @@ import { Sidebar } from './Sidebar';
 import { SettingsDialog } from './SettingsDialog';
 import { TopBar } from './TopBar';
 import type { Display, Layout, Order } from '../settings';
+import { channelTarget, sameChannel } from '../channels';
 
 /** Below this width the stylesheet drops the rail, so the handle must go too. */
 const RAIL_BREAKPOINT = 1181;
@@ -50,6 +51,8 @@ interface Props {
   /** Windows whose scrollback has run out. */
   noOlder: Record<string, boolean>;
   onSend: (window: GrappaWindow, body: string) => void;
+  /** Enter a channel from a name in a thread: the app sends it and says so. */
+  onJoin: (window: GrappaWindow, channel: string) => void;
   onVerb: (window: GrappaWindow, event: string, payload: Record<string, unknown>) => void;
   /** Open a conversation with one person, named by a nick. */
   onQuery: (window: GrappaWindow, nick: string) => void;
@@ -81,6 +84,7 @@ export function Chat({
   loadingOlder,
   noOlder,
   onSend,
+  onJoin,
   onVerb,
   onQuery,
   onNotice,
@@ -117,7 +121,7 @@ export function Chat({
 
   useEffect(() => {
     if (joining === null) return;
-    const born = windows.find((window) => window.name === joining);
+    const born = windows.find((window) => sameChannel(window.name, joining));
     if (!born) return;
     setActiveId(born.id);
     setJoining(null);
@@ -330,21 +334,21 @@ export function Chat({
       {channelAt && (
         <ChannelMenu
           name={channelAt.name}
-          known={windows.some((window) => window.name === channelAt.name)}
+          known={channelTarget(windows, active, channelAt.name).known !== undefined}
           at={channelAt.at}
           onClose={() => setChannelAt(null)}
           onPick={() => {
-            const known = windows.find((window) => window.name === channelAt.name);
+            const { known, from } = channelTarget(windows, active, channelAt.name);
             if (known) {
               setActiveId(known.id);
               return;
             }
-            // A window that is not there yet is born from the command, and the
-            // command needs a channel to be sent in: the one on screen, or the
-            // first channel the reader has.
-            const from = active?.kind === 'channel' ? active : windows.find((w) => w.kind === 'channel');
+            // A join is a network request and this is the window in view: it
+            // knows its network and its thread is where the answer belongs. No
+            // silent exit — a row that does not open is worse than a row that
+            // fails and says why.
             if (!from) return;
-            onSend(from, `/join ${channelAt.name}`);
+            onJoin(from, channelAt.name);
             setJoining(channelAt.name);
           }}
         />
