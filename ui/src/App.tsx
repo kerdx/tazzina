@@ -652,12 +652,17 @@ export function App() {
         connection.current?.send(
           JSON.stringify({ type: 'open', network: window.network, window: nick }),
         );
+        // And the window itself is the server's (`Grappa.QueryWindows`): the
+        // row it keeps is what a reload finds again, and what every other
+        // client sees in its `query_windows_list`. A window drawn only here is
+        // one no other client will ever know about.
+        onVerb(window, 'open_query_window', { target_nick: nick });
       }
       focusSeq.current += 1;
       setFocus({ id, seq: focusSeq.current });
       if (body !== undefined && body !== '') sendText(target, body);
     },
-    [say, sendText, stage],
+    [onVerb, say, sendText, stage],
   );
 
   /**

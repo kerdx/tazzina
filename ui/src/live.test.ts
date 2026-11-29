@@ -8,6 +8,7 @@ function room(over: Partial<GrappaWindow> = {}): GrappaWindow {
     id: 'azzurra/#tazzina',
     name: '#tazzina',
     network: 'azzurra',
+    networkId: 1,
     kind: 'channel',
     topic: 'IRC a bolle',
     unread: 0,
@@ -165,17 +166,18 @@ describe('a conversation with one person', () => {
   });
 
   it('draws the windows the server lists, and never one twice', () => {
-    // `query_windows_list` is `slug → [window]`: the id of a query window is
-    // the peer's nick, so the window's name is the target.
+    // Verbatim shape from the local grappa: the map is keyed by the network's
+    // numeric id as a string, and the nick is `target_nick`. The id of a query
+    // window is the peer's nick (§5l), so the window is named after it.
     const frame: LiveLine = {
       type: 'frame',
       topic: 'grappa:user:kerd',
       payload: {
         kind: 'query_windows_list',
         windows: {
-          azzurra: [
-            { target: 'pippo', kind: 'query', last_activity: '12:01' },
-            { target: 'pluto', kind: 'query', last_activity: '12:02' },
+          '1': [
+            { network_id: 1, target_nick: 'pippo', opened_at: '2026-11-27T21:14:02Z' },
+            { network_id: 1, target_nick: 'pluto', opened_at: '2026-11-27T21:20:11Z' },
           ],
         },
       },
@@ -184,8 +186,28 @@ describe('a conversation with one person', () => {
     expect(once.changed).toBe(true);
     expect(once.windows.map((window) => window.name)).toEqual(['#tazzina', 'pippo', 'pluto']);
     expect(once.windows[1].kind).toBe('dm');
+    // The id travels with the window: a later push about it is a verb keyed
+    // by the number the list named.
+    expect(once.windows[1].networkId).toBe(1);
     const twice = applyLive(frame, once.windows, 'kerd');
     expect(twice.changed).toBe(false);
+  });
+
+  it('leaves out a conversation on a network it cannot name', () => {
+    // The list names networks by number, and only a window knows the slug: a
+    // network with no window at all has no name to reach, so no window is
+    // invented for it — an unusable row is worse than a missing one.
+    const frame: LiveLine = {
+      type: 'frame',
+      topic: 'grappa:user:kerd',
+      payload: {
+        kind: 'query_windows_list',
+        windows: { '7': [{ network_id: 7, target_nick: 'pippo', opened_at: '2026-11-27T21:14:02Z' }] },
+      },
+    };
+    const applied = applyLive(frame, [room()], 'kerd');
+    expect(applied.changed).toBe(false);
+    expect(applied.windows.map((window) => window.name)).toEqual(['#tazzina']);
   });
 });
 

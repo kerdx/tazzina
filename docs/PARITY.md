@@ -148,7 +148,7 @@ webview cannot send a line it composed itself.
 | `presence_changed` | user; our own presence/away changed | dropped | nothing shows our own away state | S |
 | `presence_error` | user; `ERR_MONLISTFULL`, `ERR_TOOMANYWATCH` | dropped | no watch list to reject | S |
 | `presence_snapshot` | user; cold-join presence, this socket only | dropped | `GrappaWindow.presence` is always `null` outside the demo | S |
-| `query_windows_list` | user; the full DM window list (§5f) | `live.ts` draws every window the list carries and never one twice | a DM closed elsewhere is still drawn, because closing is not a push this build sends | S |
+| `query_windows_list` | user; the full DM window list (§5f), keyed by network id | `live.ts` draws every window the list carries (resolving the id through `/boot`'s `networkId`) and never one twice | a DM the list no longer carries is still drawn: closing is not something this client says | S |
 | `quit_part_reason_changed` | user; `null` is a meaning (§4d) | dropped | no setting to display | S |
 | `read_cursor_set` | channel; `last_read_message_id` + badge count, also emitted after a 201 send (§5a); a DM needs its query window or answers 422 (§5l) | dropped; `event.rs` classifies `read_cursor`, a kind the server never sends (§9) | a cursor moved on another device is invisible, so the badge would be wrong even if read | M |
 | `recover_progress` | user; ghost-recovery progress | dropped | no recovery UI | S |
@@ -233,7 +233,7 @@ channel oper can do by opening the menu.
 | Notifications ▸ mention | notifies when a mention arrives in a channel you are not reading | **done**: decided in `notify.ts` (word-boundary mention, muted and own rows ignored, only while the app is hidden), raised by the desktop's `notify` command |
 | Tray | icon with «show» and «quit», close-to-tray | **done**: closing hides, the menu is the way back, and a desktop without a tray keeps a working close button |
 | Encrypted query | opens the encrypted window; disabled on your own nick | out of scope until STATE §7 item 8 |
-| Query | opens the DM window, canonicalises the nick case-insensitively, focuses it | **done, from the client side**: the row, `/query` and `/msg` draw the window named after the peer (§5l), subscribe its topic and focus it; this build answers `open_query_window` with `unknown_event`, so the window becomes real on the server at the first message, and `dm_with` is what files an inbound DM |
+| Query | opens the DM window, canonicalises the nick case-insensitively, focuses it | **done**: the row, `/query` and `/msg` draw the window named after the peer (§5l), subscribe its topic, focus it, and push `open_query_window` so the server holds the row — the window then comes back from `query_windows_list` on every client. Seen both ways: two windows opened by cicchetto appeared here at join, and one opened here appeared in cicchetto |
 
 Two consequences for the client, both now implemented:
 

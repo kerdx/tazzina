@@ -327,18 +327,34 @@ function applyEvent(
     return { ...untouched(windows), banlist: { channel, mode, entries } };
   }
   if (kind === 'query_windows_list') {
-    // The server lists the open conversations as `slug → [window]`; each one
-    // the client does not draw yet is a DM named after its `target` (§5l: the
-    // id of a query window is the peer's nick).
+    // The open conversations, pushed at every join and after every open or
+    // close (`Grappa.QueryWindows.Wire`). Measured on the local grappa:
+    // `{windows: {"1": [{network_id: 1, target_nick: "pluto", opened_at: …}]}}`
+    // — the map is keyed by the network's **numeric id as a string**, and the
+    // entry repeats it in `network_id` beside the nick, `target_nick`. There is
+    // no `kind` to filter on: this list holds conversations only.
     const listed = (payload.windows ?? {}) as Record<string, unknown>;
+    // A window's id is `slug/name` (§5l), and the list names networks by
+    // number: `/boot`'s own `networkId` is the only thing that turns one into
+    // the other. A network with no window at all has no slug to reach, and a
+    // window invented there would point at nothing, so it is left out.
+    const slugOf = (id: number): string | null => {
+      for (const window of windows) if (window.networkId === id) return window.network;
+      return null;
+    };
     const copy = windows.slice();
-    for (const [slug, entries] of Object.entries(listed)) {
+    for (const [key, entries] of Object.entries(listed)) {
       if (!Array.isArray(entries)) continue;
-      for (const entry of entries as { target?: unknown; kind?: unknown }[]) {
-        const target = typeof entry?.target === 'string' ? entry.target : '';
-        if (target === '' || entry.kind === 'channel') continue;
+      for (const entry of entries as { network_id?: unknown; target_nick?: unknown }[]) {
+        const target = typeof entry?.target_nick === 'string' ? entry.target_nick : '';
+        if (target === '') continue;
+        const id = typeof entry?.network_id === 'number' ? entry.network_id : Number(key);
+        const slug = Number.isFinite(id) ? slugOf(id) : null;
+        if (slug === null) continue;
         if (copy.some((window) => window.network === slug && window.name === target)) continue;
-        copy.push(blankWindow(slug, target));
+        // The id travels with the window: the next push about this
+        // conversation is a verb keyed by it.
+        copy.push({ ...blankWindow(slug, target), networkId: id });
       }
     }
     if (copy.length === windows.length) return untouched(windows);

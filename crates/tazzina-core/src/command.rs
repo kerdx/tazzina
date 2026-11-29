@@ -145,6 +145,14 @@ pub enum Command {
         channel: String,
         mode: Option<String>,
     },
+    /// `open_query_window`: ask the server to hold a DM window. Not an IRC
+    /// verb at all — `Grappa.QueryWindows` keeps the row, so the window
+    /// outlives the client that drew it and comes back in every other client's
+    /// `query_windows_list`. `target_nick`, not `nick`: the server's spelling.
+    OpenQuery {
+        network: i64,
+        nick: String,
+    },
     /// The escape hatch: one line of IRC, handed to the server verbatim.
     Raw { network: i64, line: String },
 }
@@ -164,6 +172,7 @@ impl Command {
             Command::Whois { .. } => "whois",
             Command::Whowas { .. } => "whowas",
             Command::Banlist { .. } => "banlist",
+            Command::OpenQuery { .. } => "open_query_window",
             Command::Raw { .. } => "raw",
         }
     }
@@ -271,6 +280,10 @@ impl Command {
                 "channel": channel,
                 "nick": nick,
             }),
+            Command::OpenQuery { network, nick } => json!({
+                "network_id": network,
+                "target_nick": nick,
+            }),
             Command::Raw { network, line } => json!({
                 "network_id": network,
                 "line": line,
@@ -291,6 +304,7 @@ impl Command {
             | Command::Whois { network, .. }
             | Command::Whowas { network, .. }
             | Command::Banlist { network, .. }
+            | Command::OpenQuery { network, .. }
             | Command::Raw { network, .. } => *network,
         }
     }
@@ -309,7 +323,11 @@ impl Command {
             Command::Mode { target, .. } => Some(target),
             // A whois names a person, not a window: the answer lands where the
             // question was asked, which the caller knows and this does not.
-            Command::Whois { .. } | Command::Whowas { .. } | Command::Raw { .. } => None,
+            // An open query names the window it creates, not one to draw in.
+            Command::Whois { .. }
+            | Command::Whowas { .. }
+            | Command::OpenQuery { .. }
+            | Command::Raw { .. } => None,
         }
     }
 
@@ -396,6 +414,10 @@ pub fn from_json(value: &Value) -> Option<Command> {
             // One letter or nothing: a longer field is not a list mode, and
             // passing it on would only earn an `unsupported_list_mode`.
             mode: text("mode").filter(|letter| letter.chars().count() == 1),
+        },
+        "open_query_window" => Command::OpenQuery {
+            network,
+            nick: text("target_nick")?,
         },
         "topic" => Command::Topic {
             network,
@@ -508,6 +530,26 @@ mod tests {
             from_json(&long).expect("still a banlist").payload(),
             json!({"network_id": 3, "channel": "#it-opers"})
         );
+    }
+
+    #[test]
+    fn an_open_query_names_the_nick_in_the_servers_own_field() {
+        // Measured on the local grappa: the push is `{network_id, target_nick}`
+        // and the answer is a `query_windows_list` carrying the same spelling.
+        let line = json!({"type": "verb", "event": "open_query_window", "network": 3,
+                          "payload": {"target_nick": "alice"}});
+        let command = from_json(&line).expect("open_query_window is a verb");
+        assert_eq!(command.event(), "open_query_window");
+        assert_eq!(
+            command.payload(),
+            json!({"network_id": 3, "target_nick": "alice"})
+        );
+        // It creates a window, so there is none to draw the line in.
+        assert_eq!(command.channel(), None);
+        // No nick, no window to open.
+        let empty = json!({"type": "verb", "event": "open_query_window", "network": 3,
+                           "payload": {}});
+        assert_eq!(from_json(&empty), None);
     }
 
     fn op() -> Command {

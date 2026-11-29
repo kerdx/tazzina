@@ -69,10 +69,12 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `GET /me` **is** the subject: `{"kind":"user","id":…,"name":"tazzina",…}` — there is no `/subject/nick` | the CLI failed every verb with "cannot find the account nick" | `subject_nick` | `the_account_nick_is_the_subject_name…` |
 | half-op has no verb upstream (`op`/`deop`/`voice`/`devoice` do); `+h`/`-h` go through `mode` | the verb list has 33 entries, none of them `halfop` | `Grant::Halfop → Command::Mode` | `halfop_is_a_mode_because…` |
 | `whowas` is `{network_id, nick}` on the user topic; the answer is `whowas_bundle` = `{target, user?, host?, realname?, server?, logoff_time?, not_found}`, and a nick the server forgot comes back as `not_found: true` with **every other field `null`** | `wire.ex`'s bundle doc, then the local grappa: `tazzina` answered, `nessuno-cosi` did not | `command::Command::Whowas`, `live.ts::applyLive`, `systemLine.ts` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
+| `query_windows_list` is `{windows: {"<network_id>": [{network_id, target_nick, opened_at}]}}` — the map is keyed by the network's **numeric id as a string**, and the nick is `target_nick`. Pushed at every user-topic join and after every open or close, so it is the whole list, not a delta | the local grappa, through a scratch socket: empty `{}` at join, then one entry per `open_query_window` | `live.ts::applyLive` | `live.test.ts` |
+| `open_query_window` / `close_query_window` are `{network_id, target_nick}` on the **user** topic, answered `{:reply, :ok}` — so they are verbs a webview may send, whatever an earlier note here said | the same scratch socket: both answered `ok` and each broadcast a fresh `query_windows_list` | `command::Command::OpenQuery`, `App.tsx::onQuery` | `command::tests` |
 | `banlist` is `{network_id, channel, mode?}`; `mode` is a **type-A letter** and optional — absent means `b` — and the answer is `banlist_bundle` = `{channel, mode, entries:[{mask, setter?, set_ts?}]}`. A letter the network never published is refused with the token `unsupported_list_mode` | `wire.ex`/`router.ex` (`#376`/`#1251`), then the local grappa: `b` on `#prova` answered `mode: "b"` and no entries, `z` was refused | `command::Command::Banlist`, `command::ERROR_TOKENS`, `live.ts`, `App.tsx::answerRow` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
-`bundle_hash`, `server_settings_changed`, `query_windows_list`, `umode_changed`,
+`bundle_hash`, `server_settings_changed`, `umode_changed`,
 `supported_umodes_changed`, `isupport_changed`, `notify_list`, `members_seeded`, `read_cursor_set`,
 `window_counts`, `joined`, `channel_modes_changed`, `message`.
 
@@ -254,7 +256,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `systemLine.test.ts` | the sentences a system line prints: a `whowas` answer as read out of its bundle (mask, realname, logoff time), a forgotten nick naming itself rather than the mask it lacks, one row per ban with its setter, and `null` — no sentence at all — for a ban entry with no mask |
 | `wire.rs` | `/boot` decode, bare-network object, `MessageKind` round-trip, `Subject` |
 | `boot.test.ts` | `/boot` → windows + threads, system lines, mode letters, "don't invent counters", junk payloads |
-| `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open |
+| `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open, the two lookup bundles, and `query_windows_list` — its numeric map key, the `target_nick` spelling, the network id kept on the window it draws, and no window invented for a network it cannot name |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |
 | `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts, who may do what (halfop reaches voice and kick, nobody reaches upward) |
 | `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces, and `COMMANDS` being exactly the parser's own `case` list — read out of the file, the way `lib.rs` reads itself |
@@ -284,9 +286,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `tazzina ha impostato +v tazzina`.
 2b. ~~**The nick menu, complete.**~~ **Done**: op/deop/halfop/voice/kick/ban, the two host rows,
    WHOIS and Query, all in one fixed list (`members.ts`), with the WHOIS card the host rows feed on.
-   The query window is drawn by the client (`App.tsx::onQuery`) because this build answers
-   `open_query_window` with `unknown_event`: the window is named after the peer, its topic is
-   subscribed at once, and the first message makes it real on the server. *Proven in the browser*:
+   The query window is drawn by the client (`App.tsx::onQuery`) and pushed to the server as
+   `open_query_window`, so the row is the server's and every other client learns it from its
+   `query_windows_list` (an earlier note here claimed this build answers `unknown_event`; it
+   answers `ok`, measured). *Proven in the browser*:
    right-click → «Query» on our own nick answered with the "not yourself" row, `/query pippo`
    opened and focused a window called `pippo`, a message sent there stayed (a `202` has no row to
    settle), and coming back to it cleared the count — the DM read cursor works.
