@@ -193,6 +193,44 @@ describe('a conversation with one person', () => {
     expect(twice.changed).toBe(false);
   });
 
+  it('names a network through /boot even when it has no window of its own', () => {
+    // A network with no channel and no DM yet has no window to read the slug
+    // off: the pairs `/boot` gave are the only way to place this conversation.
+    const frame: LiveLine = {
+      type: 'frame',
+      topic: 'grappa:user:kerd',
+      payload: {
+        kind: 'query_windows_list',
+        windows: { '7': [{ network_id: 7, target_nick: 'pippo', opened_at: '2026-11-27T21:14:02Z' }] },
+      },
+    };
+    const applied = applyLive(frame, [room()], 'kerd', [{ id: 7, slug: 'rizon' }]);
+    expect(applied.changed).toBe(true);
+    expect(applied.windows.at(-1)).toEqual(
+      expect.objectContaining({ name: 'pippo', network: 'rizon', networkId: 7, kind: 'dm' }),
+    );
+  });
+
+  it('takes a key that is a name, not a number, as the name it is', () => {
+    // An older server keys the same map by slug. The key comes from the server
+    // either way, so it is used as it stands rather than dropped.
+    const frame: LiveLine = {
+      type: 'frame',
+      topic: 'grappa:user:kerd',
+      payload: {
+        kind: 'query_windows_list',
+        windows: { azzurra: [{ target_nick: 'pippo', opened_at: '2026-11-27T21:14:02Z' }] },
+      },
+    };
+    const applied = applyLive(frame, [room()], 'kerd');
+    expect(applied.windows.at(-1)).toEqual(
+      expect.objectContaining({ name: 'pippo', network: 'azzurra' }),
+    );
+    // No number to keep: a window with no id still draws, it just cannot send
+    // the verbs that are keyed by one.
+    expect(applied.windows.at(-1)?.networkId).toBeUndefined();
+  });
+
   it('leaves out a conversation on a network it cannot name', () => {
     // The list names networks by number, and only a window knows the slug: a
     // network with no window at all has no name to reach, so no window is

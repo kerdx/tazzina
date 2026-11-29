@@ -17,6 +17,7 @@ import {
 import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage } from './boot';
+import type { NetworkRef } from './boot';
 import { rejoin } from './rejoin';
 import { mergeBoot } from './resync';
 import {
@@ -151,6 +152,15 @@ export function App() {
    * windows as they were at connect time.
    */
   const latest = useRef<Room>({ windows: [], messages: [] });
+  /**
+   * `/boot`'s id → slug pairs, kept beside the room.
+   *
+   * The wire names a network by number (`query_windows_list` keys its map by
+   * it) and a window by slug, and a network with no window at all has no other
+   * way to be named. They arrive with the door's boot and again on every
+   * resync, so a DM on a network the boot only half-filled can still land.
+   */
+  const networks = useRef<NetworkRef[]>([]);
   /** A window the app just created and wants shown; `seq` re-fires on a repeat. */
   const [focus, setFocus] = useState<{ id: string; seq: number } | null>(null);
   const focusSeq = useRef(0);
@@ -298,6 +308,7 @@ export function App() {
     void Promise.all([fetchBoot(base, token), fetchMe(base, token)])
       .then(([payload, state]) => {
         const fresh = conversationsFromBoot(payload);
+        networks.current = fresh.networks;
         if (topics.current === null) topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
         setRoom((current) => {
           const merged = mergeBoot(current, fresh);
@@ -329,7 +340,7 @@ export function App() {
           // about to hand over. The mirror lags a render, and two frames in one
           // tick would otherwise both start from it — which is how `joined`
           // used to be undone by `window_pending`.
-          const applied = applyLive(frame, latest.current.windows, nick);
+          const applied = applyLive(frame, latest.current.windows, nick, networks.current);
           if (applied.severed) {
             setStage({ at: 'door' });
             return;
@@ -641,7 +652,17 @@ export function App() {
       }
       const id = `${window.network}/${nick}`;
       const known = latest.current.windows.find((candidate) => candidate.id === id);
-      const target = known ?? blankWindow(window.network, nick);
+      // The window is keyed by slug and the wire by number: the pair `/boot`
+      // gave is what lets `open_query_window` (and anything else keyed by id)
+      // speak about this conversation at all.
+      const id2 =
+        window.networkId ?? networks.current.find((ref) => ref.slug === window.network)?.id;
+      const target =
+        known ??
+        {
+          ...blankWindow(window.network, nick),
+          ...(id2 === undefined ? {} : { networkId: id2 }),
+        };
       if (!known) {
         setRoom((current) =>
           current.windows.some((candidate) => candidate.id === id)
@@ -854,6 +875,7 @@ export function App() {
       onConnected={(identity, conversation, note, token) => {
         localStorage.setItem(SERVER_KEY, identity.server);
         setServer(identity.server);
+        networks.current = conversation?.networks ?? [];
         topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
         setRoom({
           // A live session shows what the server said, including "nothing":

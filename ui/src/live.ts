@@ -9,7 +9,7 @@
  */
 import { clockOf, rowToMessage } from './boot';
 import { t } from './i18n';
-import type { WireRow } from './boot';
+import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
 import { nickOf } from './topics';
 import { settle } from './thread';
@@ -119,6 +119,9 @@ export function applyLive(
   line: LiveLine,
   windows: GrappaWindow[],
   nick: string | null,
+  /** `/boot`'s id → slug pairs: the wire names a network by number, a window
+   * by slug, and nothing else in the room carries both. */
+  networks?: NetworkRef[],
 ): Applied {
   if (line.type === 'error') return untouched(windows);
 
@@ -134,7 +137,7 @@ export function applyLive(
   const payload = line.payload as Record<string, unknown> | undefined;
   if (!payload) return untouched(windows);
   if (payload.kind === 'message') return applyRow(payload, windows, nick);
-  return applyEvent(line, payload, windows);
+  return applyEvent(line, payload, windows, networks);
 }
 
 /**
@@ -287,6 +290,7 @@ function applyEvent(
   line: LiveLine,
   payload: Record<string, unknown>,
   windows: GrappaWindow[],
+  networks?: NetworkRef[],
 ): Applied {
   const kind = typeof payload.kind === 'string' ? payload.kind : '';
   const topic = parseTopic(line.topic);
@@ -335,10 +339,12 @@ function applyEvent(
     // no `kind` to filter on: this list holds conversations only.
     const listed = (payload.windows ?? {}) as Record<string, unknown>;
     // A window's id is `slug/name` (§5l), and the list names networks by
-    // number: `/boot`'s own `networkId` is the only thing that turns one into
-    // the other. A network with no window at all has no slug to reach, and a
-    // window invented there would point at nothing, so it is left out.
+    // number: the pairs `/boot` gave (`Conversation.networks`) are the only
+    // thing that turns one into the other. A window's own `networkId` is the
+    // second door, because a list pushed before `/boot` was read still names a
+    // network the first window already knows.
     const slugOf = (id: number): string | null => {
+      for (const network of networks ?? []) if (network.id === id) return network.slug;
       for (const window of windows) if (window.networkId === id) return window.network;
       return null;
     };
@@ -349,12 +355,17 @@ function applyEvent(
         const target = typeof entry?.target_nick === 'string' ? entry.target_nick : '';
         if (target === '') continue;
         const id = typeof entry?.network_id === 'number' ? entry.network_id : Number(key);
-        const slug = Number.isFinite(id) ? slugOf(id) : null;
-        if (slug === null) continue;
+        // A key that is not a number is a slug: an older server named the
+        // network instead of numbering it, and the name is used as it stands.
+        const slug = Number.isFinite(id) ? slugOf(id) : key;
+        if (slug === null || slug === '') continue;
         if (copy.some((window) => window.network === slug && window.name === target)) continue;
         // The id travels with the window: the next push about this
         // conversation is a verb keyed by it.
-        copy.push({ ...blankWindow(slug, target), networkId: id });
+        copy.push({
+          ...blankWindow(slug, target),
+          ...(Number.isFinite(id) ? { networkId: id } : {}),
+        });
       }
     }
     if (copy.length === windows.length) return untouched(windows);

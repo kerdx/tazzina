@@ -96,8 +96,29 @@ describe('conversationsFromBoot', () => {
     }
   });
 
+  it('carries the id of every network, which is how the wire names them', () => {
+    // `query_windows_list` keys its map by this number; a window is keyed by the
+    // slug. Nothing else in the payload holds both.
+    const { networks } = conversationsFromBoot({
+      networks: [
+        { id: 1, slug: 'azzurra', nick: 'tazzina' },
+        { id: 7, slug: 'rizon', nick: 'tazzina' },
+      ],
+      channels: { azzurra: [{ name: '#prova' }] },
+    });
+    expect(networks).toEqual([
+      { id: 1, slug: 'azzurra' },
+      { id: 7, slug: 'rizon' },
+    ]);
+  });
+
   it('survives a payload with nothing in it', () => {
-    expect(conversationsFromBoot({})).toEqual({ windows: [], messages: [], nick: null });
+    expect(conversationsFromBoot({})).toEqual({
+      windows: [],
+      messages: [],
+      nick: null,
+      networks: [],
+    });
     expect(conversationsFromBoot({ networks: null, channels: null, heads: null }).windows).toEqual(
       [],
     );

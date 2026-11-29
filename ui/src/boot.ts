@@ -41,10 +41,22 @@ export interface WireBoot {
   heads?: Record<string, Record<string, WireRow[]>> | null;
 }
 
+/**
+ * One network as `/boot` names it: the slug every window is keyed by, and the
+ * integer the wire's user-topic events speak (`query_windows_list` keys its map
+ * by it). The two travel together because nothing else can turn one into the
+ * other — a network with no window has no other way to be named.
+ */
+export interface NetworkRef {
+  id: number;
+  slug: string;
+}
+
 export interface Conversation {
   windows: GrappaWindow[];
   messages: Message[];
   nick: string | null;
+  networks: NetworkRef[];
 }
 
 /** Rows a human wrote. Everything else is a membership or state change. */
@@ -127,6 +139,10 @@ export function conversationsFromBoot(boot: WireBoot): Conversation {
 
   const windows: GrappaWindow[] = [];
   const messages: Message[] = [];
+  const refs: NetworkRef[] = [];
+  for (const network of networks) {
+    if (typeof network.id === 'number') refs.push({ id: network.id, slug: network.slug });
+  }
 
   for (const slug of slugs) {
     const network = networks.find((entry) => entry.slug === slug);
@@ -173,5 +189,5 @@ export function conversationsFromBoot(boot: WireBoot): Conversation {
     return right.lastActivity.localeCompare(left.lastActivity);
   });
 
-  return { windows, messages, nick };
+  return { windows, messages, nick, networks: refs };
 }

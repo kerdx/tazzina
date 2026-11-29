@@ -40,6 +40,7 @@ const boot_ = (over: Partial<Conversation> = {}): Conversation => ({
   windows: [],
   messages: [],
   nick: 'tazzina',
+  networks: [{ id: 1, slug: 'azzurra' }],
   ...over,
 });
 
