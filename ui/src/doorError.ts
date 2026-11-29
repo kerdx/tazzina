@@ -28,6 +28,8 @@ export function explain(problem: unknown, server: string, say: Say = t): string 
   const text = textOf(problem);
   const host = hostOf(server);
   switch (kindOf(text)) {
+    case 'nodata':
+      return say('door.errorNoAddress', { host, text });
     case 'dns':
       return say('door.errorDns', { host, text });
     case 'unreachable':
@@ -50,16 +52,19 @@ export function explain(problem: unknown, server: string, say: Say = t): string 
  */
 export function blamesAddress(problem: unknown): boolean {
   const kind = kindOf(textOf(problem));
-  return kind === 'dns' || kind === 'unreachable';
+  return kind === 'nodata' || kind === 'dns' || kind === 'unreachable';
 }
 
-type Kind = 'dns' | 'unreachable' | 'rejected' | 'scope' | 'other';
+type Kind = 'nodata' | 'dns' | 'unreachable' | 'rejected' | 'scope' | 'other';
 
 function textOf(problem: unknown): string {
   return problem instanceof Error ? problem.message : String(problem);
 }
 
 function kindOf(text: string): Kind {
+  // EAI_NODATA, before EAI_NONAME: the name exists and the resolver answered
+  // with an empty answer, which is a filter talking, not a missing record.
+  if (/no address associated with (host ?name)|nodata/i.test(text)) return 'nodata';
   if (/dns error|failed to lookup|name or service not known|name resolution/i.test(text)) {
     return 'dns';
   }

@@ -265,6 +265,20 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2l. ~~**«Il nome non esiste» era la diagnosi sbagliata.**~~ **Fixed.** `EAI_NODATA` («No address
+   associated with hostname») means the name exists and the answer came back empty, which is a
+   resolver or a filter talking — not a missing record, and not «il DNS non conosce quel nome».
+   `doorError.ts` now reads it as its own kind, before `EAI_NONAME`, and says so
+   (`door.errorNoAddress`: a DNS filter — Pi-hole, a router's rebind protection — dropping a public
+   name pointed at a private IP). *Measured on this machine*: `dig @1.1.1.1 grappa.kerd.dedyn.io A`
+   answers `192.168.178.107`, `dig @192.168.178.101` (the Pi-hole) answers the same with `aa`, and
+   `dig @192.168.178.1` — the Fritz!Box, whose IPv6 address `systemd-resolved` prefers — answers
+   `NOERROR` with an empty answer section: rebind protection, a public name resolving to a private
+   IP. `curl --resolve grappa.kerd.dedyn.io:443:192.168.178.107 https://…/api/config` answers
+   `protocol_version: 68` with a valid `*.kerd.dedyn.io` certificate, so the server was never the
+   problem. *Proven in the browser*: with the resolver as it is, the door printed «grappa.kerd.dedyn.io
+   esiste, ma il resolver non gli dà nessun indirizzo…» and the English pill the same sentence.
+
 2k. ~~**The address field takes the blame.**~~ **Done.** `doorError.ts::blamesAddress` says whether a
    failure is the address (`dns`, `unreachable`) or the credential (`401`, `403`), and the door uses
    it: the field goes `is-invalid` (danger border and label, `aria-invalid`), the caret lands in it
