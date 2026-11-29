@@ -9,6 +9,12 @@ import type { GrappaWindow } from './types';
  * session behind it, so re-joining is the only useful thing left to do with it;
  * a channel you are in has only the way out. A DM is neither: there is no PART
  * for a conversation with a person, so it gets no menu at all.
+ *
+ * Neither row is ever disabled. The state here is what the *client* believes,
+ * and a belief goes stale: a window can still read «dentro» after the server
+ * dropped the channel, and that is exactly when the reader needs the way back
+ * in. A JOIN for a channel you are already in costs one request and the
+ * server's answer; a grey row costs the whole channel until a reload.
  */
 export interface WindowAction {
   /** The row this is, and the slash command it stands for. */
@@ -16,8 +22,8 @@ export interface WindowAction {
   label: string;
   /** What the composer would have sent, had the reader typed it. */
   command: string;
-  enabled: boolean;
   danger?: boolean;
+  /** What the row knows that the reader does not, said on hover. */
   hint?: string;
 }
 
@@ -29,14 +35,12 @@ export function windowActions(window: GrappaWindow): WindowAction[] {
       id: 'join',
       label: t('list.menu.join'),
       command: `/join ${window.name}`,
-      enabled: out,
       ...(out ? {} : { hint: t('list.menu.joinHint') }),
     },
     {
       id: 'part',
       label: t('list.menu.part'),
       command: '/part',
-      enabled: !out && window.state !== 'failed',
       danger: true,
       ...(out ? { hint: t('list.menu.partHint') } : {}),
     },

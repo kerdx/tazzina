@@ -18,24 +18,26 @@ const channel = (over: Partial<GrappaWindow> = {}): GrappaWindow => ({
 });
 
 describe('windowActions', () => {
-  it('offers the way out of a channel you are in, and not the way back in', () => {
-    const rows = windowActions(channel());
-    expect(rows.map((row) => [row.id, row.enabled])).toEqual([
-      ['join', false],
-      ['part', true],
-    ]);
-    // A grey row says why it is grey instead of leaving the pointer guessing.
-    expect(rows[0].hint).toBeDefined();
-    expect(rows[1].hint).toBeUndefined();
+  // The state in the window is the client's belief, and a belief goes stale:
+  // a grey row would take away the only way back into a channel the server
+  // dropped while the client still thought it was in.
+  it('never offers a row that cannot be used', () => {
+    for (const state of ['joined', 'left', 'kicked', 'failed', 'pending', 'invited'] as const) {
+      const rows = windowActions(channel({ state }));
+      expect(rows.length).toBe(2);
+      for (const row of rows) expect(row).not.toHaveProperty('enabled');
+    }
   });
 
-  it('offers the way back into a channel you left', () => {
-    const rows = windowActions(channel({ state: 'left' }));
-    expect(rows.map((row) => [row.id, row.enabled])).toEqual([
-      ['join', true],
-      ['part', false],
-    ]);
-    expect(rows[0].command).toBe('/join #tazzina');
+  it('says on hover what it knows about the state, on the row that ignores it', () => {
+    const inside = windowActions(channel({ state: 'joined' }));
+    expect(inside[0].hint).toBeDefined();
+    expect(inside[1].hint).toBeUndefined();
+
+    const outside = windowActions(channel({ state: 'left' }));
+    expect(outside[0].hint).toBeUndefined();
+    expect(outside[1].hint).toBeDefined();
+    expect(outside[0].command).toBe('/join #tazzina');
   });
 
   it('has nothing to say about a conversation with one person', () => {

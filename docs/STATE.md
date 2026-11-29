@@ -281,6 +281,19 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2n. ~~**No menu row is ever grey.**~~ **Done.** `windowMenu.ts` used to disable «Rientra nel canale»
+   while the window read «dentro» (`state` `joined`/`pending`/`invited`) and «Esci dal canale» while
+   it read «fuori». That state is the client's *belief*: a window can keep reading «dentro» after the
+   server dropped the channel, and then the one row that would fix it is grey — which is exactly
+   how the row was reported, twice, as «non mi ci fa cliccare». Now both rows are always live for a
+   channel (`WindowAction` has no `enabled`), and the state is said on hover instead («Risulti già
+   dentro: lo chiede lo stesso al server»). A JOIN you did not need costs one request and the
+   server's answer; a grey row costs the channel until a reload.
+   *Proven in the browser*: on a window reading `joined`, the menu offered «Rientra nel canale» with
+   the hint and no `[grigia]`; the click wrote «ho chiesto di entrare in #nuovotest1» and the row went
+   `pending`, then «Esci dal canale» wrote its row and the row went `left`. *Tests*: `windowMenu`
+   now checks that no row carries `enabled` for any of the six states.
+
 2m. ~~**«Entra nel canale» non poteva più tacere.**~~ **Done.** The row on a `#channel` used to send
    `/join #name` through the composer's slash parser, from "the window on screen, or the first
    channel" — two hops, one of which could return without a word (`onSend` bails when the stage is
@@ -389,8 +402,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    writes `pending` on the 202; `window_pending` and `joined` still rule when they arrive.
    *Proven in the browser*: leaving `#re1` then «Rientra nel canale» sent `POST /dev/join` and the row
    read `RE|#re1|in corso|1 membro` within four seconds.
-   A grey «Rientra» is not a broken button: it means the client believes you are in the channel, and
-   its `title` says so («Sei già dentro: esci prima»).
+   ~~A grey «Rientra» is not a broken button: it means the client believes you are in the channel.~~
+   **Wrong, and paid for twice** — see 2n: the belief goes stale and the grey row is then the only
+   way back in, greyed out.
 
 2f. ~~**The caret is already where you write.**~~ **Done.** Choosing a window puts the focus in the
    composer (`ChatPane` is keyed by window id, so the mount effect runs once per switch); the

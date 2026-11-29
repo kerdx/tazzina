@@ -80,11 +80,9 @@ export function WindowMenu({ name, actions, at, onPick, onClose }: Props) {
           key={action.id}
           type="button"
           role="menuitem"
-          disabled={!action.enabled}
           title={action.hint}
           className={`member-menu-item ${action.danger ? 'is-danger' : ''}`}
           onClick={() => {
-            if (!action.enabled) return;
             onPick(action);
             onClose();
           }}
