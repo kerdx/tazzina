@@ -7,13 +7,13 @@ import {
   BackIcon,
   BellOffIcon,
   CloseIcon,
-  InfoIcon,
   LockIcon,
   MenuIcon,
   PaperclipIcon,
   SearchIcon,
   SendIcon,
   SmileIcon,
+  UsersIcon,
 } from './Icons';
 import { MessageList } from './MessageList';
 import { RichText } from './RichText';
@@ -197,15 +197,18 @@ export function ChatPane({
         >
           <SearchIcon size={20} />
         </button>
-        <button
-          className={`icon-button ${infoOpen ? 'is-on' : ''}`}
-          aria-label={tr('list.infoPanel')}
-          aria-pressed={infoOpen}
-          title={tr('list.info')}
-          onClick={onToggleInfo}
-        >
-          <InfoIcon size={20} />
-        </button>
+        {/* A conversation has no member list, so there is nothing to open. */}
+        {window.kind === 'channel' && (
+          <button
+            className={`icon-button ${infoOpen ? 'is-on' : ''}`}
+            aria-label={tr('list.membersPanel')}
+            aria-pressed={infoOpen}
+            title={tr('list.members')}
+            onClick={onToggleInfo}
+          >
+            <UsersIcon size={20} />
+          </button>
+        )}
         <div className="head-menu">
           <button
             className={`icon-button ${moreOpen ? 'is-on' : ''}`}

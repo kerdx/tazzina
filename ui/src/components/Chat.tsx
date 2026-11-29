@@ -136,7 +136,10 @@ export function Chat({
   }, [joining, windows]);
 
   const active = windows.find((window) => window.id === activeId) ?? windows[0];
-  const railVisible = infoOpen && Boolean(active) && viewport >= RAIL_BREAKPOINT;
+  // The panel is the member list: a conversation with one person has none, so
+  // it gets no column at all rather than an empty one.
+  const railVisible =
+    infoOpen && active?.kind === 'channel' && viewport >= RAIL_BREAKPOINT;
   const sidebarMax = maxWidthFor(viewport, railVisible ? railW : 0, SIDEBAR);
   const railMax = maxWidthFor(viewport, sidebarW, RAIL);
 
