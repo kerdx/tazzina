@@ -296,7 +296,19 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    in `src-tauri/src/lib.rs` is the guard: it reads that file because no other test can see the boundary.
    *Left*: a human still has to log in from the window and press send — this box has no screenshot tool
    and the window is a Wayland surface, so the click-through cannot be automated from here. Window
-   state, tray, close-to-tray, notifications and the deep-link are not written.
+   The deep-link is not written.
+
+3b. ~~**Tray, close-to-tray, notifications.**~~ **Done, and one of them is proven.**
+   `TrayIconBuilder` with a two-row menu («Mostra tazzina», «Esci»): closing the window hides it
+   instead of quitting, but only when the icon really made it onto the desktop — `TRAY_READY` is
+   set after `tray.build`, so a session without a tray keeps a working close button instead of an
+   unreachable window. *Proven*: the rebuilt app logs `libayatana-appindicator` registering and
+   starts without a panic, which is the tray being created; the two menu rows still need a hand.
+   Notifications are decided in the UI (`ui/src/notify.ts`: a spoken line, not yours, naming you,
+   in a window that is not on screen and not muted) and raised by the `notify` command through
+   `tauri-plugin-notification`; the dev shell answers `/dev/notify` and drops it, so the browser
+   path stays one shape. *Proven by test*: `mentions` treats a nick as a word (`tazzinaro` is not
+   a mention), and `shouldNotify` says no for your own line, a muted window and a visible app.
 4. ~~**`/me`.**~~ **Done in both shells**: the badge is `/me`'s `badge_count`, the per-window
    counters land on their windows, opening a window POSTs the cursor for its newest row, and
    the thread pages back with `?before=` until a short page ends it. *Left*: the live

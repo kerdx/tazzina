@@ -62,6 +62,9 @@ export const sendMessage = (server: string, token: string, network: string, chan
     body,
   });
 
+/** A desktop notification. In a browser it is a no-op the dev shell accepts. */
+export const notify = (title: string, body: string) => call<{ ok?: boolean }>('notify', { title, body });
+
 /** `POST …/messages` with `notice_target`: a NOTICE, not a message. */
 export const notice = (
   server: string,

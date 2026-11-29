@@ -4,6 +4,7 @@ import { Onboarding } from './components/Onboarding';
 import {
   history as fetchHistory,
   notice as sendNotice,
+  notify as raiseNotification,
   join as joinChannel,
   members as fetchMembers,
   me as fetchMe,
@@ -33,6 +34,7 @@ import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
 import type { Locale } from './i18n';
 import type { Display } from './settings';
 import { parseSlash } from './slash';
+import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
@@ -268,6 +270,25 @@ export function App() {
             // asked for, which is the window the last verb was sent from.
             const at = lastVerb.current;
             if (at) say(at, `rifiutato: ${applied.error}`);
+          }
+          if (
+            shouldNotify({
+              row: applied.row,
+              window: applied.row
+                ? applied.windows.find((candidate) => candidate.id === applied.row?.windowId)
+                : undefined,
+              me: nick,
+              hidden: document.hidden,
+            }) &&
+            applied.row
+          ) {
+            const window = applied.windows.find(
+              (candidate) => candidate.id === applied.row?.windowId,
+            );
+            if (window) {
+              const { title, body } = notificationOf(applied.row, window);
+              void raiseNotification(title, body);
+            }
           }
           if (applied.opened) {
             const { network, window } = applied.opened;

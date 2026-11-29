@@ -5,13 +5,18 @@
 //! the network must not happen in the webview — this is the whole reason the
 //! app is not a web page in a frame.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::Manager;
 use tauri::State;
+use tauri_plugin_notification::NotificationExt;
 use tazzina_core::rest::Rest;
 use tazzina_core::wire::Subject;
 use tazzina_core::{command, event, phoenix::Frame, ws};
@@ -236,6 +241,14 @@ enum Outgoing {
 #[derive(Default)]
 struct Live(Mutex<Option<mpsc::Sender<Outgoing>>>);
 
+/// Did the tray icon make it onto this desktop?
+///
+/// Hiding the window on close is only safe when there is an icon to bring it
+/// back: on a session without a tray (a bare Wayland compositor, a remote
+/// shell) the close button has to keep closing, or the window becomes
+/// unreachable.
+static TRAY_READY: AtomicBool = AtomicBool::new(false);
+
 /// Open the socket and stream its frames to the webview through a
 /// `tauri::ipc::Channel`, one JSON line per frame — the same line shape the dev
 /// shell's relay produces, so the UI's reducer has one input, not two.
@@ -403,6 +416,23 @@ async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
         .map_err(|_| "il socket si è chiuso".to_string())
 }
 
+/// A desktop notification, asked for by the webview.
+///
+/// The decision — is this a mention, is the window hidden, is the channel muted
+/// — lives in the UI, where the rule is testable; this side only raises the
+/// notification. A refused notification (no daemon, permission denied) is not an
+/// error the reader can act on, so it stays quiet.
+#[tauri::command(rename_all = "snake_case")]
+fn notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    let _ = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show();
+    Ok(())
+}
+
 #[tauri::command(rename_all = "snake_case")]
 fn socket_stop(live: State<'_, Live>) {
     // Dropping the sender ends the relay task: `commands.recv()` answers `None`.
@@ -415,13 +445,55 @@ pub fn run() {
     silence_black_window();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(Live::default())
+        .setup(|app| {
+            // The tray is the difference between a window and an app: closing it
+            // hides it, and the icon is the way back.
+            let show = MenuItem::with_id(app, "show", "Mostra tazzina", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Esci", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &quit])?;
+            let mut tray = TrayIconBuilder::with_id("main")
+                .tooltip("tazzina")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            match tray.build(app) {
+                Ok(_) => TRAY_READY.store(true, Ordering::Relaxed),
+                // No tray on this desktop: the app still runs, and the window
+                // keeps its own close button.
+                Err(problem) => eprintln!("tazzina: nessuna icona nel vassoio: {problem}"),
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Close asks to hide — but only when the tray has a way back.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if TRAY_READY.load(Ordering::Relaxed) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             probe,
             login,
             boot,
             send,
             notice,
+            notify,
             members,
             me,
             history,
@@ -497,7 +569,7 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 15, "the handler list changed size");
+        assert_eq!(commands.len(), 16, "the handler list changed size");
     }
 
     #[test]

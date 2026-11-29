@@ -74,6 +74,12 @@ struct SendArgs {
 }
 
 #[derive(Deserialize)]
+struct NotifyArgs {
+    title: String,
+    body: String,
+}
+
+#[derive(Deserialize)]
 struct NoticeArgs {
     server: String,
     token: String,
@@ -168,6 +174,7 @@ async fn main() -> Result<()> {
         .route("/dev/boot", post(boot))
         .route("/dev/send", post(send))
         .route("/dev/notice", post(notice))
+        .route("/dev/notify", post(notify))
         .route("/dev/members", post(members))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
@@ -230,6 +237,14 @@ async fn send(Json(args): Json<SendArgs>) -> Result<Json<Value>, Failure> {
         .await
         .map_err(Failure::rest)?;
     Ok(Json(json!({ "row": row })))
+}
+
+/// A desktop notification, in a browser: accepted and dropped. The window that
+/// has a notification centre is the Tauri one; the dev shell keeps the shape so
+/// the UI has one surface either way.
+async fn notify(Json(args): Json<NotifyArgs>) -> Json<Value> {
+    let _ = (&args.title, &args.body);
+    Json(json!({ "ok": true }))
 }
 
 /// `POST …/messages` with `notice_target`: a NOTICE, not a message.
