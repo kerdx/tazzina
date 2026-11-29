@@ -38,7 +38,7 @@ export const it = {
   'door.noteRows.other': '{n} righe',
   'door.noteNoBoot': 'Connesso, ma /boot non ha risposto: nessuna conversazione da mostrare.',
   'door.errorDns':
-    "{host} non risolve: il DNS non conosce quel nome. Un indirizzo dinamico (DuckDNS e simili) va rinnovato; per il grappa in casa usa http://127.0.0.1:PORTA. ({text})",
+    "{host} non risolve: il DNS non conosce quel nome. Un indirizzo dinamico (DuckDNS e simili) va rinnovato; se il grappa è in casa, punta all'indirizzo locale http://127.0.0.1:PORTA. ({text})",
   'door.errorUnreachable':
     "Non raggiungo {host}. Controlla l'indirizzo: da qui dev'essere raggiungibile, e in LAN serve http://IP:PORTA. ({text})",
   'door.errorRejected':
@@ -86,7 +86,7 @@ export const en: Record<keyof typeof it, string> = {
   'door.noteRows.other': '{n} rows',
   'door.noteNoBoot': 'Connected, but /boot did not answer: no conversation to show.',
   'door.errorDns':
-    '{host} does not resolve: the DNS does not know that name. A dynamic address (DuckDNS and the like) has to be renewed; for the grappa at home use http://127.0.0.1:PORT. ({text})',
+    '{host} does not resolve: the DNS does not know that name. A dynamic address (DuckDNS and the like) has to be renewed; if the grappa is at home, point at the local address http://127.0.0.1:PORT. ({text})',
   'door.errorUnreachable':
     'I cannot reach {host}. Check the address: it has to be reachable from here, and on a LAN that means http://IP:PORT. ({text})',
   'door.errorRejected': 'Credential refused: the token was revoked, or it is not a per-client token. ({text})',

@@ -2181,6 +2181,21 @@ kbd {
   flex: none;
 }
 
+/* The field that failed, when the failure is about what is in it. */
+.field.is-invalid .field-label {
+  color: var(--danger);
+}
+
+.field.is-invalid .input-shell {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.field.is-invalid .input-shell:focus-within {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
 /* The reveal button sits inside the field it reveals, at its right edge: a
    password you can read back is still a password field. */
 .input-reveal {

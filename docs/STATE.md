@@ -265,6 +265,19 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2k. ~~**The address field takes the blame.**~~ **Done.** `doorError.ts::blamesAddress` says whether a
+   failure is the address (`dns`, `unreachable`) or the credential (`401`, `403`), and the door uses
+   it: the field goes `is-invalid` (danger border and label, `aria-invalid`), the caret lands in it
+   with the text selected, so the next character replaces the dead name instead of landing in the
+   nick that was already right. The failure is kept as the problem itself, not as its sentence
+   (`explain(problem, server, tr)`), so an error still on screen is re-translated when the language
+   pill flips — with `t()` it lagged one render, because the module-level language changes in an
+   effect after that render. *Proven in the browser*, with `tazzina.server` at a name that no
+   longer resolves: after Connetti the label read `INDIRIZZO DEL SERVER` in danger, `aria-invalid`
+   was `true`, `document.activeElement` was that input with `selectionStart/End` `0..28`, the pill
+   turned the same line into English, and `Input.insertText` wrote `http://127.0.0.1:4000` over
+   it — then the login went through.
+
 2j. ~~**The password can be read back.**~~ **Done.** The door's secret field carries a reveal button
    at its right edge (`EyeIcon`/`EyeOffIcon`, `aria-pressed`, label «Mostra la password» or «Mostra
    il token» depending on which door is selected), because a secret written blind is a secret typed

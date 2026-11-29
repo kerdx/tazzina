@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Identity } from '../types';
 import { boot, login, probe } from '../api';
 import { conversationsFromBoot } from '../boot';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
-import { explain } from '../doorError';
+import { blamesAddress, explain } from '../doorError';
 import type { Locale } from '../i18n';
 import { CheckIcon, EyeIcon, EyeOffIcon, InfoIcon, LockIcon } from './Icons';
 import { LanguagePicker } from './LanguagePicker';
@@ -64,15 +64,33 @@ export function Onboarding({
   // back what the keyboard actually produced is not a preference.
   const [revealed, setRevealed] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The failure itself, not its sentence: a language switch has to re-translate
+  // an error that is still on screen, and the address field needs to know
+  // whether it is the one being blamed.
+  const [problem, setProblem] = useState<unknown>(null);
   const [busy, setBusy] = useState<'probe' | 'connect' | null>(null);
+  const serverInput = useRef<HTMLInputElement | null>(null);
+
+  const addressBad = problem !== null && blamesAddress(problem);
+  // `tr`, not `t`: the module-level language changes one render after this one,
+  // and an error left on screen has to flip with the rest of the door.
+  const error = problem === null ? null : explain(problem, server, tr);
+
+  useEffect(() => {
+    if (problem === null || !blamesAddress(problem)) return;
+    // The dead name is in this field, and the reflex is to retype the nick:
+    // the caret goes where the mistake is, with the text selected so the next
+    // character replaces it.
+    serverInput.current?.focus();
+    serverInput.current?.select();
+  }, [problem]);
 
   const normalise = (value: string) => value.trim().replace(/\/+$/, '');
   const ready = normalise(server).length > 0 && secret.length > 0;
 
   async function onProbe() {
     setBusy('probe');
-    setError(null);
+    setProblem(null);
     setProbeResult(null);
     try {
       const info = await probe(normalise(server));
@@ -84,8 +102,8 @@ export function Onboarding({
           push: info.push ?? '',
         }),
       );
-    } catch (problem) {
-      setError(explain(problem, server));
+    } catch (failure) {
+      setProblem(failure);
     } finally {
       setBusy(null);
     }
@@ -95,7 +113,7 @@ export function Onboarding({
     event.preventDefault();
     if (!ready) return;
     setBusy('connect');
-    setError(null);
+    setProblem(null);
     try {
       const base = normalise(server);
       const info = await probe(base);
@@ -135,8 +153,8 @@ export function Onboarding({
         note,
         reply.token,
       );
-    } catch (problem) {
-      setError(explain(problem, server));
+    } catch (failure) {
+      setProblem(failure);
     } finally {
       setBusy(null);
     }
@@ -180,12 +198,14 @@ export function Onboarding({
         </header>
 
         <form className="door-form" onSubmit={onConnect}>
-          <label className="field">
+          <label className={`field ${addressBad ? 'is-invalid' : ''}`}>
             <span className="field-label">{tr('door.server')}</span>
             <div className="input-shell">
               <InfoIcon size={17} className="input-icon" />
               <input
+                ref={serverInput}
                 value={server}
+                aria-invalid={addressBad || undefined}
                 onChange={(event) => setServer(event.target.value)}
                 placeholder="https://irc.example.org"
                 spellCheck={false}

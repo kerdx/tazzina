@@ -1,4 +1,8 @@
 import { t } from './i18n';
+import type { Key, Values } from './i18n';
+
+/** Whatever translates keys — `t` at module level, `useT()` inside a render. */
+type Say = (key: Key, values?: Values) => string;
 
 /** The host a reader typed, for a message that has to name it back. */
 export function hostOf(server: string): string {
@@ -20,20 +24,49 @@ export function hostOf(server: string): string {
  * the transport reports both through «error sending request», and "renew the
  * dynamic DNS record" is a different job from "switch the box on".
  */
-export function explain(problem: unknown, server: string): string {
-  const text = problem instanceof Error ? problem.message : String(problem);
+export function explain(problem: unknown, server: string, say: Say = t): string {
+  const text = textOf(problem);
   const host = hostOf(server);
+  switch (kindOf(text)) {
+    case 'dns':
+      return say('door.errorDns', { host, text });
+    case 'unreachable':
+      return say('door.errorUnreachable', { host, text });
+    case 'rejected':
+      return say('door.errorRejected', { text });
+    case 'scope':
+      return say('door.errorScope', { text });
+    default:
+      return text;
+  }
+}
+
+/**
+ * True when the address is what failed, not the credential.
+ *
+ * A remembered server whose name is gone is the ordinary way a login stops
+ * working, and the reader's reflex is to retype the nick: the field has to take
+ * the blame visibly, or the same wrong address is submitted again.
+ */
+export function blamesAddress(problem: unknown): boolean {
+  const kind = kindOf(textOf(problem));
+  return kind === 'dns' || kind === 'unreachable';
+}
+
+type Kind = 'dns' | 'unreachable' | 'rejected' | 'scope' | 'other';
+
+function textOf(problem: unknown): string {
+  return problem instanceof Error ? problem.message : String(problem);
+}
+
+function kindOf(text: string): Kind {
   if (/dns error|failed to lookup|name or service not known|name resolution/i.test(text)) {
-    return t('door.errorDns', { host, text });
+    return 'dns';
   }
   if (/failed to fetch|networkerror|load failed|error sending request|connection refused/i.test(text)) {
-    return t('door.errorUnreachable', { host, text });
+    return 'unreachable';
   }
-  if (/\b401\b|invalid_credentials/.test(text)) {
-    return t('door.errorRejected', { text });
-  }
-  if (/\b403\b|client_token_scope/.test(text)) {
-    return t('door.errorScope', { text });
-  }
-  return text;
+  if (/\b401\b|invalid_credentials/.test(text)) return 'rejected';
+  if (/\b403\b|client_token_scope/.test(text)) return 'scope';
+  return 'other';
 }

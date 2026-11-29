@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { explain, hostOf } from './doorError';
+import { blamesAddress, explain, hostOf } from './doorError';
 import { setLocale, translateFor } from './i18n';
 
 afterEach(() => setLocale('it'));
+
+const dns =
+  'error sending request for url (https://grappa.kerd.dedyn.io/api/config): ' +
+  'client error (Connect): dns error: failed to lookup address information: ' +
+  'No address associated with hostname';
 
 describe('hostOf', () => {
   it('reads the host out of what a reader types', () => {
@@ -14,12 +19,6 @@ describe('hostOf', () => {
 });
 
 describe('explain', () => {
-  // The sentence reqwest produces for a name the resolver does not know, once
-  // the cause chain is kept (see `tazzina_core::rest::detail`).
-  const dns =
-    'error sending request for url (https://grappa.kerd.dedyn.io/api/config): ' +
-    'dns error: failed to lookup address information: Name or service not known';
-
   it('names the host when the name does not resolve', () => {
     const text = explain(new Error(dns), 'https://grappa.kerd.dedyn.io');
     expect(text).toBe(
@@ -33,7 +32,10 @@ describe('explain', () => {
   });
 
   it('names the host when the request goes nowhere', () => {
-    const text = explain(new Error('error sending request for url (http://10.0.0.2:4000/api/config)'), 'http://10.0.0.2:4000');
+    const text = explain(
+      new Error('error sending request for url (http://10.0.0.2:4000/api/config)'),
+      'http://10.0.0.2:4000',
+    );
     expect(text).toContain('10.0.0.2:4000');
   });
 
@@ -57,5 +59,18 @@ describe('explain', () => {
     expect(explain(new Error(dns), 'https://grappa.kerd.dedyn.io')).toBe(
       translateFor('en', 'door.errorDns', { host: 'grappa.kerd.dedyn.io', text: dns }),
     );
+  });
+});
+
+describe('blamesAddress', () => {
+  it('blames the address only when the address is what failed', () => {
+    expect(blamesAddress(new Error(dns))).toBe(true);
+    expect(
+      blamesAddress(new Error('error sending request for url (http://10.0.0.2:4000/api/config)')),
+    ).toBe(true);
+    // A refused credential with a good address must not redden the field above.
+    expect(blamesAddress(new Error('http 401'))).toBe(false);
+    expect(blamesAddress(new Error('403 client_token_scope'))).toBe(false);
+    expect(blamesAddress(new Error('invalid address: relative URL'))).toBe(false);
   });
 });
