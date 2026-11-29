@@ -1,6 +1,6 @@
 import type { Conversation } from './boot';
 import { realId } from './thread';
-import type { GrappaWindow, Message } from './types';
+import type { Message, Room } from './types';
 
 /**
  * A socket that comes back is not a cold boot.
@@ -12,11 +12,6 @@ import type { GrappaWindow, Message } from './types';
  * added while the socket was away, and appends only the rows whose id the
  * thread does not already hold.
  */
-
-export interface Room {
-  windows: GrappaWindow[];
-  messages: Message[];
-}
 
 /**
  * Server rows in the order the server counts them.

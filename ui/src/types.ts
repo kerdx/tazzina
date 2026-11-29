@@ -78,6 +78,18 @@ export interface Message {
   attachment?: Attachment;
 }
 
+/**
+ * The screen's own state: the windows in the list and the rows behind them.
+ *
+ * It lives here because three modules read it — the live reducer builds it, the
+ * reconnect merge folds into it, and `App` holds it — and a shape declared twice
+ * is a shape that drifts.
+ */
+export interface Room {
+  windows: GrappaWindow[];
+  messages: Message[];
+}
+
 export interface Identity {
   server: string;
   nick: string;

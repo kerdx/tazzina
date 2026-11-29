@@ -15,7 +15,7 @@ import {
   sendMessage,
 } from './api';
 import { demoIdentity, demoMessages, demoWindows } from './demo';
-import { applyLive, blankWindow, membersFrom } from './live';
+import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage } from './boot';
 import { mergeBoot } from './resync';
 import {
@@ -30,7 +30,6 @@ import { openSocket } from './socket';
 import {
   dropRow,
   markLeft,
-  markPending,
   markRead,
   newestId,
   nextCursor,
@@ -51,7 +50,7 @@ import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
-import type { GrappaWindow, Identity, Message } from './types';
+import type { GrappaWindow, Identity, Message, Room } from './types';
 
 const SERVER_KEY = 'tazzina.server';
 
@@ -65,11 +64,6 @@ type Stage =
       /** Only a live session has one: the demo never touches the network. */
       token?: string;
     };
-
-interface Room {
-  windows: GrappaWindow[];
-  messages: Message[];
-}
 
 function clock(): string {
   // 24 hours in both languages: `en-GB` keeps `09:05`, and a row has the width
@@ -305,11 +299,14 @@ export function App() {
       { server: stage.identity.server, token: stage.token, user: nick },
       {
         onLine: (line) => {
-          const applied = applyLive(
-            line as Parameters<typeof applyLive>[0],
-            latest.current.windows,
-            nick,
-          );
+          const frame = line as Parameters<typeof applyLive>[0];
+          // Read once against the mirror for the effects below (a badge, a
+          // whois, a notification), and applied again inside the updater: only
+          // the second answer is committed, derived from the state React is
+          // about to hand over. The mirror lags a render, and two frames in one
+          // tick would otherwise both start from it — which is how `joined`
+          // used to be undone by `window_pending`.
+          const applied = applyLive(frame, latest.current.windows, nick);
           if (applied.severed) {
             setStage({ at: 'door' });
             return;
@@ -371,10 +368,7 @@ export function App() {
             connection.current?.send(JSON.stringify({ type: 'open', network, window }));
           }
           if (!applied.changed) return;
-          setRoom((current) => ({
-            windows: applied.windows,
-            messages: settle(current.messages, applied.row),
-          }));
+          setRoom((current) => withLine(current, frame, nick));
         },
         // The first open is this session's own; a later one is a socket that
         // went away and came back, and the session has a hole to fill.
@@ -627,15 +621,12 @@ export function App() {
       // that does nothing, and that is exactly what a refused request looked
       // like from the outside.
       say(window, t('commands.joinAsked', { channel }));
+      // Nothing is written to the window here. `window_pending` and `joined`
+      // arrive on the user topic on their own, and a `pending` written when this
+      // request resolves lands *after* `joined` half the time: the row said
+      // «in corso» for good, and only a reload forgave it. The state of a window
+      // is the server's to say; the line above is what the reader asked.
       void joinChannel(stage.identity.server, stage.token, window.network, channel, key)
-        .then(() => {
-          // The request was accepted: the window says so instead of keeping the
-          // `fuori` it had a second ago.
-          setRoom((current) => ({
-            ...current,
-            windows: markPending(current.windows, `${window.network}/${channel}`),
-          }));
-        })
         .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
           say(window, t('app.joinRefused', { channel, text }));

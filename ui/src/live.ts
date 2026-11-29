@@ -10,8 +10,9 @@
 import { clockOf, rowToMessage } from './boot';
 import { t } from './i18n';
 import type { WireRow } from './boot';
-import type { GrappaWindow, Member, Message, WindowState } from './types';
+import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
 import { nickOf } from './topics';
+import { settle } from './thread';
 
 export interface LiveLine {
   type: 'ready' | 'frame' | 'reply' | 'error';
@@ -130,6 +131,23 @@ export function applyLive(
   if (!payload) return untouched(windows);
   if (payload.kind === 'message') return applyRow(payload, windows, nick);
   return applyEvent(line, payload, windows);
+}
+
+/**
+ * One frame into the room as it stands — the update that counts.
+ *
+ * `applyLive` reads the windows it is handed, so a caller that keeps a copy
+ * beside React can lose a frame: two frames that land before a render both start
+ * from the same windows, and the second silently undoes the first. That is how a
+ * re-join stayed «in corso» for good — `window_pending` then `joined`, the first
+ * answer overwritten by the second because neither saw the other. Deriving from
+ * the room React is about to commit makes the order on the wire the order on the
+ * screen.
+ */
+export function withLine(room: Room, line: LiveLine, nick: string | null): Room {
+  const applied = applyLive(line, room.windows, nick);
+  if (!applied.changed) return room;
+  return { windows: applied.windows, messages: settle(room.messages, applied.row) };
 }
 
 /** One `message` row → its window. The row's own `kind` is the axis that matters. */

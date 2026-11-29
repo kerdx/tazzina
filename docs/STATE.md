@@ -226,6 +226,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     `room.messages` writes `nextCursor` (once per new row, never backwards, never twice) for that
     window; coming back to the app counts as reading it again, and a hidden window counts as
     nothing at all.
+27. **A state written when the request resolves lands after the event it should follow.** A join
+    marks the window `pending` … in the `.then()` of `POST /channels`. But `window_pending` and
+    `joined` arrive on the user topic on their own, a few milliseconds apart, and the request's
+    answer came back *after* both: the late `pending` overwrote `joined` and the row read «in
+    corso» until a reload. Reported as «il rejoin non funziona». Fix: nothing is written to the
+    window by the caller — the wire is the only author of `state`, and the client's own ask is
+    already a row in the thread («ho chiesto di entrare in …»). The same class of loss lives one
+    level down: `applyLive` reads the windows it is handed, so `withLine` derives the room from
+    the state React is about to commit instead of a mirror beside it — otherwise two frames in
+    one tick (`joined`, then `members_seeded`) both start from the same array and the second
+    undoes the first.
 
 ## 6. What the tests protect
 

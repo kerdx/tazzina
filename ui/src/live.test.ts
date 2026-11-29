@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RANKS, applyLive, membersFrom, prefixOf } from './live';
+import { RANKS, applyLive, membersFrom, prefixOf, withLine } from './live';
 import type { LiveLine } from './live';
 import type { GrappaWindow } from './types';
 
@@ -238,6 +238,48 @@ describe('window state from the user topic', () => {
     const joined = applyLive(
       event(channel, { kind: 'joined', network: 'azzurra', channel: '#prova', state: 'joined' }),
       pending.windows,
+      'tazzina',
+    );
+    expect(joined.windows[0].state).toBe('joined');
+    expect(joined.windows).toHaveLength(1);
+  });
+
+  it('keeps the first of two frames that arrive before a render', () => {
+    // `applyLive` reads the windows it is handed. A caller that feeds it a copy
+    // kept beside React hands it the same windows twice, and the second frame
+    // silently undoes the first: a re-join went «in corso» and stayed there,
+    // because `joined` was applied on top of a `window_pending` that had not
+    // been committed yet. `withLine` is the update that counts — it reads the
+    // room, not the copy.
+    const room = {
+      windows: [
+        {
+          id: 'azzurra/#prova',
+          name: '#prova',
+          network: 'azzurra',
+          kind: 'channel' as const,
+          unread: 0,
+          mention: false,
+          muted: false,
+          e2e: false,
+          lastActivity: '',
+          members: [],
+          state: 'left' as const,
+        },
+      ],
+      messages: [],
+    };
+
+    const pending = withLine(
+      room,
+      event(channel, { kind: 'window_pending', network: 'azzurra', channel: '#prova', state: 'pending' }),
+      'tazzina',
+    );
+    expect(pending.windows[0].state).toBe('pending');
+
+    const joined = withLine(
+      pending,
+      event('grappa:user:tazzina', { kind: 'joined', network: 'azzurra', channel: '#prova', state: 'joined' }),
       'tazzina',
     );
     expect(joined.windows[0].state).toBe('joined');

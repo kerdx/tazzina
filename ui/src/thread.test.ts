@@ -3,7 +3,6 @@ import {
   appendRow,
   dropRow,
   markLeft,
-  markPending,
   markRead,
   newestId,
   oldestId,
@@ -100,15 +99,6 @@ describe('unread state', () => {
     expect(left[0].members).toEqual([]);
     expect(left[0].unread).toBe(0);
     expect(left[1].state).toBeUndefined();
-  });
-
-  it('marks the window you asked to rejoin as pending', () => {
-    const pending = markPending(
-      [window_({ id: 'azzurra/#via', name: '#via', state: 'left' }), window_({ id: 'b' })],
-      'azzurra/#via',
-    );
-    expect(pending[0].state).toBe('pending');
-    expect(pending[1].state).toBeUndefined();
   });
 
   it('clears exactly one window when it is opened', () => {
