@@ -8,6 +8,8 @@ import { actionsFor, groupMembers } from '../members';
 import type { MemberAction } from '../members';
 import { MemberMenu } from './MemberMenu';
 import { hostKey } from '../whois';
+import { isWatched, presenceOf } from '../watch';
+import type { WatchState } from '../watch';
 
 interface Props {
   window: GrappaWindow;
@@ -15,6 +17,10 @@ interface Props {
   nick: string;
   /** Hosts a WHOIS has answered for, keyed `network/nick`. */
   hosts?: Record<string, string>;
+  /** The watch lists and presence, keyed by network id. */
+  watch?: WatchState;
+  /** Watch/unwatch this nick on the window's network. */
+  onWatch?: (nick: string) => void;
   onAction?: (event: string, payload: Record<string, unknown>) => void;
 }
 
@@ -27,7 +33,7 @@ const MODE_LABEL: Record<string, Key> = {
   '+': 'rail.mode.voice',
 };
 
-export function ProfileRail({ window, nick, hosts = {}, onAction }: Props) {
+export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction }: Props) {
   const tr = useT();
   const [filter, setFilter] = useState('');
   // Which nick has a menu, and where it was asked for. The point is the
@@ -86,6 +92,21 @@ export function ProfileRail({ window, nick, hosts = {}, onAction }: Props) {
                   window.name,
                   hosts[hostKey(window.network, member.nick)] ?? null,
                 );
+                // The watch row is not a verb: it goes to REST, so it is
+                // appended here and picked apart in onPick below. A watched
+                // nick says so in its label, so the row reads as a toggle.
+                const watching =
+                  watch !== undefined && isWatched(watch, window.networkId, member.nick);
+                if (onWatch) {
+                  actions.push({
+                    event: 'watch',
+                    label: watching ? tr('rail.action.unwatch') : tr('rail.action.watch'),
+                    payload: { nick: member.nick },
+                    enabled: true,
+                  });
+                }
+                const presence =
+                  watch !== undefined ? presenceOf(watch, window.networkId, member.nick) : null;
                 const open = menu?.nick === member.nick;
                 // Ask for a place to open the menu, or do nothing at all when
                 // there is no socket to carry the verb.
@@ -118,13 +139,31 @@ export function ProfileRail({ window, nick, hosts = {}, onAction }: Props) {
                         openAt({ x: rect.left + 12, y: rect.bottom }, true);
                       }}
                     >
-                      <Avatar name={member.nick} size={28} />
+                      <Avatar
+                        name={member.nick}
+                        size={28}
+                        presence={
+                          watching && presence !== null
+                            ? presence === 'online'
+                              ? 'online'
+                              : 'offline'
+                            : null
+                        }
+                      />
                       <span className="member-name">
                         {member.nick}
                         {member.nick === nick && (
                           <span className="you">{tr('common.you')}</span>
                         )}
                       </span>
+                      {watching && (
+                        <span
+                          className="member-watch"
+                          title={tr('rail.presence', { nick: member.nick, state: presence ?? 'unknown' })}
+                        >
+                          {tr('rail.watched')}
+                        </span>
+                      )}
                       {member.mode && (
                         <span className="member-mode" title={modeTitle(member.mode)}>
                           {member.mode}
@@ -138,7 +177,13 @@ export function ProfileRail({ window, nick, hosts = {}, onAction }: Props) {
                         at={menu.at}
                         autofocus={menu.autofocus}
                         onClose={() => setMenu(null)}
-                        onPick={(action: MemberAction) => onAction?.(action.event, action.payload)}
+                        onPick={(action: MemberAction) => {
+                          if (action.event === 'watch') {
+                            onWatch?.(String(action.payload.nick ?? ''));
+                            return;
+                          }
+                          onAction?.(action.event, action.payload);
+                        }}
                       />
                     )}
                   </li>

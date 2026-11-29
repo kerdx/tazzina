@@ -3,6 +3,8 @@ import type { Theme } from '../theme';
 import type { GrappaWindow, Identity, Message } from '../types';
 import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
 import type { Bounds } from '../layout';
+import type { NetworkRef } from '../boot';
+import type { WatchState } from '../watch';
 import { ChatPane } from './ChatPane';
 import { ChannelMenu } from './ChannelMenu';
 import { ProfileRail } from './ProfileRail';
@@ -53,6 +55,14 @@ interface Props {
   onSend: (window: GrappaWindow, body: string) => void;
   /** Upload a file and post its link in the window. */
   onUploadFile: (window: GrappaWindow, file: File) => void;
+  /** The watch lists and presence, keyed by network id. */
+  watch: WatchState;
+  /** Watch/unwatch a nick on the window's network, from the member menu. */
+  onWatchToggle: (window: GrappaWindow, nick: string) => void;
+  /** Add/remove a nick from the settings pane, by network slug. */
+  onWatchSet: (network: string, nick: string, watching: boolean) => void;
+  /** `/boot`'s id → slug pairs, for the settings pane. */
+  networks: NetworkRef[];
   /** Enter a channel from a name in a thread: the app sends it and says so. */
   onJoin: (window: GrappaWindow, channel: string) => void;
   onVerb: (window: GrappaWindow, event: string, payload: Record<string, unknown>) => void;
@@ -94,6 +104,10 @@ export function Chat({
   noOlder,
   onSend,
   onUploadFile,
+  watch,
+  onWatchToggle,
+  onWatchSet,
+  networks,
   onJoin,
   onVerb,
   onQuery,
@@ -304,6 +318,9 @@ export function Chat({
           layout={display.layout}
           onCommand={(window, command) => onSend(window, command)}
           onDirectory={onDirectory}
+          watch={watch}
+          watchNetworks={networks}
+          onWatchSet={onWatchSet}
         />
 
         {active ? (
@@ -354,6 +371,8 @@ export function Chat({
               window={active}
               nick={identity.nick}
               hosts={hosts}
+              watch={watch}
+              onWatch={(nick) => onWatchToggle(active, nick)}
               onAction={(event, payload) =>
                 event === 'query'
                   ? onQuery(active, String(payload.nick ?? ''))

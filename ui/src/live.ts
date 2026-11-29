@@ -69,6 +69,13 @@ export interface Applied {
   opened?: { network: string; window: string };
   /** A `/WHOIS` answer: the caller draws it where the question was asked. */
   whois?: { target: string; bundle: Record<string, unknown> };
+  /**
+   * A watch-list event (`notify_list`, `presence_snapshot`,
+   * `presence_changed`), raw: the caller folds it with `foldWatch`, because
+   * the state is keyed by network id and only the app holds the id → slug
+   * pairs. These events carry no channel, so they never reach a window.
+   */
+  watch?: Record<string, unknown>;
 }
 
 const untouched = (windows: GrappaWindow[]): Applied => ({ windows, row: null, changed: false });
@@ -330,6 +337,12 @@ function applyEvent(
 
   if (kind === 'web_session_severed') {
     return { ...untouched(windows), severed: true };
+  }
+  if (kind === 'notify_list' || kind === 'presence_snapshot' || kind === 'presence_changed') {
+    // The watch list and its presence ride the user topic, not a window's:
+    // hand the payload up raw and let the app fold it (it holds the
+    // network-id → slug pairs the REST calls need).
+    return { ...untouched(windows), watch: payload };
   }
   if (kind === 'whois_bundle') {
     // No window of its own: the answer names a person, and the caller knows

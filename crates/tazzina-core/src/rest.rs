@@ -147,6 +147,28 @@ pub struct Upload {
     pub expires_at: Option<String>,
 }
 
+/// One row of `GET /networks/:slug/notify`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotifyEntry {
+    pub network_id: u64,
+    pub nick: String,
+    #[serde(default)]
+    pub added_at: Option<String>,
+}
+
+/// The watch list of one network, plus the presence the server already knows:
+/// measured `{"entries": [{network_id, nick, added_at}], "presence": {"ax":
+/// "offline"}}`. The live truth arrives on the user topic (`notify_list`,
+/// `presence_snapshot`, `presence_changed`); this is the cold read and the
+/// write path's answer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotifyState {
+    #[serde(default)]
+    pub entries: Vec<NotifyEntry>,
+    #[serde(default)]
+    pub presence: std::collections::HashMap<String, String>,
+}
+
 /// The measured 202 shape, decoded: `two_factor_required` with a
 /// `challenge_token` is a question, not a refusal. A legacy 2xx body with an
 /// `error` token stays a refusal.
@@ -551,6 +573,38 @@ impl Rest {
         self.delete_value(&path).await
     }
 
+    /// `GET /networks/:slug/notify` — the watch list and the presence the
+    /// server already knows. The live updates ride the user topic
+    /// (`notify_list`, `presence_snapshot`, `presence_changed`).
+    pub async fn notify_list(&self, network: &str) -> Result<NotifyState, RestError> {
+        let path = format!("/networks/{}/notify", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /networks/:slug/notify` — `{"nicks": […]}`; 201 with the entries.
+    pub async fn notify_add(&self, network: &str, nicks: &[String]) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/notify", escape_path(network));
+        self.post_value(&path, serde_json::json!({ "nicks": nicks }))
+            .await
+    }
+
+    /// `DELETE /networks/:slug/notify/:nick` — `200 {"ok": true}`.
+    pub async fn notify_remove(&self, network: &str, nick: &str) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/notify/{}",
+            escape_path(network),
+            escape_path(nick)
+        );
+        self.delete_value(&path).await
+    }
+
+    /// `DELETE /networks/:slug/notify` — empty the list.
+    pub async fn notify_clear(&self, network: &str) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/notify", escape_path(network));
+        self.delete_value(&path).await
+    }
+
     /// `POST /networks/:slug/channels/:channel_id/read-cursor`.
     pub async fn read_cursor(
         &self,
@@ -791,6 +845,22 @@ mod tests {
         // The refusal shapes are plain error bodies, handled by `finish`.
         let too_large = serde_json::json!({"error": "file_too_large", "max_bytes": 10485760});
         assert_eq!(too_large["error"], "file_too_large");
+    }
+
+    #[test]
+    fn a_notify_state_decodes_entries_and_presence() {
+        // Measured: GET /networks/:slug/notify → 200 with both maps.
+        let state: NotifyState = serde_json::from_value(serde_json::json!({
+            "entries": [{"network_id": 1, "nick": "ax", "added_at": "2026-11-29T22:05:24Z"}],
+            "presence": {"ax": "offline"}
+        }))
+        .unwrap();
+        assert_eq!(state.entries[0].nick, "ax");
+        assert_eq!(state.presence.get("ax").map(String::as_str), Some("offline"));
+        // An empty list still answers with both fields.
+        let empty: NotifyState =
+            serde_json::from_value(serde_json::json!({"entries": [], "presence": {}})).unwrap();
+        assert!(empty.entries.is_empty());
     }
 
     #[test]

@@ -98,6 +98,22 @@ export const uploadFile = (
   file: { filename: string; mime?: string; data_b64: string; expire?: number },
 ) => call<UploadReply>('upload', { server, token, ...file });
 
+/** `GET /networks/:slug/notify` → `{entries, presence}`. */
+export interface NotifyState {
+  entries: { network_id: number; nick: string; added_at?: string | null }[];
+  presence: Record<string, string>;
+}
+export const notifyList = (server: string, token: string, network: string) =>
+  call<NotifyState>('notify_list', { server, token, network });
+
+/** `POST /networks/:slug/notify {"nicks": […]}`. */
+export const notifyAdd = (server: string, token: string, network: string, nicks: string[]) =>
+  call<unknown>('notify_add', { server, token, network, nicks });
+
+/** `DELETE /networks/:slug/notify/:nick`, or the bare path with no nick to clear. */
+export const notifyRemove = (server: string, token: string, network: string, nick?: string) =>
+  call<unknown>('notify_remove', { server, token, network, ...(nick ? { nick } : {}) });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 

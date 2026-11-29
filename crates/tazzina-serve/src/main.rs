@@ -144,6 +144,29 @@ struct UploadArgs {
 }
 
 #[derive(Deserialize)]
+struct WatchArgs {
+    server: String,
+    token: String,
+    network: String,
+}
+
+#[derive(Deserialize)]
+struct NotifyAddArgs {
+    server: String,
+    token: String,
+    network: String,
+    nicks: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct NotifyRemoveArgs {
+    server: String,
+    token: String,
+    network: String,
+    nick: String,
+}
+
+#[derive(Deserialize)]
 struct CursorArgs {
     server: String,
     token: String,
@@ -196,6 +219,10 @@ async fn main() -> Result<()> {
         .route("/dev/join", post(join))
         .route("/dev/part", post(part))
         .route("/dev/upload", post(upload))
+        .route("/dev/notify_list", post(notify_list))
+        .route("/dev/notify_add", post(notify_add))
+        .route("/dev/notify_remove", post(notify_remove))
+        .route("/dev/notify_clear", post(notify_clear))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());
@@ -366,6 +393,44 @@ async fn upload(Json(args): Json<UploadArgs>) -> Result<Json<Value>, Failure> {
         .await
         .map_err(Failure::rest)?;
     Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
+}
+
+/// `GET /networks/:slug/notify` — the watch list and known presence.
+async fn notify_list(Json(args): Json<WatchArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .notify_list(&args.network)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
+}
+
+/// `POST …/notify {"nicks": […]}`, `DELETE …/notify/:nick`, `DELETE …/notify`.
+async fn notify_add(Json(args): Json<NotifyAddArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .notify_add(&args.network, &args.nicks)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
+}
+
+async fn notify_remove(Json(args): Json<NotifyRemoveArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .notify_remove(&args.network, &args.nick)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
+}
+
+async fn notify_clear(Json(args): Json<WatchArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .notify_clear(&args.network)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
 }
 
 /// `POST …/read-cursor`: the one write a scrollback needs.

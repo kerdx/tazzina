@@ -15,8 +15,12 @@ import {
   readCursor,
   sendMessage,
   uploadFile,
+  notifyAdd,
+  notifyRemove,
 } from './api';
 import { fileToB64 } from './upload';
+import { emptyWatch, foldWatch, isWatched } from './watch';
+import type { WatchState } from './watch';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage } from './boot';
 import type { NetworkRef } from './boot';
@@ -174,6 +178,16 @@ export function App() {
    * `kickban` are grey until this map knows the machine.
    */
   const [hosts, setHosts] = useState<Record<string, string>>({});
+  /**
+   * The watch lists and their presence, pushed on the user topic
+   * (`notify_list`, `presence_snapshot`, `presence_changed`) and keyed by
+   * network id: the socket is the live truth, the REST list is only the
+   * write path's answer, so a cold boot still costs two requests.
+   */
+  const [watch, setWatch] = useState<WatchState>(emptyWatch);
+  /** The watch state as the callbacks see it, without re-creating them per push. */
+  const watchRef = useRef<WatchState>(emptyWatch);
+  watchRef.current = watch;
 
   useEffect(() => {
     latest.current = room;
@@ -339,6 +353,7 @@ export function App() {
             return;
           }
           if (applied.badge !== undefined) setBadge(applied.badge);
+          if (applied.watch) setWatch((current) => foldWatch(current, applied.watch ?? {}));
           // A topic the wire just named is the only moment it is known: this is
           // where it gets kept for the next reload.
           rememberTopics(stage.identity.server, applied.windows);
@@ -770,6 +785,46 @@ export function App() {
     [say, stage],
   );
 
+  /**
+   * Watch or unwatch a nick on the window's network. The server answers the
+   * REST call and then pushes a fresh `notify_list`, so the list is drawn
+   * from the socket, never written optimistically; a refusal lands as a row
+   * in the network's first window.
+   */
+  const onWatchToggle = useCallback(
+    (window: GrappaWindow, nick: string) => {
+      if (stage.at !== 'chat' || !stage.token) return;
+      const watching = isWatched(watchRef.current, window.networkId, nick);
+      const ask = watching
+        ? notifyRemove(stage.identity.server, stage.token, window.network, nick)
+        : notifyAdd(stage.identity.server, stage.token, window.network, [nick]);
+      void ask.catch((problem: unknown) => {
+        const text = problem instanceof Error ? problem.message : String(problem);
+        const at =
+          latest.current.windows.find((candidate) => candidate.network === window.network) ??
+          window;
+        say(at, t('app.watchRefused', { nick, text }));
+      });
+    },
+    [say, stage],
+  );
+
+  /** Add or remove a nick on a network from the settings pane (no window needed). */
+  const onWatchSet = useCallback(
+    (network: string, nick: string, watching: boolean) => {
+      if (stage.at !== 'chat' || !stage.token) return;
+      const ask = watching
+        ? notifyRemove(stage.identity.server, stage.token, network, nick)
+        : notifyAdd(stage.identity.server, stage.token, network, [nick]);
+      void ask.catch((problem: unknown) => {
+        const text = problem instanceof Error ? problem.message : String(problem);
+        const at = latest.current.windows.find((candidate) => candidate.network === network);
+        if (at) say(at, t('app.watchRefused', { nick, text }));
+      });
+    },
+    [say, stage],
+  );
+
   /** Join from the directory pane: the answer lands in the network's `$server` window, or in the one in view. */
   const onDirectoryJoin = useCallback(
     (network: string, channel: string) => {
@@ -1004,6 +1059,10 @@ export function App() {
       noOlder={noOlder}
       onSend={onSend}
       onUploadFile={onUploadFile}
+      watch={watch}
+      onWatchToggle={onWatchToggle}
+      onWatchSet={onWatchSet}
+      networks={networks.current}
       onJoin={onJoin}
       onVerb={onVerb}
       onQuery={onQuery}

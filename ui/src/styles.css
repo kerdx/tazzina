@@ -880,6 +880,81 @@ kbd {
   color: var(--text-tertiary);
 }
 
+.watch-section {
+  flex: none;
+  max-height: 34%;
+  overflow-y: auto;
+  border-top: 1px solid var(--divider);
+  padding-bottom: var(--space-2);
+}
+
+.watch-net-head {
+  padding: var(--space-1) var(--space-2) 2px;
+  font-size: var(--font-11);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.watch-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.watch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  font-size: var(--font-13);
+}
+
+.watch-row .truncate {
+  flex: 1;
+}
+
+.watch-remove {
+  border: 0;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+}
+
+.watch-remove:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.watch-add {
+  padding: 2px var(--space-2);
+}
+
+.watch-add input {
+  width: 100%;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-12);
+  padding: 3px var(--space-2);
+}
+
+.watch-add input:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+.member-watch {
+  font-size: var(--font-10);
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
 .chat-row {
   width: 100%;
   min-width: 0;

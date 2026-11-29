@@ -261,6 +261,53 @@ async fn upload(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
+/// `GET /networks/:slug/notify` — the watch list and the presence the server
+/// already knows; live updates ride the user topic.
+#[tauri::command(rename_all = "snake_case")]
+async fn notify_list(server: String, token: String, network: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = rest
+        .notify_list(&network)
+        .await
+        .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
+/// `POST /networks/:slug/notify {"nicks": […]}`.
+#[tauri::command(rename_all = "snake_case")]
+async fn notify_add(
+    server: String,
+    token: String,
+    network: String,
+    nicks: Vec<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.notify_add(&network, &nicks)
+        .await
+        .map_err(|error| error.detail())
+}
+
+/// `DELETE /networks/:slug/notify/:nick`, or the bare path to clear the list.
+#[tauri::command(rename_all = "snake_case")]
+async fn notify_remove(
+    server: String,
+    token: String,
+    network: String,
+    nick: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    match nick {
+        Some(nick) => rest
+            .notify_remove(&network, &nick)
+            .await
+            .map_err(|error| error.detail()),
+        None => rest
+            .notify_clear(&network)
+            .await
+            .map_err(|error| error.detail()),
+    }
+}
+
 /// `GET /me`: the badge, the per-window counters and the read cursors.
 #[tauri::command(rename_all = "snake_case")]
 async fn me(server: String, token: String) -> Result<Value, String> {
@@ -776,6 +823,9 @@ pub fn run() {
             join,
             part,
             upload,
+            notify_list,
+            notify_add,
+            notify_remove,
             open,
             read_cursor,
             socket_start,
