@@ -71,6 +71,28 @@ export function ChatPane({
     if (search !== null) searchField.current?.focus();
   }, [search !== null]);
 
+  // The panel's own keys. They are global because the panels have no focus of
+  // their own: the reader may have clicked a face and let the pointer go.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setSearch((value) => value ?? '');
+        return;
+      }
+      if (event.key !== 'Escape') return;
+      if (emojiOpen || moreOpen) {
+        setEmojiOpen(false);
+        setMoreOpen(false);
+        return;
+      }
+      if (search !== null) setSearch(null);
+    };
+    // `window` here is the window being read, so the listener goes on `document`.
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [emojiOpen, moreOpen, search]);
+
   useEffect(() => {
     const node = field.current;
     if (!node) return;

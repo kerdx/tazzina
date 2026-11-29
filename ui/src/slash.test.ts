@@ -46,6 +46,31 @@ describe('parseSlash', () => {
     expect(parseSlash('/query', at).kind).toBe('notice');
   });
 
+  it('asks a server about a person, without a channel or a privilege', () => {
+    expect(parseSlash('/whois pippo', at)).toEqual({
+      kind: 'verb',
+      event: 'whois',
+      payload: { nick: 'pippo' },
+    });
+    // The reference client spells the alias too, and it means the same verb.
+    expect(parseSlash('/who pippo', at)).toEqual({
+      kind: 'verb',
+      event: 'whois',
+      payload: { nick: 'pippo' },
+    });
+    expect(parseSlash('/whois', at).kind).toBe('notice');
+  });
+
+  it('prints the member list the client already holds', () => {
+    expect(parseSlash('/names', at)).toEqual({ kind: 'names' });
+  });
+
+  it('says /list is not this protocol, instead of inventing one', () => {
+    const answer = parseSlash('/list', at);
+    expect(answer.kind).toBe('notice');
+    expect(answer.kind === 'notice' && answer.body).toContain('/list');
+  });
+
   it('keeps the spaces of a kick reason', () => {
     expect(parseSlash('/kick pippo basta   così', at)).toEqual({
       kind: 'verb',

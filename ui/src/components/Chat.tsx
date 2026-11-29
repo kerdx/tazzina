@@ -6,6 +6,7 @@ import type { Bounds } from '../layout';
 import { ChatPane } from './ChatPane';
 import { ProfileRail } from './ProfileRail';
 import { useT } from '../i18n';
+import { orderWindows } from '../settings';
 import type { Locale } from '../i18n';
 import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
@@ -117,6 +118,17 @@ export function Chat({
         event.preventDefault();
         searchRef.current?.focus();
       }
+      // Alt and an arrow walks the same list the sidebar draws: pinned first,
+      // then the chosen order, and it wraps at both ends.
+      if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+        const list = orderWindows(windows, display.order);
+        if (list.length === 0) return;
+        event.preventDefault();
+        const at = list.findIndex((window) => window.id === active?.id);
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const next = list[(at + step + list.length) % list.length] ?? list[0];
+        setActiveId(next.id);
+      }
       if (event.key === 'Escape') {
         searchRef.current?.blur();
         setQuery('');
@@ -128,7 +140,7 @@ export function Chat({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [active?.id, display.order, windows]);
 
   // Opening a window is reading it. One write per window change, keyed on the
   // id so a re-render with the same window does not hammer the cursor.

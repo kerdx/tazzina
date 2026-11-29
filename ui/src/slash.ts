@@ -21,7 +21,9 @@ export type Slash =
   | { kind: 'part'; reason?: string }
   | { kind: 'notice'; body: string }
   /** A conversation with one person, opened by the client and named by them. */
-  | { kind: 'query'; nick: string; body?: string };
+  | { kind: 'query'; nick: string; body?: string }
+  /** The member list of the window you are typing in, written into its thread. */
+  | { kind: 'names' };
 
 export interface SlashContext {
   /** `/boot`'s numeric network id: the WS verbs are keyed by it, not by the slug. */
@@ -98,6 +100,20 @@ export function parseSlash(input: string, context: SlashContext): Slash {
         params: args.slice(1),
       });
     }
+    case 'whois':
+    case 'who': {
+      // No channel and no privilege: a whois is about a person, and the answer
+      // lands in the window the question was asked from.
+      const [nick] = args;
+      if (!nick) return { kind: 'notice', body: t('commands.needNick') };
+      return verb('whois', { nick });
+    }
+    case 'names':
+      return { kind: 'names' };
+    case 'list':
+      // The verb exists in IRC, not in this protocol's relay: saying so beats
+      // answering with a list the client would have invented.
+      return { kind: 'notice', body: t('commands.noList') };
     case 'query':
     case 'msg': {
       // The peer's nick is the whole address: a DM window has no `#` and its id

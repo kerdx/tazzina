@@ -265,6 +265,16 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    the grid inserted `bella 👍`, the paperclip wrote its row, the menu offered the three rows and
    «Argomento…» put `/topic ` in the composer.
 
+2d. ~~**Keys and the commands that were missing.**~~ **Done.** `Alt+↑`/`Alt+↓` walk the same
+   list the sidebar draws (`orderWindows`, so pinned first and the chosen order), wrapping at
+   both ends; `Ctrl/⌘+F` opens the thread search and `Esc` closes what is on top (panels
+   first, then the search). `/whois` and its alias `/who` ask the server about a person;
+   `/names` writes the member list the client already holds, no request; `/list` says the
+   protocol has no such verb instead of inventing one. *Proven in the browser*: `Alt+↓` moved
+   from `#menu-2` to `#tazzina` and `Alt+↑` back, `Ctrl+F` opened the bar and `Esc` closed it,
+   `/names` wrote `#menu-2: @tazzina`, `/list` answered with its notice, `/whois tazzina`
+   painted the card.
+
 3. ~~**The Tauri shell.**~~ **Compiles, launches and draws.** Fourteen commands, the socket as a
    Rust task feeding a `tauri::ipc::Channel`, and one reducer for both transports (`ui/src/socket.ts`
    picks one). The window was black on Linux — the DMABUF bug in §5.24 — and now starts painted

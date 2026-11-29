@@ -564,6 +564,17 @@ export function App() {
         onQuery(window, parsed.nick, parsed.body);
         return;
       }
+      if (parsed.kind === 'names') {
+        // The list this client already holds: no request, no invented names.
+        const nicks = window.members.map((member) => `${member.mode}${member.nick}`).join(' ');
+        say(
+          window,
+          nicks === ''
+            ? t('commands.namesEmpty', { channel: window.name })
+            : t('commands.names', { channel: window.name, nicks }),
+        );
+        return;
+      }
       if (parsed.body === '' || parsed.body === undefined) return;
       sendText(window, parsed.body);
     },
