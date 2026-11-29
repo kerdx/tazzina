@@ -32,7 +32,6 @@ function clockOfIso(at: string | undefined): string {
 interface Props {
   window: GrappaWindow;
   messages: Message[];
-  live: boolean;
   note: string;
   theme: Theme;
   onSend: (body: string) => void;
@@ -56,7 +55,6 @@ interface Props {
 export function ChatPane({
   window,
   messages,
-  live,
   note,
   theme,
   onSend,
@@ -128,7 +126,7 @@ export function ChatPane({
   }, [draft]);
 
   const send = () => {
-    if (!live || draft.trim() === '') return;
+    if (draft.trim() === '') return;
     onSend(draft.trim());
     setDraft('');
     setReply(null);
@@ -329,7 +327,7 @@ export function ChatPane({
           </div>
         )}
 
-        <div className={`composer ${live ? '' : 'is-demo'}`}>
+        <div className="composer">
           <button
             className="icon-button"
             aria-label={tr('list.attachFile')}
@@ -370,9 +368,7 @@ export function ChatPane({
                 requestAnimationFrame(() => node?.setSelectionRange(next.caret, next.caret));
               }
             }}
-            placeholder={
-              live ? tr('list.compose.placeholder', { name: window.name }) : tr('list.compose.demo')
-            }
+            placeholder={tr('list.compose.placeholder', { name: window.name })}
             aria-label={tr('list.compose.placeholder', { name: window.name })}
           />
 
@@ -423,9 +419,9 @@ export function ChatPane({
           <button
             className="send-button"
             onClick={send}
-            disabled={!live || draft.trim() === ''}
+            disabled={draft.trim() === ''}
             aria-label={tr('list.send')}
-            title={live ? tr('list.send') : tr('list.sendNeedsConnection')}
+            title={tr('list.send')}
           >
             <SendIcon size={19} />
           </button>
@@ -435,12 +431,8 @@ export function ChatPane({
           <span>
             <kbd>{tr('list.key.enter')}</kbd> {tr('list.hint.send')} · <kbd>Shift</kbd>+
             <kbd>{tr('list.key.enter')}</kbd> {tr('list.hint.newline')}
-            {live && (
-              <>
-                {' · '}
-                <kbd>/</kbd> {tr('list.hint.commands')}
-              </>
-            )}
+            {' · '}
+            <kbd>/</kbd> {tr('list.hint.commands')}
           </span>
           <span className="composer-count">{draft.length > 0 ? draft.length : ''}</span>
         </div>

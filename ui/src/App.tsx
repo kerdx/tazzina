@@ -14,7 +14,6 @@ import {
   readCursor,
   sendMessage,
 } from './api';
-import { demoIdentity, demoMessages, demoWindows } from './demo';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage } from './boot';
 import type { NetworkRef } from './boot';
@@ -62,8 +61,6 @@ type Stage =
       at: 'chat';
       identity: Identity;
       note: string;
-      live: boolean;
-      /** Only a live session has one: the demo never touches the network. */
       token?: string;
     };
 
@@ -194,15 +191,6 @@ export function App() {
     });
   }, [locale]);
 
-  const openDemo = () => {
-    setRoom({ windows: demoWindows, messages: demoMessages });
-    setStage({ at: 'chat', identity: demoIdentity, note: 'demo', live: false });
-  };
-
-  useEffect(() => {
-    if (window.location.hash === '#demo') openDemo();
-  }, []);
-
   /** When each window's member list was last read, for the refresh guard. */
   const memberAge = useRef(new Map<string, number>());
 
@@ -217,7 +205,7 @@ export function App() {
    */
   const loadMembers = useCallback(
     (window: GrappaWindow) => {
-      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (stage.at !== 'chat' || !stage.token) return;
       memberAge.current.set(window.id, Date.now());
       void fetchMembers(stage.identity.server, stage.token, window.network, window.name)
         .then((reply) => {
@@ -238,7 +226,7 @@ export function App() {
 
   // Every window the session starts with: that is the seed, not the truth.
   useEffect(() => {
-    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+    if (stage.at !== 'chat' || !stage.token) return;
     for (const window of latest.current.windows) loadMembers(window);
     // Only the session start matters here; later reads are asked for one at a
     // time, when a window is opened or the menu asks.
@@ -249,7 +237,7 @@ export function App() {
   // counters. They are the server's numbers — a client that counts its own rows
   // cannot know what happened while it was closed.
   useEffect(() => {
-    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+    if (stage.at !== 'chat' || !stage.token) return;
     let cancelled = false;
     void fetchMe(stage.identity.server, stage.token)
       .then((state) => {
@@ -300,7 +288,7 @@ export function App() {
   }, []);
 
   const resync = useCallback(() => {
-    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+    if (stage.at !== 'chat' || !stage.token) return;
     const base = stage.identity.server;
     const token = stage.token;
     void Promise.all([fetchBoot(base, token), fetchMe(base, token)])
@@ -325,7 +313,7 @@ export function App() {
   // The socket. One relay, one reducer, and every row it produces is a row the
   // server said — nothing is invented optimistically.
   useEffect(() => {
-    if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+    if (stage.at !== 'chat' || !stage.token) return;
     const nick = stage.identity.nick;
     const live = openSocket(
       { server: stage.identity.server, token: stage.token, user: nick },
@@ -554,7 +542,7 @@ export function App() {
    */
   const writeCursor = useCallback(
     (window: GrappaWindow, newest: number | null) => {
-      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (stage.at !== 'chat' || !stage.token) return;
       const id = nextCursor(cursors.current, window.id, newest);
       if (id === null) return;
       cursors.current.set(window.id, id);
@@ -578,7 +566,7 @@ export function App() {
    */
   const onRead = useCallback(
     (window: GrappaWindow) => {
-      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (stage.at !== 'chat' || !stage.token) return;
       reading.current = window;
       // A window you cannot see is not being read: no badge is cleared and no
       // cursor moves while the app sits behind another one.
@@ -609,7 +597,7 @@ export function App() {
    */
   const onLoadOlder = useCallback(
     (window: GrappaWindow) => {
-      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (stage.at !== 'chat' || !stage.token) return;
       const before = oldestId(room.messages, window.id);
       if (before === null) return;
       setLoadingOlder(window.id);
@@ -642,7 +630,7 @@ export function App() {
   /** The text of one message, drawn before the server has answered for it. */
   const sendText = useCallback(
     (window: GrappaWindow, body: string) => {
-      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (stage.at !== 'chat' || !stage.token) return;
       // The line is drawn before the server says anything about it: IRC has no
       // receipt, grappa answers `201` with the echo row or `202` with nothing at
       // all, and either way the reader who just pressed Enter is looking at the
@@ -686,7 +674,7 @@ export function App() {
    */
   const onQuery = useCallback(
     (window: GrappaWindow, nick: string, body?: string) => {
-      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (stage.at !== 'chat' || !stage.token) return;
       if (nick === '' || nick === stage.identity.nick) {
         say(window, t('app.querySelf'));
         return;
@@ -757,7 +745,7 @@ export function App() {
 
   const onSend = useCallback(
     (window: GrappaWindow, body: string) => {
-      if (stage.at !== 'chat' || !stage.live || !stage.token) return;
+      if (stage.at !== 'chat' || !stage.token) return;
       const parsed = parseSlash(body, {
         network: window.networkId ?? null,
         channel: window.name,
@@ -914,7 +902,6 @@ export function App() {
       onDisplay={setDisplay}
       locale={locale}
       onLocale={setLocaleState}
-      onDemo={openDemo}
       onConnected={(identity, conversation, note, token) => {
         // What «the last one used» means, written where the next launch reads it.
         localStorage.setItem(LAST_KEY, identity.server);
@@ -922,13 +909,12 @@ export function App() {
         networks.current = conversation?.networks ?? [];
         topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
         setRoom({
-          // A live session shows what the server said, including "nothing":
-          // falling back to the demo here would put invented channels on a
-          // real account.
+          // What the server said, including "nothing": there is no sample
+          // stand-in, and an invented channel on a real account is a lie.
           windows: withKnownTopics(conversation?.windows ?? [], identity.server, topics.current),
           messages: conversation?.messages ?? [],
         });
-        setStage({ at: 'chat', identity, note, live: true, token });
+        setStage({ at: 'chat', identity, note, token });
       }}
     />
   ) : (
@@ -937,7 +923,6 @@ export function App() {
       windows={room.windows}
       messages={room.messages}
       note={stage.note}
-      live={stage.live}
       theme={theme}
       onTheme={setTheme}
       hosts={hosts}

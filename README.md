@@ -93,9 +93,8 @@ cargo run -p tazzina-serve      # http://127.0.0.1:4173
 
 - `http://127.0.0.1:4173/` — the door: type **your server's address** (a LAN
   `http://IP:PORT` is fine), check it, then log in with a per-client token or nick and password;
-- `http://127.0.0.1:4173/#demo` — the demo, no credentials;
 - `⌘,` (or the sliders button) — settings: order of the list and its shape;
-- `http://127.0.0.1:4173/?theme=light#demo` — pin a theme: `dark`, `light`, `irssi-dark`,
+- `http://127.0.0.1:4173/?theme=light` — pin a theme: `dark`, `light`, `irssi-dark`,
   `irssi-light`, `macos-dark`, `macos-light`.
 
 The door listens on loopback and has no authentication of its own: it is for looking, not for

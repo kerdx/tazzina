@@ -6,7 +6,6 @@ import { ThemePicker } from './ThemePicker';
 
 interface Props {
   identity: Identity;
-  live: boolean;
   /** `/me`'s badge_count: zero hides the chip entirely. */
   badge?: number;
   theme: Theme;
@@ -17,7 +16,6 @@ interface Props {
 
 export function TopBar({
   identity,
-  live,
   badge = 0,
   theme,
   onTheme,
@@ -31,11 +29,9 @@ export function TopBar({
         tazzina<span className="dot">.</span>
       </span>
 
-      <span className={`status-chip ${live ? 'is-live' : 'is-demo'}`}>
+      <span className="status-chip is-live">
         <span className="status-dot" aria-hidden="true" />
-        {live
-          ? `${identity.nick} @ ${identity.server.replace(/^https?:\/\//, '')}`
-          : tr('shell.demo')}
+        {`${identity.nick} @ ${identity.server.replace(/^https?:\/\//, '')}`}
       </span>
 
       <span className="protocol">{tr('shell.protocol', { n: identity.protocol })}</span>

@@ -35,7 +35,6 @@ interface Props {
   windows: GrappaWindow[];
   messages: Message[];
   note: string;
-  live: boolean;
   theme: Theme;
   onTheme: (theme: Theme) => void;
   badge: number;
@@ -79,7 +78,6 @@ export function Chat({
   windows,
   messages,
   note,
-  live,
   theme,
   onTheme,
   badge,
@@ -179,7 +177,7 @@ export function Chat({
   // subscribe it again, and the wire answers with the snapshot that carries it
   // (topic, members, modes). After a beat, so a burst already in flight lands
   // first; once per window, which App's own set enforces.
-  const asking = live && needsTopicAsk(active) ? active : null;
+  const asking = active && needsTopicAsk(active) ? active : null;
   const askingId = asking?.id ?? null;
   useEffect(() => {
     if (asking === null) return;
@@ -188,7 +186,7 @@ export function Chat({
     // Keyed on the id: a re-render with the same window must not re-arm the
     // timer, and the answer arriving turns the id null and cancels it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askingId, live, onAskTopic]);
+  }, [askingId, onAskTopic]);
 
   useEffect(() => {
     if (active) onRead(active);
@@ -258,7 +256,6 @@ export function Chat({
     <div className="app">
       <TopBar
         identity={identity}
-        live={live}
         badge={badge}
         theme={theme}
         onTheme={onTheme}
@@ -307,7 +304,6 @@ export function Chat({
             key={active.id}
             window={active}
             messages={messages.filter((message) => message.windowId === active.id)}
-            live={live}
             note={note}
             theme={theme}
             onSend={(body) => onSend(active, body)}
@@ -349,7 +345,6 @@ export function Chat({
             <ProfileRail
               window={active}
               nick={identity.nick}
-              live={live}
               hosts={hosts}
               onAction={(event, payload) =>
                 event === 'query'

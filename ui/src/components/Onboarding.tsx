@@ -29,7 +29,6 @@ interface Props {
   onDisplay: (display: Display) => void;
   locale: Locale;
   onLocale: (locale: Locale) => void;
-  onDemo: () => void;
   onConnected: (
     identity: Identity,
     conversation: Conversation | null,
@@ -72,7 +71,6 @@ export function Onboarding({
   onDisplay,
   locale,
   onLocale,
-  onDemo,
   onConnected,
 }: Props) {
   const tr = useT();
@@ -565,12 +563,6 @@ export function Onboarding({
                 {connecting ? tr('door.connecting') : tr('door.connect')}
               </button>
 
-              <p className="door-foot">
-                {tr('door.demoAsk')}{' '}
-                <button type="button" className="btn btn-link" onClick={onDemo}>
-                  {tr('door.demo')}
-                </button>
-              </p>
             </form>
           </section>
         </div>

@@ -345,7 +345,8 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    tuo server, non sul nostro», «Resti dentro anche quando chiudi», «Tutte le tue reti in una finestra
    sola») with the accent on the icons — and the card is 440 px of one column: title at `--font-28`,
    a hairline of accent along the top edge, a rule between «where the server is» and «who you are»,
-   and **one** primary action at 46 px with the demo demoted to a quiet line underneath. The error
+   and **one** primary action at 46 px. (There used to be a demo behind a quiet line underneath; it
+   was removed — a sample account nobody asked for is a second product to keep true.) The error
    block is two parts now: the sentence a reader can act on, then the transport's own line in mono,
    clamped to three lines (`doorError.ts` returns `{text, detail}`, which is why the locale strings
    lost their trailing `({text})`). Under 1000 px the brand panel goes and the card centres.
@@ -676,12 +677,12 @@ Screenshots are rendered from the real build, never mocked:
 ~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome --headless=new --no-sandbox \
   --hide-scrollbars --force-device-scale-factor=2 --window-size=1440,900 \
   --virtual-time-budget=4000 --screenshot=/tmp/chat.png \
-  'http://127.0.0.1:4173/?sidebar=400&rail=340#demo'
+  'http://127.0.0.1:4173/?sidebar=400&rail=340'
 ```
 
 The URL accepts `?sidebar=`, `?rail=` (pinned widths, used by the screenshots), `?theme=` (`dark`,
-`light`, `irssi-dark`, `irssi-light`, `macos-dark`, `macos-light`), `?lang=` (`it`, `en`) and
-the `#demo` hash. `?lang=` is a dev affordance like `?theme=`: it wins over the stored choice, which
+`light`, `irssi-dark`, `irssi-light`, `macos-dark`, `macos-light`) and `?lang=` (`it`, `en`).
+`?lang=` is a dev affordance like `?theme=`: it wins over the stored choice, which
 lives in `localStorage['tazzina.locale']` and is what the language pill writes.
 
 ## 10. Conventions

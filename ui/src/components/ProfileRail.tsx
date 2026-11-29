@@ -13,8 +13,6 @@ interface Props {
   window: GrappaWindow;
   /** The account's own nick, so the list can say which row is you. */
   nick: string;
-  /** A verb needs a socket: the demo shows the menu read-only, i.e. not at all. */
-  live?: boolean;
   /** Hosts a WHOIS has answered for, keyed `network/nick`. */
   hosts?: Record<string, string>;
   onAction?: (event: string, payload: Record<string, unknown>) => void;
@@ -29,7 +27,7 @@ const MODE_LABEL: Record<string, Key> = {
   '+': 'rail.mode.voice',
 };
 
-export function ProfileRail({ window, nick, live = false, hosts = {}, onAction }: Props) {
+export function ProfileRail({ window, nick, hosts = {}, onAction }: Props) {
   const tr = useT();
   const [filter, setFilter] = useState('');
   // Which nick has a menu, and where it was asked for. The point is the
@@ -82,9 +80,12 @@ export function ProfileRail({ window, nick, live = false, hosts = {}, onAction }
             </h4>
             <ul className="members">
               {group.members.map((member) => {
-                const actions = live
-                  ? actionsFor(member, myMode, window.name, hosts[hostKey(window.network, member.nick)] ?? null)
-                  : [];
+                const actions = actionsFor(
+                  member,
+                  myMode,
+                  window.name,
+                  hosts[hostKey(window.network, member.nick)] ?? null,
+                );
                 const open = menu?.nick === member.nick;
                 // Ask for a place to open the menu, or do nothing at all when
                 // there is no socket to carry the verb.

@@ -2,7 +2,6 @@
 // dialog, and the two resize handles.
 export const it = {
   'shell.protocol': 'protocollo {n}',
-  'shell.demo': 'demo',
   'shell.unreadChip': '{n} non letti',
   'shell.settingsHint': 'Impostazioni (⌘,)',
   'shell.signOut': 'Esci',
@@ -66,12 +65,11 @@ export const it = {
   'shell.resizerHint': '{label} — trascina, doppio click per il default',
   'shell.emptyTitle': 'Nessuna conversazione',
   'shell.emptyBody':
-    'Il server è raggiungibile ma non ha restituito finestre mappabili. La demo, invece, è già vestita.',
+    'Il server è raggiungibile ma non ha restituito finestre mappabili: nessun canale, nessuna conversazione.',
 } as const;
 
 export const en: Record<keyof typeof it, string> = {
   'shell.protocol': 'protocol {n}',
-  'shell.demo': 'demo',
   'shell.unreadChip': '{n} unread',
   'shell.settingsHint': 'Settings (⌘,)',
   'shell.signOut': 'Sign out',
@@ -133,7 +131,7 @@ export const en: Record<keyof typeof it, string> = {
   'shell.resizerHint': '{label} — drag, double-click for the default',
   'shell.emptyTitle': 'No conversation',
   'shell.emptyBody':
-    'The server is reachable but returned no mappable window. The demo, on the other hand, is already dressed.',
+    'The server is reachable but returned no mappable window: no channel, no conversation.',
 };
 
 export const shell = { it, en };
