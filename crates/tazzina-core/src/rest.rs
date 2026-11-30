@@ -1669,6 +1669,89 @@ impl Rest {
         self.post_value(&path, serde_json::json!({ "ids": ids })).await
     }
 
+    /// `POST …/e2e/devices/:did/keys` — publish this device's one-time keys and its
+    /// fallback key.
+    ///
+    /// One-time keys are **added**, each once (`key` + `sig` over
+    /// `irc-e2e:v1:otk:` + key), so retrying an upload is safe; the fallback
+    /// **replaces** the one held, and stays after every one-time key is spent. Either
+    /// field may be absent, not both. The answer is what the bundle holds now.
+    pub async fn e2e_keys_upload(
+        &self,
+        network: &str,
+        did: &str,
+        one_time_keys: Vec<Value>,
+        fallback: Option<Value>,
+    ) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/e2e/devices/{}/keys",
+            escape_path(network),
+            escape_path(did)
+        );
+        self.post_value(
+            &path,
+            serde_json::json!({ "one_time_keys": one_time_keys, "fallback": fallback }),
+        )
+        .await
+    }
+
+    /// `GET …/e2e/devices/:did/keys` — `{one_time_keys: N, fallback: bool}`: what is
+    /// left to hand out. The keys themselves never come back out of grappa.
+    pub async fn e2e_keys_read(&self, network: &str, did: &str) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/e2e/devices/{}/keys",
+            escape_path(network),
+            escape_path(did)
+        );
+        self.get_value(&path).await
+    }
+
+    /// `POST …/e2e/devices/:did/claim` — `{"from_did"}`, answered `{keys: "…"}`: the
+    /// `KEYS` text for **one sibling device**, which is how two devices of the same
+    /// account open a session without IRC.
+    ///
+    /// The key is consumed exactly as on a `KEYREQ`, so a claim is a read that costs
+    /// the sibling one one-time key.
+    pub async fn e2e_claim(
+        &self,
+        network: &str,
+        did: &str,
+        from_did: &str,
+    ) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/e2e/devices/{}/claim",
+            escape_path(network),
+            escape_path(did)
+        );
+        self.post_value(&path, serde_json::json!({ "from_did": from_did }))
+            .await
+    }
+
+    /// `POST …/e2e/devices/:did/copies` — `{from_did, verb, payload}`: a copy of what
+    /// one of our devices sent a peer, queued for a sibling (`own: true`).
+    ///
+    /// The payload is the ciphertext **for the sibling**, on the session this device
+    /// holds to it — never the ciphertext the peer got.
+    pub async fn e2e_copies(
+        &self,
+        network: &str,
+        did: &str,
+        from_did: &str,
+        verb: &str,
+        payload: &str,
+    ) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/e2e/devices/{}/copies",
+            escape_path(network),
+            escape_path(did)
+        );
+        self.post_value(
+            &path,
+            serde_json::json!({ "from_did": from_did, "verb": verb, "payload": payload }),
+        )
+        .await
+    }
+
     /// `POST /networks/:slug/e2e/messages` — hand one sealed message to the relay,
     /// answered `202 {"msgid": …}`: accepted, not delivered.
     ///
