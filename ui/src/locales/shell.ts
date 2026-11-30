@@ -133,7 +133,7 @@ export const it = {
     'Quello che il bouncer scrive quando è lui a segnarti assente; vuoto vuol dire nessun motivo.',
   'shell.server.away.suffix': 'Suffisso del nick',
   'shell.server.away.suffix.note':
-    'Appeso al nick mentre l’assenza automatica è attiva (per esempio `-away`); vuoto, il nick non cambia.',
+    'Appeso al nick mentre l’assenza automatica è attiva (per esempio `-away`); vuoto, il rename è spento e il nick resta com’è. Vale solo per l’auto-away: un /away esplicito non rinomina mai. E il nick decorato non si ricava da qui — decide il server, che salta il rename se il suffisso sfonderebbe la lunghezza massima del nick della rete.',
   'shell.server.notify.title': 'Notifiche',
   'shell.server.notify.note':
     'Regole del server: valgono per il push e per il riassunto delle menzioni, non per quello che questa finestra disegna.',
@@ -593,7 +593,7 @@ export const en: Record<keyof typeof it, string> = {
     'What the bouncer says when it is the one marking you away; empty means no reason.',
   'shell.server.away.suffix': 'Nick suffix',
   'shell.server.away.suffix.note':
-    'Appended to the nick while the automatic away holds (say `-away`); empty, the nick does not change.',
+    'Appended to the nick while the automatic away holds (say `-away`); empty, the rename is off and the nick stays as it is. It rides the automatic away only: an explicit /away never renames. And the decorated nick is not derived from here — the server decides, and skips the rename when the suffix would overflow the network\'s nick length.',
   'shell.server.notify.title': 'Notifications',
   'shell.server.notify.note':
     'Server rules: they decide push and the mention digest, not what this window draws.',

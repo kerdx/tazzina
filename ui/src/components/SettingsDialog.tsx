@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterPreferences, usesMenu } from '../preferences';
 import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '../preferences';
+import type { SettingsPush } from '../settingsPush';
 import { useT } from '../i18n';
 import { LANGUAGE_LABELS } from '../preferencesCopy';
 import { SETTING_ICONS } from './settingIcons';
@@ -68,6 +69,8 @@ interface Props {
   keepNick?: { slug: string; keepNick: boolean };
   /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
   consentPing?: number;
+  /** A setting another device changed (§4d): the pane draws the value it pushed. */
+  settingsPush?: SettingsPush | null;
   /**
    * The local half of `strip_formatting`: the server's key seeds
    * `display.format` at boot, and a write moves both.
@@ -103,6 +106,7 @@ export function SettingsDialog({
   onAttached,
   keepNick,
   consentPing,
+  settingsPush,
   onStrip,
 }: Props) {
   const tr = useT();
@@ -310,6 +314,7 @@ export function SettingsDialog({
                   // says so rather than pretending the switch is instant.
                   session ? (
                     <PrefsPane
+                      settingsPush={settingsPush}
                       server={session.server}
                       token={session.token}
                       // `strip_formatting` has a local twin: the pane writes

@@ -80,6 +80,7 @@ import { parseSlash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
 import { LUSERS_SECTIONS, systemLine } from './systemLine';
+import type { SettingsPush } from './settingsPush';
 import { lusersTarget } from './lusersTarget';
 import { THEME_KEY, applyTheme, initialTheme, themeMeta } from './theme';
 import type { Theme } from './theme';
@@ -266,6 +267,10 @@ export function App() {
   // read by design, so the fold's whole job is to say «re-read it» — a counter is
   // the smallest honest form of that, and the pane re-reads only while it is open.
   const [consentPing, setConsentPing] = useState(0);
+  // The last setting another device changed, as the fold handed it over: `null` is a
+  // value there (§4d), which is why this is not a diff to merge but a statement to
+  // draw.
+  const [settingsPush, setSettingsPush] = useState<SettingsPush | null>(null);
   const [keepNick, setKeepNick] = useState<{ slug: string; keepNick: boolean } | undefined>(
     undefined,
   );
@@ -751,6 +756,7 @@ export function App() {
           // here instead of re-reading `/networks` on a frame it did not ask for.
           if (applied.keepNick) setKeepNick(applied.keepNick);
           if (applied.e2eRequest) setConsentPing((count) => count + 1);
+          if (applied.settingsPush) setSettingsPush(applied.settingsPush);
           if (applied.progress) {
             // `connecting` is the only value worth drawing: `connected` arrives on
             // its own state event, and a progress frame that outlived it would
@@ -1795,6 +1801,7 @@ export function App() {
       onAskTopic={askTopic}
       keepNick={keepNick}
       consentPing={consentPing}
+      settingsPush={settingsPush}
       onStrip={(strip) =>
         setDisplay((current) => ({ ...current, format: strip ? 'strip' : 'render' }))
       }

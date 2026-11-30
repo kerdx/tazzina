@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
+import type { SettingsPush } from '../settingsPush';
 import { setting } from '../api';
 import type { Key } from '../i18n';
 import type { NetworkRef } from '../boot';
@@ -11,6 +12,13 @@ interface Props {
   token: string;
   /** `/boot`'s id → slug pairs, so a mute can name the network it belongs to. */
   networks?: NetworkRef[];
+  /**
+   * A setting another device changed, pushed on the user topic (§4d/§4d-bis).
+   * `null` inside it is a **value** there — «cleared», which is what the server
+   * will use — so the pane draws it as the empty field it means rather than
+   * keeping the last text it read.
+   */
+  push?: SettingsPush | null;
 }
 
 /** The three words `ban-mask-form` accepts (`rest::BAN_MASK_FORMS`). */
@@ -45,7 +53,7 @@ const DEBOUNCE_LADDER: { seconds: number | null; label: Key }[] = [
  * a `200` with the old value is a server that did not take the write, and
  * showing the request instead would hide it.
  */
-export function ServerSettings({ server, token, networks }: Props) {
+export function ServerSettings({ server, token, networks, push = null }: Props) {
   const tr = useT();
   const [banForm, setBanForm] = useState<string | null>(null);
   const [debounce, setDebounce] = useState<number | null>(null);
@@ -96,6 +104,27 @@ export function ServerSettings({ server, token, networks }: Props) {
     setLoaded(false);
     load();
   }, [load]);
+
+  // The push is a statement, not a diff: it says what the setting is now, and
+  // `null` says «cleared» on purpose (§4d). It lands on the same state a read
+  // would, so the next save sends the value the reader sees.
+  useEffect(() => {
+    if (push === null) return;
+    switch (push.kind) {
+      case 'auto_away_debounce':
+        setDebounce(push.seconds);
+        break;
+      case 'auto_away_reason':
+        setReason(push.reason ?? '');
+        break;
+      case 'quit_part_reason':
+        setPart(push.reason ?? '');
+        break;
+      case 'away_nick_suffix':
+        setSuffix(push.suffix ?? '');
+        break;
+    }
+  }, [push]);
 
   const write = <T,>(label: Key, run: Promise<T>, settle: (answer: T) => void) => {
     setError(null);

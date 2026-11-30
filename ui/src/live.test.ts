@@ -711,6 +711,54 @@ describe('the lookup bundles', () => {
 });
 
 
+describe('the settings pushed from another device', () => {
+  // `CLIENT_PROTOCOL.md` §4d/§4d-bis: the key is ALWAYS PRESENT and `null` is a
+  // meaning. The fold hands the pane a value, not a diff, and never turns an
+  // absent key into a null.
+  const user = 'grappa:user:tazzina';
+  const frame = (payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic: user, payload }) as unknown as LiveLine;
+
+  it('carries a cleared auto-away text as null', () => {
+    const applied = applyLive(
+      frame({ kind: 'auto_away_reason_changed', auto_away_reason: null }),
+      [],
+      'tazzina',
+    );
+    expect(applied.settingsPush).toEqual({ kind: 'auto_away_reason', reason: null });
+    expect(applied.changed).toBe(false);
+  });
+
+  it('keeps the three debounce states apart', () => {
+    const off = applyLive(
+      frame({ kind: 'auto_away_debounce_changed', auto_away_debounce_seconds: 0 }),
+      [],
+      'tazzina',
+    );
+    expect(off.settingsPush).toEqual({ kind: 'auto_away_debounce', seconds: 0 });
+    const none = applyLive(
+      frame({ kind: 'auto_away_debounce_changed', auto_away_debounce_seconds: null }),
+      [],
+      'tazzina',
+    );
+    expect(none.settingsPush).toEqual({ kind: 'auto_away_debounce', seconds: null });
+  });
+
+  it('carries the away nick suffix, including the one that means «off»', () => {
+    const applied = applyLive(
+      frame({ kind: 'away_nick_suffix_changed', away_nick_suffix: null }),
+      [],
+      'tazzina',
+    );
+    expect(applied.settingsPush).toEqual({ kind: 'away_nick_suffix', suffix: null });
+  });
+
+  it('drops a frame with the key missing, rather than reading it as a clear', () => {
+    const applied = applyLive(frame({ kind: 'quit_part_reason_changed' }), [], 'tazzina');
+    expect(applied.settingsPush).toBeUndefined();
+  });
+});
+
 describe('when a channel was made', () => {
   // `channel_created` is the 329 for a window: on the channel topic, named by slug,
   // carrying an ISO 8601 UTC string. The fold keeps it verbatim — the day is read

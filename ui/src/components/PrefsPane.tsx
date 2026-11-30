@@ -13,6 +13,7 @@ import {
 } from '../displayPrefs';
 import type { DisplayPrefs } from '../displayPrefs';
 import type { NetworkRef } from '../boot';
+import type { SettingsPush } from '../settingsPush';
 import { ServerSettings } from './ServerSettings';
 import './network.css';
 
@@ -28,6 +29,8 @@ interface Props {
    * session seeds the wrong way.
    */
   onStripLocal?: (strip: boolean) => void;
+  /** A setting another device changed (§4d): the pane draws the value it pushed. */
+  settingsPush?: SettingsPush | null;
 }
 
 /**
@@ -52,7 +55,7 @@ const TTL_LADDER: { seconds: number | null; label: Key }[] = [
   { seconds: 2_592_000, label: 'shell.prefs.ttl.month' },
 ];
 
-export function PrefsPane({ server, token, networks, onStripLocal }: Props) {
+export function PrefsPane({ server, token, networks, onStripLocal, settingsPush }: Props) {
   const tr = useT();
   const [ttl, setTtl] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -333,7 +336,12 @@ export function PrefsPane({ server, token, networks, onStripLocal }: Props) {
           — is a different screen from the app's look, and it is the one place a
           reader can reach it. */}
       <h4 className="network-title">{tr('shell.server.notify.title')}</h4>
-      <ServerSettings server={server} token={token} networks={networks} />
+      <ServerSettings
+        server={server}
+        token={token}
+        networks={networks}
+        push={settingsPush ?? null}
+      />
 
       {saved !== null && <span className="perform-saved">{tr(saved)}</span>}
     </div>

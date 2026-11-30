@@ -1,5 +1,6 @@
 import { SettingsDialog } from './SettingsDialog';
 import type { Density, Display, Layout, Order, Startup, TypeSize } from '../settings';
+import type { SettingsPush } from '../settingsPush';
 import type { Theme } from '../theme';
 import type { Locale } from '../i18n';
 import type { WatchState } from '../watch';
@@ -38,6 +39,8 @@ interface Props {
   keepNick?: { slug: string; keepNick: boolean };
   /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
   consentPing?: number;
+  /** A setting another device changed (§4d): the pane draws the value it pushed. */
+  settingsPush?: SettingsPush | null;
   /** Move the local half of `strip_formatting` with the server's. */
   onStrip?: (strip: boolean) => void;
 }
@@ -69,6 +72,7 @@ export function SettingsSheet({
   onAttached,
   keepNick,
   consentPing,
+  settingsPush,
   onStrip,
 }: Props) {
   return (
@@ -112,6 +116,7 @@ export function SettingsSheet({
       onAttached={onAttached}
       keepNick={keepNick}
       consentPing={consentPing}
+      settingsPush={settingsPush}
       onStrip={onStrip}
     />
   );

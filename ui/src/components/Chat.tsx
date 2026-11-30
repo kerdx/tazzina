@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Theme } from '../theme';
+import type { SettingsPush } from '../settingsPush';
 import type { GrappaWindow, Identity, Message } from '../types';
 import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
 import type { Bounds } from '../layout';
@@ -124,6 +125,8 @@ interface Props {
   keepNick?: { slug: string; keepNick: boolean };
   /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
   consentPing?: number;
+  /** A setting another device changed (§4d): the pane draws the value it pushed. */
+  settingsPush?: SettingsPush | null;
   /** Move the local half of `strip_formatting` with the server's. */
   onStrip?: (strip: boolean) => void;
   /**
@@ -179,6 +182,7 @@ export function Chat({
   onAttached,
   keepNick,
   consentPing,
+  settingsPush,
   onStrip,
   offers,
 }: Props) {
@@ -499,6 +503,7 @@ export function Chat({
           onAttached={onAttached}
           keepNick={keepNick}
           consentPing={consentPing}
+          settingsPush={settingsPush}
           onStrip={onStrip}
         />
       )}

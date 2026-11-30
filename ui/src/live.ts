@@ -13,6 +13,8 @@ import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
 import { nickOf } from './topics';
 import { DEFAULT_RANKS, foldIsupport, ranksOf } from './isupport';
+import { pushOf } from './settingsPush';
+import type { SettingsPush } from './settingsPush';
 import { severityOf } from './severity';
 import { settle } from './thread';
 
@@ -93,6 +95,12 @@ export interface Applied {
   severed?: boolean;
   /** A `/whowas` answer: the nick asked about, and the bundle as grappa sent it. */
   whowas?: { target: string; bundle: Record<string, unknown> };
+  /**
+   * One of the four user-topic pushes that carry a setting (§4d/§4d-bis): the
+   * folded value, with `null` kept as the meaning it is. The settings pane draws it
+   * when it is open; a missing key is not a push (`settingsPush.ts`).
+   */
+  settingsPush?: SettingsPush;
   /** A `/banlist` answer: the channel, the type-A letter, and the rows it holds. */
   banlist?: { channel: string; mode: string; entries: Record<string, unknown>[] };
   /**
@@ -671,6 +679,20 @@ function applyEvent(
     if (Object.keys(counts).length === 0) return untouched(windows);
     const slug = typeof payload.network === 'string' ? payload.network : (network ?? '');
     return { ...untouched(windows), lusers: { network: slug, counts } };
+  }
+  if (
+    kind === 'auto_away_debounce_changed' ||
+    kind === 'auto_away_reason_changed' ||
+    kind === 'quit_part_reason_changed' ||
+    kind === 'away_nick_suffix_changed'
+  ) {
+    // Four settings the operator edits elsewhere, pushed so a second device learns
+    // about the change. The value rides in the frame's own field, `null` included —
+    // that is the whole rule (§4d) — and `pushOf` refuses a frame whose key is
+    // missing rather than reading it as a clear.
+    const pushed = pushOf(kind, payload);
+    if (pushed === null) return untouched(windows);
+    return { ...untouched(windows), settingsPush: pushed };
   }
   if (kind === 'banlist_bundle') {
     // `mode` is additive (#1251): a pre-#1251 server sends `b`'s rows and no
