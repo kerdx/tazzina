@@ -332,6 +332,39 @@ async fn ignore_set(
     }
 }
 
+/// `GET /networks/:slug/perform`, and the `PUT` beside it when `save` is set:
+/// the lines grappa runs server-side at 001, plus whether an oper password is
+/// stored. `oper_pass` is leave-blank-to-keep, so `None` is «non toccarlo» and
+/// `Some("")` is «cancellalo» — the two must not collapse into one.
+#[tauri::command(rename_all = "snake_case")]
+async fn perform(
+    server: String,
+    token: String,
+    network: String,
+    perform_list: Option<String>,
+    oper_pass: Option<String>,
+    save: Option<bool>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    if save != Some(true) {
+        let reply = rest
+            .perform(&network)
+            .await
+            .map_err(|error| error.detail())?;
+        return serde_json::to_value(reply).map_err(|error| error.to_string());
+    }
+    let body = serde_json::to_value(tazzina_core::rest::PerformChange {
+        perform_list,
+        oper_pass,
+    })
+    .map_err(|error| error.to_string())?;
+    let reply = rest
+        .perform_save(&network, body)
+        .await
+        .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `GET /networks/:slug/notify` — the watch list and the presence the server
 /// already knows; live updates ride the user topic.
 #[tauri::command(rename_all = "snake_case")]
@@ -994,6 +1027,7 @@ pub fn run() {
             archive,
             archive_purge,
             ignore_set,
+            perform,
             open,
             read_cursor,
             socket_start,

@@ -142,6 +142,30 @@ export const ignoreSet = (
   watching: boolean,
 ) => call<unknown>('ignore_set', { server, token, network, mask, text_pattern, watching });
 
+/**
+ * The perform surface of one network.
+ *
+ * `perform_list` is ONE string, newline-separated: the lines are raw IRC text
+ * grappa runs server-side at 001, before identify and autojoin. `oper_pass` is
+ * write-only, so the only thing this side ever learns is whether one is stored
+ * (`oper_pass_set`) — and an omitted secret on save means «keep it», while `""`
+ * means «clear it».
+ */
+export interface Perform {
+  perform_list: string | null;
+  oper_pass_set: boolean;
+}
+
+export const perform = (server: string, token: string, network: string) =>
+  call<Perform>('perform', { server, token, network });
+
+export const performSave = (
+  server: string,
+  token: string,
+  network: string,
+  change: { perform_list?: string; oper_pass?: string },
+) => call<Perform>('perform', { server, token, network, ...change, save: true });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 

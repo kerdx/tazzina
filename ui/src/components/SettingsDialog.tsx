@@ -10,6 +10,7 @@ import { ThemeSwatch } from './ThemeSwatch';
 import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
 import { IgnoreList } from './IgnoreList';
+import { PerformList } from './PerformList';
 import type { Theme } from '../theme';
 import type { WatchState } from '../watch';
 import type { NetworkRef } from '../boot';
@@ -204,6 +205,18 @@ export function SettingsDialog({
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
+                  )
+                ) : preference.kind === 'perform' ? (
+                  // REST, per network, and read at 001: this page edits what the
+                  // next reconnect will run, not the session that is up now.
+                  session && watchNetworks && watchNetworks.length > 0 ? (
+                    <PerformList
+                      server={session.server}
+                      token={session.token}
+                      networks={watchNetworks}
+                    />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.perform.away')}</p>
                   )
                 ) : preference.kind === 'highlight' ? (
                   // Server state, like the watch list below it: the answer to a

@@ -1012,6 +1012,75 @@ kbd {
   outline-offset: 1px;
 }
 
+/* The perform form: the raw lines grappa runs at 001, and the oper password
+   beside them. The textarea is the field, so it keeps the block's width and the
+   server's own line breaks. */
+.perform-list {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--font-12);
+  line-height: 1.5;
+  padding: var(--space-2);
+}
+
+.perform-list:focus-visible,
+.perform-secret input:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
+.perform-secret {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.perform-secret input {
+  flex: 1;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-12);
+  padding: 3px var(--space-2);
+}
+
+.perform-clear {
+  flex: none;
+}
+
+.perform-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.perform-save {
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-12);
+  padding: 4px var(--space-3);
+  cursor: pointer;
+}
+
+.perform-save:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--control));
+}
+
+.perform-saved {
+  font-size: var(--font-11);
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
 .member-watch {
   font-size: var(--font-10);
   color: var(--text-tertiary);

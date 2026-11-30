@@ -24,14 +24,16 @@ export type PreferenceId =
   | 'servers'
   | 'watchlist'
   | 'highlight'
-  | 'ignores';
+  | 'ignores'
+  | 'perform';
 export type PreferenceGroupId =
   | 'look'
   | 'list'
   | 'alerts'
   | 'watch'
   | 'ignore'
-  | 'servers';
+  | 'servers'
+  | 'connection';
 
 /** The icon set a settings row can ask for, as ids: this file holds no JSX. */
 export type PreferenceIcon =
@@ -60,6 +62,7 @@ export const GROUPS: PreferenceGroup[] = [
   { id: 'watch', label: 'shell.group.watch', icon: 'presence' },
   { id: 'ignore', label: 'shell.group.ignore', icon: 'ignore' },
   { id: 'servers', label: 'shell.group.servers', icon: 'server' },
+  { id: 'connection', label: 'shell.group.connection', icon: 'server' },
 ];
 
 export interface PreferenceChoice {
@@ -73,7 +76,7 @@ export interface PreferenceChoice {
 export interface Preference {
   id: PreferenceId;
   group: PreferenceGroupId;
-  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight' | 'ignores';
+  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight' | 'ignores' | 'perform';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -186,6 +189,16 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.ignores',
     note: 'shell.pref.ignores.note',
     icon: 'ignore',
+  },
+  {
+    // One network at a time, like the ignore list: the list belongs to the
+    // network, and `/perform` belongs to the network's server.
+    id: 'perform',
+    group: 'connection',
+    kind: 'perform',
+    label: 'shell.pref.perform',
+    note: 'shell.pref.perform.note',
+    icon: 'server',
   },
   {
     id: 'servers',

@@ -182,6 +182,48 @@ struct IgnoreArgs {
 }
 
 #[derive(Deserialize)]
+struct PerformArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// Omitted means "leave the stored one alone" (leave-blank-to-keep); `""`
+    /// clears it. A `null` and an absent key are the same thing on the wire, so
+    /// the webview must not send an empty box it did not mean.
+    #[serde(default)]
+    perform_list: Option<String>,
+    #[serde(default)]
+    oper_pass: Option<String>,
+    /// `true` when the call is a write: a read carries the network only.
+    #[serde(default)]
+    save: bool,
+}
+
+/// `GET /networks/:slug/perform` and `PUT …/perform` — the lines grappa runs at
+/// 001, plus the oper password's set-ness (write-only: never the secret).
+async fn perform(Json(args): Json<PerformArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    if !args.save {
+        let reply = rest.perform(&args.network).await.map_err(Failure::rest)?;
+        return Ok(Json(
+            serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
+        ));
+    }
+    let change = tazzina_core::rest::PerformChange {
+        perform_list: args.perform_list,
+        oper_pass: args.oper_pass,
+    };
+    let body =
+        serde_json::to_value(change).map_err(|error| Failure::blunt(error.to_string()))?;
+    let reply = rest
+        .perform_save(&args.network, body)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(
+        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
+    ))
+}
+
+#[derive(Deserialize)]
 struct CursorArgs {
     server: String,
     token: String,
@@ -243,6 +285,7 @@ async fn main() -> Result<()> {
         .route("/dev/notify_clear", post(notify_clear))
         .route("/dev/ignores", post(ignores))
         .route("/dev/ignore_set", post(ignore_set))
+        .route("/dev/perform", post(perform))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());

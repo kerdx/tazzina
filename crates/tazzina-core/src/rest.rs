@@ -169,6 +169,31 @@ pub struct NotifyState {
     pub presence: std::collections::HashMap<String, String>,
 }
 
+/// The perform surface of one network, as `networks_json.ex` renders it.
+///
+/// `perform_list` is one **string**, newline-separated: the lines are raw IRC
+/// text run server-side at 001, before the built-in identify and autojoin, and
+/// the server never parses them into a list. `oper_pass` is write-only, so the
+/// only thing a reader can know about it is whether one is stored.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Perform {
+    #[serde(default)]
+    pub perform_list: Option<String>,
+    #[serde(default)]
+    pub oper_pass_set: bool,
+}
+
+/// The two fields `PUT …/perform` accepts. Separate from [`Perform`] because a
+/// secret is write-only: `oper_pass` goes out and never comes back, and `None`
+/// means "leave the stored one alone" while `Some("")` means "clear it".
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct PerformChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub perform_list: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oper_pass: Option<String>,
+}
+
 /// One row of `GET /networks/:slug/ignores`.
 ///
 /// The pair *is* the entry, not a decoration on the mask: the same mask may
@@ -319,6 +344,20 @@ impl Rest {
         let mut request = self
             .http
             .post(self.url(path)?)
+            .json(&body)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        self.finish(request).await
+    }
+
+    /// A `PUT`, which is how grappa's settings surfaces speak: the body replaces
+    /// what is stored, and `""` clears a text field.
+    async fn put_value(&self, path: &str, body: Value) -> Result<Value, RestError> {
+        let mut request = self
+            .http
+            .put(self.url(path)?)
             .json(&body)
             .header(CLIENT_ID_HEADER, &self.client_id);
         if let Some(token) = &self.token {
@@ -687,6 +726,26 @@ impl Rest {
             escape_path(target)
         );
         self.delete_value(&path).await.map(|_| ())
+    }
+
+    /// `GET /networks/:slug/perform` — the lines grappa runs server-side at
+    /// 001, and whether an oper password is stored (never the password).
+    pub async fn perform(&self, network: &str) -> Result<Perform, RestError> {
+        let path = format!("/networks/{}/perform", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /networks/:slug/perform` — body `{perform_list?, oper_pass?}`.
+    ///
+    /// `perform_list` replaces the list (`""` clears it); `oper_pass` is
+    /// **leave-blank-to-keep**, so an omitted key is not the same as an empty
+    /// one and the caller must decide which it means. Persists only: the list is
+    /// read at 001, so a live session picks it up on its next reconnect.
+    pub async fn perform_save(&self, network: &str, body: Value) -> Result<Perform, RestError> {
+        let path = format!("/networks/{}/perform", escape_path(network));
+        let value = self.put_value(&path, body).await?;
+        Ok(serde_json::from_value(value)?)
     }
 
     /// `GET /networks/:slug/ignores` — the mask rules of one network.
