@@ -846,7 +846,6 @@ describe('the consent table, pushed', () => {
   const user = 'grappa:user:tazzina';
   const frame = (topic: string, payload: Record<string, unknown>) =>
     ({ type: 'frame', event: 'event', topic, payload }) as unknown as LiveLine;
-
   it('carries the row an e2e_request named, and the network it is on', () => {
     const applied = applyLive(
       frame(user, {
@@ -879,6 +878,36 @@ describe('the consent table, pushed', () => {
       'tazzina',
     );
     expect(applied.e2eRequest).toBeUndefined();
+  });
+});
+
+describe('a nick nobody holds', () => {
+  // `CLIENT_PROTOCOL.md` §4j, v54 — measured on the local grappa (protocol 68):
+  // `{kind: "no_such_nick", network: <slug>, nick}` on the **user** topic, right
+  // after the REST door took the message and stored the row.
+  const user = 'grappa:user:tazzina';
+  const frame = (payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic: user, payload }) as unknown as LiveLine;
+
+  it('carries the nick and the network, and touches no window', () => {
+    const applied = applyLive(
+      frame({ kind: 'no_such_nick', network: 'azzurra', nick: 'nessuno-cosi' }),
+      [],
+      'tazzina',
+    );
+    expect(applied.noSuchNick).toEqual({ network: 'azzurra', nick: 'nessuno-cosi' });
+    expect(applied.row).toBeNull();
+    expect(applied.changed).toBe(false);
+  });
+
+  it('drops a frame that names no nick, rather than guessing one', () => {
+    for (const payload of [
+      { kind: 'no_such_nick', network: 'azzurra' },
+      { kind: 'no_such_nick', network: 'azzurra', nick: '' },
+      { kind: 'no_such_nick', network: 'azzurra', nick: 12 },
+    ]) {
+      expect(applyLive(frame(payload), [], 'tazzina').noSuchNick).toBeUndefined();
+    }
   });
 });
 
@@ -1018,6 +1047,73 @@ describe('query_windows_list on a room with several networks', () => {
     // whatever the listener saw, this is what the reader ends up with.
     const committed = withLine({ windows: boot, messages: [] }, listed, 'kerd', networks);
     expect(committed.windows.some((window) => window.id === 'slackware/pippo')).toBe(true);
+  });
+
+  it('closes a conversation the list no longer carries, and keeps its scrollback', () => {
+    // The list is the whole set, so a window it does not name was closed — and
+    // the reader who closed it was another device, which is the case this side
+    // cannot see any other way. Closed, not dropped: same row `/close` leaves.
+    const open = room({
+      id: 'slackware/pluto',
+      name: 'pluto',
+      network: 'slackware',
+      networkId: 3,
+      kind: 'dm',
+      lastActivity: '12:00',
+    });
+    const applied = applyLive(listed, [...boot, open], 'kerd', networks);
+    const dm = applied.windows.find((window) => window.id === 'slackware/pluto');
+    expect(dm?.state).toBe('closed');
+    // The row the reader came from is still listed, untouched.
+    expect(applied.windows.find((window) => window.id === 'slackware/pippo')?.state).toBeUndefined();
+  });
+
+  it('reopens a conversation the list does carry', () => {
+    // `/query pippo` typed here marks the window `closed` when the reader takes
+    // it away; the server's list is what says it is open again — here, or on the
+    // phone that opened it.
+    const closed = room({
+      id: 'slackware/pippo',
+      name: 'pippo',
+      network: 'slackware',
+      networkId: 3,
+      kind: 'dm',
+      lastActivity: '12:00',
+      state: 'closed',
+    });
+    const applied = applyLive(listed, [...boot, closed], 'kerd', networks);
+    expect(applied.windows.find((window) => window.id === 'slackware/pippo')?.state).toBeUndefined();
+  });
+
+  it('leaves a conversation minted a moment ago alone, because it has no row yet', () => {
+    // `/query pluto` was typed in this window and the `open_query_window` verb is
+    // on its way: the window exists, the server has not answered, and the push
+    // that follows the verb is what will carry it. Closing it here would undo the
+    // reader's own click.
+    const fresh = room({
+      id: 'slackware/pluto',
+      name: 'pluto',
+      network: 'slackware',
+      networkId: 3,
+      kind: 'dm',
+      lastActivity: '',
+    });
+    const applied = applyLive(listed, [...boot, fresh], 'kerd', networks);
+    expect(applied.windows.find((window) => window.id === 'slackware/pluto')?.state).toBeUndefined();
+  });
+
+  it('says nothing changed when the list agrees with every window', () => {
+    const held = room({
+      id: 'slackware/pippo',
+      name: 'pippo',
+      network: 'slackware',
+      networkId: 3,
+      kind: 'dm',
+      lastActivity: '12:00',
+    });
+    const applied = applyLive(listed, [...boot, held], 'kerd', networks);
+    expect(applied.windows).toEqual([...boot, held]);
+    expect(applied.changed).toBe(false);
   });
 });
 

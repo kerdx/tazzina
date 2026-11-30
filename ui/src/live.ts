@@ -114,6 +114,14 @@ export interface Applied {
    */
   e2eRequest?: { network: string; id: number; gone: boolean };
   /**
+   * `no_such_nick`: a nick somebody wrote to is not on the network
+   * (`CLIENT_PROTOCOL.md` §4j, v54). The 401 itself is kept by the server as a
+   * `notice` row in the open query, so this frame is the word a client needs
+   * **when it holds no row for the nick** — an encrypted conversation, which
+   * lives in the client only, and a window the server cannot write into.
+   */
+  noSuchNick?: { network: string; nick: string };
+  /**
    * A `/LIST` scan of one network reported on itself: `directory_progress`,
    * `directory_complete` or `directory_failed`, all on the **user** topic and
    * named by slug. None of them carries rows — the snapshot is `GET …/directory`
@@ -726,6 +734,12 @@ function applyEvent(
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
   }
+  if (kind === 'no_such_nick') {
+    const nick = typeof payload.nick === 'string' ? payload.nick : '';
+    if (nick === '') return untouched(windows);
+    const slug = typeof payload.network === 'string' ? payload.network : (network ?? '');
+    return { ...untouched(windows), noSuchNick: { network: slug, nick } };
+  }
   if (
     kind === 'directory_progress' ||
     kind === 'directory_complete' ||
@@ -1086,6 +1100,9 @@ function applyEvent(
       return null;
     };
     const copy = windows.slice();
+    // What the server says it holds, as `slug\u0000folded nick`: the list is the
+    // whole set and not a delta, so both directions are readable off it.
+    const held = new Set<string>();
     for (const [key, entries] of Object.entries(listed)) {
       if (!Array.isArray(entries)) continue;
       for (const entry of entries as { network_id?: unknown; target_nick?: unknown }[]) {
@@ -1097,6 +1114,7 @@ function applyEvent(
         // network instead of numbering it, and the name is used as it stands.
         const slug = Number.isFinite(id) ? slugOf(id) : key;
         if (slug === null || slug === '') continue;
+        held.add(`${slug}\u0000${lower}`);
         // The list carries the peer's canonical spelling, and a window opened
         // by typing the nick is the same conversation: fold, or the list mints
         // a twin for every nick with an uppercase letter.
@@ -1110,8 +1128,34 @@ function applyEvent(
         });
       }
     }
-    if (copy.length === windows.length) return untouched(windows);
-    return { windows: copy, row: null, changed: true };
+    // The other direction, which is what a second device makes visible: a
+    // conversation the list no longer carries was closed, and this client is
+    // the one that had not heard. It is **closed**, not dropped — the very
+    // thing `/close` does to the same row here (`thread.ts::markClosed`): the
+    // scrollback stays readable and the menu offers `/query` to reopen it.
+    //
+    // Two windows are left alone. One already closed has nothing to learn. One
+    // with no row at all was minted a moment ago by a `/query` typed in this
+    // window, and the push that follows that verb is what will carry it: closing
+    // it would be the client undoing the reader's own click.
+    let changed = copy.length !== windows.length;
+    const next = copy.map((window) => {
+      if (window.kind !== 'dm') return window;
+      const key = `${window.network}\u0000${window.name.toLowerCase()}`;
+      if (held.has(key)) {
+        if (window.state !== 'closed') return window;
+        // Reopened: `/query nick` here, or the same on another device.
+        const reopened = { ...window };
+        delete reopened.state;
+        changed = true;
+        return reopened;
+      }
+      if (window.state === 'closed' || window.lastActivity === '') return window;
+      changed = true;
+      return { ...window, state: 'closed' as WindowState };
+    });
+    if (!changed) return untouched(windows);
+    return { windows: next, row: null, changed: true };
   }
   if (!network || !name) return untouched(windows);
 

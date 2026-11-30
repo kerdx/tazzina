@@ -666,6 +666,16 @@ fn summary(event: &Event) -> String {
         };
     }
 
+    // §4j: the 401 for a nick nobody holds, pushed for the conversations the
+    // server cannot write into. The nick is the whole news.
+    if event.kind == "no_such_nick" {
+        return format!(
+            "{} {} is not on the network",
+            event.str("network").unwrap_or("-"),
+            event.str("nick").unwrap_or("-")
+        );
+    }
+
     // A `/LIST` scan reports a number and a network, and no row at all.
     if matches!(
         event.kind.as_str(),
@@ -1094,6 +1104,19 @@ mod tests {
             line.contains("tazzina [+%]"),
             "the resulting prefixes: {line}"
         );
+    }
+
+    #[test]
+    fn a_nick_nobody_holds_says_so() {
+        // §4j: `{kind, network, nick}`, and nothing else — there is no channel
+        // and no body, so the generic fallback would print `- nick`.
+        let event = Event::decode(&json!({
+            "kind": "no_such_nick",
+            "network": "azzurra",
+            "nick": "nessuno-cosi"
+        }))
+        .expect("a no_such_nick event decodes");
+        assert_eq!(summary(&event), "azzurra nessuno-cosi is not on the network");
     }
 
     #[test]

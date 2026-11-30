@@ -830,6 +830,26 @@ export function App() {
             );
             if (at) say(at, t('app.inviteAck', { peer, channel: at.name }));
           }
+          if (applied.noSuchNick) {
+            // The 401 that produced this is also kept by the server as a `notice`
+            // row, in the query it belongs to — so this is the fallback, not the
+            // main road: a conversation this client holds no server row for (the
+            // encrypted one, which lives here) would otherwise hear nothing, and
+            // a nick nobody holds deserves a word rather than silence.
+            const { network, nick } = applied.noSuchNick;
+            const folded = nick.toLowerCase();
+            const at =
+              latest.current.windows.find(
+                (window) =>
+                  window.network === network &&
+                  window.kind === 'dm' &&
+                  window.name.toLowerCase() === folded,
+              ) ??
+              latest.current.windows.find(
+                (window) => window.network === network && window.name === SERVER_WINDOW,
+              );
+            if (at) say(at, t('live.noSuchNick', { nick }));
+          }
           if (applied.directory) {
             // The push names its network, and the pane shows one: a scan of
             // another network is not this pane's news. When it is this one, the

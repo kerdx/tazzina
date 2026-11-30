@@ -101,6 +101,10 @@ pub const HANDLED: &[&str] = &[
     // notification, not state — it names the channel and the peer and is not
     // replayed (§9)
     "invite_ack",
+    // a nick somebody wrote to is not on the network (§4j, v54): the 401 the
+    // server keeps as a `notice` row, pushed for the conversations it cannot
+    // speak in — the encrypted one
+    "no_such_nick",
     // a `/LIST` scan reporting on itself: a tally, a total, or the reason it gave
     // up. Three frames, one job, no rows — the snapshot is `GET …/directory`
     "directory_progress",
