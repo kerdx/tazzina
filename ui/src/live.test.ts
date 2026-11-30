@@ -711,6 +711,85 @@ describe('the lookup bundles', () => {
 });
 
 
+describe('when a channel was made', () => {
+  // `channel_created` is the 329 for a window: on the channel topic, named by slug,
+  // carrying an ISO 8601 UTC string. The fold keeps it verbatim — the day is read
+  // off the string, not off an instant.
+  const channel = 'grappa:user:tazzina/network:azzurra/channel:#prova';
+  const frame = (topic: string, payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic, payload }) as unknown as LiveLine;
+  const room = (created?: string) => ({
+    id: 'azzurra/#prova',
+    name: '#prova',
+    network: 'azzurra',
+    networkId: 1,
+    kind: 'channel' as const,
+    topic: '',
+    members: [],
+    unread: 0,
+    mention: false,
+    muted: false,
+    e2e: false,
+    presence: null,
+    lastActivity: '12:00',
+    ...(created === undefined ? {} : { channelCreatedAt: created }),
+  });
+
+  it('lands the 329 on the window it names', () => {
+    const applied = applyLive(
+      frame(channel, {
+        kind: 'channel_created',
+        network: 'azzurra',
+        channel: '#prova',
+        created_at: '2024-03-01T23:30:00Z',
+      }),
+      [room()],
+      'tazzina',
+    );
+    expect(applied.windows[0].channelCreatedAt).toBe('2024-03-01T23:30:00Z');
+    expect(applied.row).toBeNull();
+  });
+
+  it('folds by folded name, so a case change in the frame is not a second window', () => {
+    const applied = applyLive(
+      frame(channel, {
+        kind: 'channel_created',
+        network: 'azzurra',
+        channel: '#PROVA',
+        created_at: '2024-03-01T00:00:00Z',
+      }),
+      [room()],
+      'tazzina',
+    );
+    expect(applied.windows).toHaveLength(1);
+    expect(applied.windows[0].channelCreatedAt).toBe('2024-03-01T00:00:00Z');
+  });
+
+  it('drops a frame with no date or no channel, rather than recording a blank', () => {
+    for (const payload of [
+      { kind: 'channel_created', network: 'azzurra', channel: '#prova' },
+      { kind: 'channel_created', network: 'azzurra', created_at: '2024-03-01T00:00:00Z' },
+    ]) {
+      const applied = applyLive(frame(channel, payload), [room()], 'tazzina');
+      expect(applied.windows[0].channelCreatedAt).toBeUndefined();
+    }
+  });
+
+  it('says nothing about a window it does not hold', () => {
+    const applied = applyLive(
+      frame(channel, {
+        kind: 'channel_created',
+        network: 'azzurra',
+        channel: '#assente',
+        created_at: '2024-03-01T00:00:00Z',
+      }),
+      [room()],
+      'tazzina',
+    );
+    expect(applied.windows[0].channelCreatedAt).toBeUndefined();
+  });
+});
+
 describe('the consent table, pushed', () => {
   // `CLIENT_PROTOCOL.md` §4i: two frames, on the user topic, to every device of
   // the account. They are a **notification**, not state — the table is a REST read

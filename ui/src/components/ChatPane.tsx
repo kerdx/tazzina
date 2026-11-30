@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { GrappaWindow, Message } from '../types';
 import { useT } from '../i18n';
+import { createdDay } from '../channelCreated';
 import { stripOf, valuedLetters } from '../modeStrip';
 import { Avatar } from './Avatar';
 import {
@@ -210,6 +211,9 @@ export function ChatPane({
   // `channel_modes_changed` onto the window, and an empty list is a real answer
   // (a modeless channel) rather than «not asked».
   const modeSet = stripOf(window);
+  // When the channel was made, as the 329 said it — the day off the string, never
+  // the instant through a `Date` (an ISO `Z` re-rendered in a reader's zone moves).
+  const created = createdDay(window.channelCreatedAt);
   const valued = valuedLetters(window.channelModes);
   const isServer = window.kind === 'server';
   // A network's window is named `$server` on the wire — that is the key its
@@ -281,6 +285,7 @@ export function ChatPane({
             {isChannel ? (
               <>
                 {membersLabel}
+                {created === null ? null : ` · ${tr('list.createdAt', { day: created })}`}
                 {window.topic === '' && ` · ${tr('list.topicNone')}`}
                 {window.topic ? (
                   <>

@@ -65,6 +65,12 @@ export interface GrappaWindow {
    */
   channelModes?: { letters: string[]; params: Record<string, string | null> };
   /**
+   * When the channel was made, as `channel_created` reports it: the 329's ISO 8601
+   * UTC string, kept verbatim. Absent for a query or a network window, and absent
+   * until the server sends the 329 — which is not the same as «made today».
+   */
+  channelCreatedAt?: string;
+  /**
    * Our own user modes, per network, as `umode_changed` reports the set that is
    * **on**. Landed on the `$server` window because they are the network's, not a
    * channel's, and because that is where «i tuoi modi» is drawn.

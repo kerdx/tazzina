@@ -848,6 +848,24 @@ function applyEvent(
     if (!changed) return untouched(windows);
     return { windows: next, row: null, changed: true };
   }
+  if (kind === 'channel_created') {
+    // The 329 for a window: on the **channel** topic, named by **slug**, like the
+    // mode set next door. Kept as the string the server sent — the day is read off
+    // it (`channelCreated.ts`), because re-rendering an ISO `Z` in the reader's zone
+    // would move a channel made at 23:30 UTC to the next day.
+    const channel = typeof payload.channel === 'string' ? payload.channel : '';
+    const created = typeof payload.created_at === 'string' ? payload.created_at : '';
+    if (channel === '' || created === '') return untouched(windows);
+    const folded = channel.toLowerCase();
+    let changed = false;
+    const next = windows.map((window) => {
+      if (window.network !== network || window.name.toLowerCase() !== folded) return window;
+      changed = true;
+      return { ...window, channelCreatedAt: created };
+    });
+    if (!changed) return untouched(windows);
+    return { windows: next, row: null, changed: true };
+  }
   if (kind === 'links_bundle') {
     // The network's mesh, ephemeral on the user topic and keyed by the slug: a
     // topology is a set of nodes, so it is one row per server, in the order the
