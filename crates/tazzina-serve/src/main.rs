@@ -773,6 +773,7 @@ async fn main() -> Result<()> {
         .route("/dev/prefs", post(prefs))
         .route("/dev/dcc", post(dcc))
         .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
+        .route("/dev/push", post(push))
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))
@@ -1094,6 +1095,76 @@ async fn dcc_auto_accept(Json(args): Json<AutoAcceptArgs>) -> Result<Json<Value>
             "unknown dcc_auto_accept kind `{other}`: status or apply"
         ))),
     }
+}
+
+/// The push surface a client token can reach: the VAPID key, the device roster,
+/// the inline rename and the forget.
+///
+/// One door with a `kind`, because the four are one subject — the account's push
+/// devices. `vapid` needs no token (`/push/vapid-public-key` is unauthenticated by
+/// design), the other three do. Registering a subscription is **not** here: it
+/// needs a real endpoint and a P-256 keypair, which only a browser's
+/// `PushManager.subscribe` produces.
+async fn push(Json(args): Json<PushArgs>) -> Result<Json<Value>, Failure> {
+    if args.kind == "vapid" {
+        let rest = client(&args.server)?;
+        let key = rest
+            .vapid_public_key()
+            .await
+            .map_err(Failure::rest)?;
+        let value = serde_json::to_value(key).map_err(|error| Failure::blunt(error.to_string()))?;
+        return Ok(Json(value));
+    }
+    let rest = client(&args.server)?
+        .with_token(args.token.clone().unwrap_or_default());
+    match args.kind.as_str() {
+        "list" => {
+            let roster = rest.push_devices().await.map_err(Failure::rest)?;
+            let value =
+                serde_json::to_value(roster).map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(value))
+        }
+        "rename" => {
+            let id = args
+                .id
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("id is required to rename a device".into()))?;
+            let reply = rest
+                .push_device_rename(id, args.label.as_deref())
+                .await
+                .map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        "remove" => {
+            let id = args
+                .id
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("id is required to forget a device".into()))?;
+            let reply = rest
+                .push_device_remove(id)
+                .await
+                .map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        other => Err(Failure::blunt(format!(
+            "unknown push kind `{other}`: vapid, list, rename or remove"
+        ))),
+    }
+}
+
+#[derive(Deserialize)]
+struct PushArgs {
+    server: String,
+    /// Absent for `vapid`, which is the unauthenticated read.
+    #[serde(default)]
+    token: Option<String>,
+    /// `vapid`, `list`, `rename` or `remove`.
+    kind: String,
+    #[serde(default)]
+    id: Option<String>,
+    /// `null` clears the label; absent leaves it alone (the wire takes both).
+    #[serde(default)]
+    label: Option<String>,
 }
 
 #[derive(Deserialize)]

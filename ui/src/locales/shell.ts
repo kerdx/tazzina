@@ -310,6 +310,23 @@ export const it = {
   'shell.pref.ignores.note':
     'Il server scarta le righe che combaciano, prima che arrivino qui: la maschera da sola, o con il testo che deve comparire.',
   'shell.pref.ignores.away': 'Si popola quando sei dentro un server.',
+  'shell.pref.pushDevices': 'Dispositivi per le notifiche',
+  'shell.pref.pushDevices.note':
+    "Le notifiche push le registra il browser, non questo pannello: qui ci sono i dispositivi che l'account ha già registrato, e si possono rinominare o dimenticare. Dimenticare un dispositivo toglie le sue notifiche; il browser non lo sa e resta iscritto al servizio push.",
+  'shell.push.reading': 'Leggo i dispositivi dal server…',
+  'shell.push.empty':
+    "Nessun dispositivo: le notifiche push si registrano da un browser che le sa fare, e nessuno l'ha ancora fatto per questo account.",
+  'shell.push.away': 'Si popola quando sei dentro un server.',
+  'shell.push.label': 'Nome del dispositivo',
+  'shell.push.save': 'Salva',
+  'shell.push.rename': 'Rinomina il dispositivo',
+  'shell.push.renameShort': 'Rinomina',
+  'shell.push.forget': 'Dimentica il dispositivo',
+  'shell.push.unnamed': 'Dispositivo senza nome',
+  'shell.push.viaWeb': 'Web Push',
+  'shell.push.viaUnified': 'UnifiedPush',
+  'shell.push.lastUsed': 'ultimo uso {at}',
+  'shell.push.neverUsed': 'mai usato',
   'shell.pref.dccAutoAccept': 'File dagli amici (DCC)',
   'shell.pref.dccAutoAccept.note':
     'Chi ti manda un file passa sempre da un permesso. Con questo interruttore il server prende da solo i file di chi hai già in conversazione su questa rete; uno sconosciuto resta una domanda.',
@@ -678,6 +695,23 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.ignores.note':
     'The server drops matching lines before they arrive here: the mask alone, or with the text that has to appear in the line.',
   'shell.pref.ignores.away': 'Filled in once you are inside a server.',
+  'shell.pref.pushDevices': 'Notification devices',
+  'shell.pref.pushDevices.note':
+    "Push notifications are registered by the browser, not by this pane: here are the devices the account already registered, and they can be renamed or forgotten. Forgetting a device stops its notifications; the browser is not told and stays subscribed to the push service.",
+  'shell.push.reading': 'Reading the devices from the server…',
+  'shell.push.empty':
+    'No device: push notifications are registered by a browser that can do it, and none has for this account yet.',
+  'shell.push.away': 'Filled in once you are inside a server.',
+  'shell.push.label': 'Device name',
+  'shell.push.save': 'Save',
+  'shell.push.rename': 'Rename this device',
+  'shell.push.renameShort': 'Rename',
+  'shell.push.forget': 'Forget this device',
+  'shell.push.unnamed': 'Device with no name',
+  'shell.push.viaWeb': 'Web Push',
+  'shell.push.viaUnified': 'UnifiedPush',
+  'shell.push.lastUsed': 'last used {at}',
+  'shell.push.neverUsed': 'never used',
   'shell.pref.dccAutoAccept': 'Files from friends (DCC)',
   'shell.pref.dccAutoAccept.note':
     "A peer's file always goes through a permission. With this switch the server takes the files of peers you already talk to on this network on its own; a stranger's offer stays a question.",

@@ -26,6 +26,7 @@ export type PreferenceId =
   | 'highlight'
   | 'ignores'
   | 'dccAutoAccept'
+  | 'pushDevices'
   | 'network'
   | 'perform'
   | 'vhost'
@@ -90,6 +91,7 @@ export interface Preference {
     | 'highlight'
     | 'ignores'
     | 'dccAutoAccept'
+    | 'pushDevices'
     | 'network'
     | 'perform'
     | 'vhost'
@@ -288,6 +290,16 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.servers',
     note: 'shell.pref.servers.note',
     icon: 'server',
+  },
+  {
+    // The account's push devices. Not a switch: what registers a subscription is
+    // a browser with a `PushManager`, and this screen manages the rows it left.
+    id: 'pushDevices',
+    group: 'alerts',
+    kind: 'pushDevices',
+    label: 'shell.pref.pushDevices',
+    note: 'shell.pref.pushDevices.note',
+    icon: 'bell',
   },
   {
     id: 'startup',

@@ -811,6 +811,50 @@ async fn dcc(
     }
 }
 
+/// The push surface a client token can reach: the VAPID key, the device roster,
+/// the inline rename and the forget.
+///
+/// `vapid` needs no token (`/push/vapid-public-key` is unauthenticated by design),
+/// the other three do. Registering a subscription is **not** here: it needs a real
+/// endpoint and a P-256 keypair, which only a browser's `PushManager.subscribe`
+/// produces.
+#[tauri::command(rename_all = "snake_case")]
+async fn push(
+    server: String,
+    token: Option<String>,
+    kind: String,
+    id: Option<String>,
+    label: Option<String>,
+) -> Result<Value, String> {
+    if kind == "vapid" {
+        let rest = client(&server)?;
+        let key = rest.vapid_public_key().await.map_err(|error| error.detail())?;
+        return serde_json::to_value(key).map_err(|error| error.to_string());
+    }
+    let rest = client(&server)?.with_token(token.unwrap_or_default());
+    match kind.as_str() {
+        "list" => {
+            let roster = rest.push_devices().await.map_err(|error| error.detail())?;
+            serde_json::to_value(roster).map_err(|error| error.to_string())
+        }
+        "rename" => {
+            let handle = id.as_deref().ok_or("id is required to rename a device")?;
+            rest.push_device_rename(handle, label.as_deref())
+                .await
+                .map_err(|error| error.detail())
+        }
+        "remove" => {
+            let handle = id.as_deref().ok_or("id is required to forget a device")?;
+            rest.push_device_remove(handle)
+                .await
+                .map_err(|error| error.detail())
+        }
+        other => Err(format!(
+            "unknown push kind `{other}`: vapid, list, rename or remove"
+        )),
+    }
+}
+
 /// `GET`/`PUT …/dcc-auto-accept` — the per-network opt-in of §4c.
 ///
 /// `status` reads it, `apply` writes it and answers the stored value: the write is
@@ -1623,6 +1667,7 @@ pub fn run() {
             prefs,
             dcc,
             dcc_auto_accept,
+            push,
             network,
             networks,
             avatar,

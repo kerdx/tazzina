@@ -660,6 +660,51 @@ pub struct DccAutoAccept {
     pub enabled: bool,
 }
 
+/// `GET /push/vapid-public-key` — the key a browser hands to
+/// `PushManager.subscribe({applicationServerKey})`.
+///
+/// Unauthenticated by design: the SPA registers a subscription before anyone logs
+/// in, and the key is published material per the W3C Push spec. Read as a string
+/// field rather than a decoded blob — what the client does with it is the
+/// browser's business, and `public_key` is the only name on the wire.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VapidKey {
+    #[serde(default)]
+    pub public_key: String,
+}
+
+/// One registered push device, as `GET /push/subscriptions` lists it.
+///
+/// A **summary**, not the subscription: the endpoint and the keys never come back,
+/// so a client cannot re-derive another device's credentials from the list. Every
+/// field but `id` is optional because the list is a device roster first —
+/// `user_agent` is best-effort at the server and `label` is only there once
+/// somebody renamed the row (#964).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PushDevice {
+    pub id: serde_json::Value,
+    /// `webpush` or `unifiedpush`: which door the device registered through. The
+    /// delivery path never branches on it, but the roster shows it.
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub last_used_at: Option<String>,
+}
+
+/// The device roster: `{"subscriptions": [...]}`. An empty list is a real answer
+/// — an account that never opted in — and not the same thing as a refusal.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PushDevices {
+    #[serde(default)]
+    pub subscriptions: Vec<PushDevice>,
+}
+
 /// The two fields `PUT …/perform` accepts. Separate from [`Perform`] because a
 /// secret is write-only: `oper_pass` goes out and never comes back, and `None`
 /// means "leave the stored one alone" while `Some("")` means "clear it".
@@ -1375,6 +1420,46 @@ impl Rest {
             .put_value(&path, serde_json::json!({ "enabled": enabled }))
             .await?;
         Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /push/vapid-public-key` — works without a token, which is the point.
+    pub async fn vapid_public_key(&self) -> Result<VapidKey, RestError> {
+        let value = self.get_value("/push/vapid-public-key").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /push/subscriptions` — this subject's push devices.
+    ///
+    /// The roster is per **account**, not per client token, which is why it is a
+    /// list: a phone and a laptop both push into the same window.
+    pub async fn push_devices(&self) -> Result<PushDevices, RestError> {
+        let value = self.get_value("/push/subscriptions").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PATCH /push/subscriptions/:id` — `{"label": …}`, the inline rename.
+    ///
+    /// The label is the only writable field on a subscription, and `""` does not
+    /// mean «clear»: the server takes a string or `null`, so a caller that wants
+    /// the row nameless sends `None`.
+    pub async fn push_device_rename(
+        &self,
+        id: &str,
+        label: Option<&str>,
+    ) -> Result<Value, RestError> {
+        let path = format!("/push/subscriptions/{}", escape_path(id));
+        self.patch_value(&path, serde_json::json!({ "label": label }))
+            .await
+    }
+
+    /// `DELETE /push/subscriptions/:id` — 204, and nothing is said to the device:
+    /// forgetting a subscription is not unsubscribing the browser.
+    ///
+    /// A cross-subject or missing id is a **404 with the same body**, so this is
+    /// not a way to learn whether someone else's device exists.
+    pub async fn push_device_remove(&self, id: &str) -> Result<Value, RestError> {
+        let path = format!("/push/subscriptions/{}", escape_path(id));
+        self.delete_value(&path).await
     }
 
     /// `POST /networks/:slug/channels` — `{"name": "#chan", "key": null}`, a

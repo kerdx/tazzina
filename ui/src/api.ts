@@ -455,6 +455,45 @@ export const dccAutoAcceptSet = (
   });
 
 /**
+ * One registered push device, as `GET /push/subscriptions` lists it.
+ *
+ * A **summary** and nothing more: the endpoint and the keys never come back, so a
+ * roster row cannot re-derive another device's credentials. `user_agent` is
+ * best-effort at the server, `label` exists only once somebody renamed the row.
+ */
+export interface PushDevice {
+  id: number | string;
+  provider?: string | null;
+  user_agent?: string | null;
+  label?: string | null;
+  created_at?: string | null;
+  last_used_at?: string | null;
+}
+
+/** The VAPID key, published material — this read needs no token. */
+export const vapidPublicKey = (server: string) =>
+  call<{ public_key: string }>('push', { server, kind: 'vapid' });
+
+/** The account's push devices. Two devices pushing into one window is the point. */
+export const pushDevices = (server: string, token: string) =>
+  call<{ subscriptions: PushDevice[] }>('push', { server, token, kind: 'list' });
+
+/**
+ * `PATCH /push/subscriptions/:id` — the label is the only writable field, and
+ * `null` is how a row is made nameless again.
+ */
+export const pushDeviceRename = (
+  server: string,
+  token: string,
+  id: number | string,
+  label: string | null,
+) => call<unknown>('push', { server, token, kind: 'rename', id: String(id), label });
+
+/** `DELETE /push/subscriptions/:id` — 204, and the device is not told. */
+export const pushDeviceForget = (server: string, token: string, id: number | string) =>
+  call<unknown>('push', { server, token, kind: 'remove', id: String(id) });
+
+/**
  * One `(subject, network)` credential, as `credential_to_json/1` renders it.
  *
  * The same row `/boot` is built from, which is why every settings write answers

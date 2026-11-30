@@ -11,6 +11,7 @@ import { ThemeGallery } from './ThemeGallery';
 import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
 import { DccAutoAcceptPane } from './DccAutoAcceptPane';
+import { PushDevicesPane } from './PushDevicesPane';
 import { IgnoreList } from './IgnoreList';
 import { AliasList } from './AliasList';
 import { PerformList } from './PerformList';
@@ -251,6 +252,14 @@ export function SettingsDialog({
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
+                  )
+                ) : preference.kind === 'pushDevices' ? (
+                  // REST, per account: the roster is what other devices
+                  // registered, and this page manages it rather than creating it.
+                  session ? (
+                    <PushDevicesPane server={session.server} token={session.token} />
+                  ) : (
+                    <p className="settings-note">{tr('shell.push.away')}</p>
                   )
                 ) : preference.kind === 'dccAutoAccept' ? (
                   // REST, per network, read when the page opens: the switch is
