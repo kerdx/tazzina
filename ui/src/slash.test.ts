@@ -204,6 +204,22 @@ describe('parseSlash', () => {
     });
   });
 
+  it('answers a bare /ban with the list, because that is where the masks are', () => {
+    // §2's `ban` row's own gap: the mask an `/unban` needs is readable with
+    // `/banlist`, and the two were not joined. The join is the shortest one —
+    // `/ban` with no argument asks the question its argument would answer.
+    expect(parseSlash('/ban', at)).toEqual({
+      kind: 'verb',
+      event: 'banlist',
+      payload: { channel: '#tazzina' },
+    });
+    // A conversation has no ban list: it says so instead of asking.
+    expect(parseSlash('/ban', { ...at, channel: 'pippo' })).toEqual({
+      kind: 'notice',
+      body: expect.stringMatching(/^Serve un canale/),
+    });
+  });
+
   it('expands a bare nick for ban and unban', () => {
     expect(parseSlash('/ban pippo', at)).toEqual({
       kind: 'verb',
@@ -263,7 +279,11 @@ describe('parseSlash', () => {
 
   it('says what is missing rather than sending a verb without arguments', () => {
     expect(parseSlash('/kick', at).kind).toBe('notice');
-    expect(parseSlash('/ban', at).kind).toBe('notice');
+    // `/ban` is the exception and it is not a hole: with no mask it asks for the
+    // list, which is a verb that *wants* no argument (`/banlist`) — the test above
+    // pins it, and the one that used to sit here said «notice» for a question that
+    // has a better answer.
+    expect(parseSlash('/unban', at).kind).toBe('notice');
     expect(parseSlash('/mode', at).kind).toBe('notice');
     expect(parseSlash('/', at).kind).toBe('notice');
   });

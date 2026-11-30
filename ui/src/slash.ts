@@ -153,11 +153,24 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       const reason = tail.slice(nick.length).replace(/^\s+/, '');
       return verb('kick', { channel: context.channel, nick, reason });
     }
-    case 'ban':
+    case 'ban': {
+      const mask = args[0];
+      if (!mask) {
+        // Bare `/ban` is the join between the two halves of §2's `ban` row: the
+        // masks an `/unban` needs are the ones the list holds, so the question
+        // «what is banned here?» is the useful thing an argument-less ban can do.
+        // A conversation has no ban list, and saying so is better than asking.
+        if (!context.channel.startsWith('#') && !context.channel.startsWith('&')) {
+          return { kind: 'notice', body: t('commands.needChannel') };
+        }
+        return verb('banlist', { channel: context.channel });
+      }
+      return verb('ban', { channel: context.channel, mask: maskOf(mask) });
+    }
     case 'unban': {
       const mask = args[0];
       if (!mask) return { kind: 'notice', body: t('commands.needMask', { word }) };
-      return verb(word, { channel: context.channel, mask: maskOf(mask) });
+      return verb('unban', { channel: context.channel, mask: maskOf(mask) });
     }
     case 'mode': {
       const modes = args[0];
