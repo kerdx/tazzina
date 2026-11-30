@@ -111,17 +111,24 @@ export function markRead(windows: GrappaWindow[], windowId: string): GrappaWindo
 }
 
 /**
- * The window you just left, marked as left.
+ * The room without a window, and without the rows it held.
  *
- * The `DELETE` is the confirmation: grappa answers `202`, drops the channel from
- * `/boot.channels` and sends no user-topic event for it. Waiting for a `part` row
- * leaves the window looking joined in a session that is not in it any more —
- * which is exactly what «esci dal canale» was doing.
+ * A channel you part is not a window any more. The transcript is not lost with
+ * it: grappa archives what you leave (`GET /networks/:slug/archive`), and that
+ * pane is where the reader goes to find it. Keeping the row as `state: 'left'`
+ * meant the list showed a window nothing could be written to, kept until the
+ * next cold boot — same action, two outcomes, and a reader reads the slower one
+ * as a bug.
  */
-export function markLeft(windows: GrappaWindow[], windowId: string): GrappaWindow[] {
-  return windows.map((window) =>
-    window.id === windowId ? { ...window, state: 'left', members: [], unread: 0 } : window,
-  );
+export function dropWindow(
+  windows: GrappaWindow[],
+  messages: Message[],
+  windowId: string,
+): { windows: GrappaWindow[]; messages: Message[] } {
+  return {
+    windows: windows.filter((window) => window.id !== windowId),
+    messages: messages.filter((message) => message.windowId !== windowId),
+  };
 }
 
 /**

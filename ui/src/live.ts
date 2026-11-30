@@ -286,6 +286,18 @@ function applyRow(
     modes?: string;
   };
 
+  // Our own PART ends the window, whoever typed it: the session is out of the
+  // channel, and grappa has archived it, so the row has no thread to be read in.
+  // Drawn as `state: 'left'` (the older rule) it stayed in the list — a window
+  // nothing can be written to — until the next cold boot dropped it `/boot`-wise.
+  if (row.kind === 'part' && nick !== null && row.sender === nick) {
+    return {
+      windows: windows.filter((window) => window.id !== target.id),
+      row: null,
+      changed: true,
+    };
+  }
+
   switch (row.kind) {
     case 'privmsg':
     case 'action': {
@@ -311,14 +323,6 @@ function applyRow(
       const who = meta.args?.[0] ?? row.sender;
       if (who && target.members.some((member) => member.nick === who)) {
         next.members = target.members.filter((member) => member.nick !== who);
-        changed = true;
-      }
-      // Your own PART: grappa drops the channel from `/boot.channels` and sends
-      // no user-topic event for it, so this row is the only signal that the
-      // window is one you are no longer in.
-      if (row.kind === 'part' && nick !== null && row.sender === nick) {
-        next.state = 'left';
-        next.members = [];
         changed = true;
       }
       break;

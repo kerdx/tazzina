@@ -45,8 +45,8 @@ import type { Answer } from './highlights';
 import { openSocket } from './socket';
 import {
   dropRow,
+  dropWindow,
   markClosed,
-  markLeft,
   markRead,
   newestId,
   nextCursor,
@@ -59,7 +59,7 @@ import {
   withUnread,
 } from './thread';
 import type { Connection } from './socket';
-import { DISPLAY_KEY, applyScales, readDisplay, serialiseDisplay } from './settings';
+import { DISPLAY_KEY, applyScales, neighbourOf, readDisplay, serialiseDisplay } from './settings';
 import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
 import type { Locale } from './i18n';
 import type { Display } from './settings';
@@ -1133,13 +1133,32 @@ export function App() {
           parsed.reason,
         )
           .then(() => {
-            say(window, t('commands.partAsked', { window: window.name }));
             // The 202 is the confirmation. The row may never come: a PART drops
-            // the channel from `/boot` and grappa sends no user-topic event.
+            // the channel from `/boot` and grappa sends no user-topic event, so
+            // the window goes now rather than at the next cold boot. Its rows go
+            // with it — the transcript is in the archive (`GET …/archive`), which
+            // is where the reader looks for a channel they left.
+            const landing = neighbourOf(latest.current.windows, window.id);
             setRoom((current) => ({
               ...current,
-              windows: markLeft(current.windows, window.id),
+              ...dropWindow(current.windows, current.messages, window.id),
             }));
+            // The three caches keyed by window id go with the window: a channel
+            // joined again later has the same id, and «niente più righe vecchie»
+            // or a cursor left over from this visit would be a lie about a window
+            // that is not the one you came back to.
+            historyAsked.current.delete(window.id);
+            cursors.current.delete(window.id);
+            setNoOlder((current) => {
+              if (!(window.id in current)) return current;
+              const next = { ...current };
+              delete next[window.id];
+              return next;
+            });
+            if (landing !== null) {
+              focusSeq.current += 1;
+              setFocus({ id: landing, seq: focusSeq.current });
+            }
           })
           .catch((problem: unknown) => {
             const text = problem instanceof Error ? problem.message : String(problem);
@@ -1221,11 +1240,17 @@ export function App() {
             say(window, t('app.partRefused', { window: window.name, text: outcome.text }));
             return;
           }
-          // The part went through and the join did not: the window is out, and
-          // saying so is the honest state until the wire says otherwise.
+          // The part went through and the join did not: the session is out of the
+          // channel, and the window stays only so the refusal can be read — in
+          // `failed`, which is what the menu reads to offer a plain JOIN instead
+          // of a rejoin that would part a channel we are not in.
           setRoom((current) => ({
             ...current,
-            windows: markLeft(current.windows, window.id),
+            windows: current.windows.map((candidate) =>
+              candidate.id === window.id
+                ? { ...candidate, state: 'failed', members: [] }
+                : candidate,
+            ),
           }));
           say(window, t('app.joinRefused', { channel: window.name, text: outcome.text }));
         });

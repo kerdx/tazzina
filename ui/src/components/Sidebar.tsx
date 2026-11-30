@@ -128,8 +128,6 @@ export function Sidebar({
         return tr('list.state.failed');
       case 'kicked':
         return tr('list.state.kicked');
-      case 'left':
-        return tr('list.state.left');
       default:
         return null;
     }

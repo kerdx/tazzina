@@ -239,3 +239,19 @@ export function groupByNetwork(windows: GrappaWindow[], order: Order): NetworkGr
       unread: list.reduce((total, window) => total + window.unread, 0),
     }));
 }
+
+/**
+ * The row a reader lands on when the window they were reading goes away.
+ *
+ * The one *above* it first, then the one below: a list is read downwards, so the
+ * neighbour you were closest to is the one before, and the last row of a list
+ * falls back downwards because there is nothing above it. Network windows are not
+ * rows — `Sidebar` leaves them out — so they are not candidates, and a room with
+ * nothing left answers `null` rather than an id that would focus nothing.
+ */
+export function neighbourOf(windows: GrappaWindow[], id: string): string | null {
+  const rows = windows.filter((window) => window.kind !== 'server');
+  const at = rows.findIndex((window) => window.id === id);
+  if (at < 0) return rows[0]?.id ?? null;
+  return rows[at - 1]?.id ?? rows[at + 1]?.id ?? null;
+}

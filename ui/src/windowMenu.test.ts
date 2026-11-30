@@ -22,7 +22,7 @@ describe('windowActions', () => {
   // a grey row would take away the only way back into a channel the server
   // dropped while the client still thought it was in.
   it('never offers a row that cannot be used', () => {
-    for (const state of ['joined', 'left', 'kicked', 'failed', 'pending', 'invited'] as const) {
+    for (const state of ['joined', 'kicked', 'failed', 'pending', 'invited'] as const) {
       const rows = windowActions(channel({ state }));
       expect(rows.length).toBe(2);
       for (const row of rows) expect(row).not.toHaveProperty('enabled');
@@ -34,7 +34,7 @@ describe('windowActions', () => {
     expect(inside[0].hint).toBeDefined();
     expect(inside[1].hint).toBeUndefined();
 
-    const outside = windowActions(channel({ state: 'left' }));
+    const outside = windowActions(channel({ state: 'kicked' }));
     expect(outside[0].hint).toBeUndefined();
     expect(outside[1].hint).toBeDefined();
     expect(outside[0].command).toBe('/join #tazzina');

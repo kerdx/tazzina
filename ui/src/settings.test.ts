@@ -3,6 +3,7 @@ import {
   DEFAULT_DISPLAY,
   applyScales,
   groupByNetwork,
+  neighbourOf,
   orderWindows,
   readDisplay,
   serialiseDisplay,
@@ -176,5 +177,29 @@ describe('groupByNetwork', () => {
       window_({ id: 'azzurra/#b', name: '#b', network: 'azzurra', unread: 2 }),
     ];
     expect(groupByNetwork(windows, 'alpha')[0].unread).toBe(5);
+  });
+});
+
+describe('neighbourOf', () => {
+  const rows = [
+    window_({ id: 'a', name: '#a' }),
+    window_({ id: 'b', name: '#b' }),
+    window_({ id: 'c', name: '#c' }),
+  ];
+
+  it('lands on the row above the one that went away', () => {
+    expect(neighbourOf(rows, 'c')).toBe('b');
+    expect(neighbourOf(rows, 'b')).toBe('a');
+  });
+
+  it('falls downwards at the top of the list, where there is nothing above', () => {
+    expect(neighbourOf(rows, 'a')).toBe('b');
+  });
+
+  it('never lands on a network window: it is not a row in the list', () => {
+    const room = [window_({ id: 'srv', name: '$server', kind: 'server' }), ...rows];
+    expect(neighbourOf(room, 'a')).toBe('b');
+    // …and with nothing left of the list at all, nothing is focused.
+    expect(neighbourOf([room[0]], 'srv')).toBeNull();
   });
 });

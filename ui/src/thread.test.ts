@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appendRow,
   dropRow,
-  markLeft,
+  dropWindow,
   markRead,
   newestId,
   oldestId,
@@ -94,12 +94,16 @@ describe('unread state', () => {
     expect(updated[1].unread).toBe(4);
   });
 
-  it('marks the window you left, and only that one', () => {
-    const left = markLeft([window_({ id: 'a' }), window_({ id: 'b' })], 'a');
-    expect(left[0].state).toBe('left');
-    expect(left[0].members).toEqual([]);
-    expect(left[0].unread).toBe(0);
-    expect(left[1].state).toBeUndefined();
+  it('drops the window you left, and its rows with it', () => {
+    const room = {
+      windows: [window_({ id: 'a' }), window_({ id: 'b' })],
+      messages: [said('1', 'a'), said('2', 'b')],
+    };
+    const after = dropWindow(room.windows, room.messages, 'a');
+    expect(after.windows.map((window) => window.id)).toEqual(['b']);
+    // The transcript is not thrown away anywhere: grappa archives what you
+    // leave, and the archive pane is where it is read.
+    expect(after.messages.map((message) => message.id)).toEqual(['2']);
   });
 
   it('clears exactly one window when it is opened', () => {

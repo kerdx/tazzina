@@ -363,7 +363,7 @@ describe('window state from the user topic', () => {
           e2e: false,
           lastActivity: '',
           members: [],
-          state: 'left' as const,
+          state: 'kicked' as const,
         },
       ],
       messages: [],
@@ -531,9 +531,11 @@ describe('window state from the user topic', () => {
 });
 
 describe('leaving a channel', () => {
-  it('marks the window out on your own part row, and forgets the members', () => {
+  it('takes the window away on your own part row, whoever typed it', () => {
     // There is no user-topic event for a PART: grappa drops the channel from
-    // `/boot.channels`, and the row is the only signal on the wire.
+    // `/boot.channels`, and the row is the only signal on the wire. The window
+    // goes with it — the transcript is in the archive (`GET …/archive`), and a
+    // row in the list you cannot write to is read as a window still joined.
     const applied = applyLive(
       {
         type: 'frame',
@@ -552,11 +554,38 @@ describe('leaving a channel', () => {
           },
         },
       } as unknown as LiveLine,
-      [room({ members: [{ nick: 'tazzina', mode: '@' }] })],
+      [room({ members: [{ nick: 'tazzina', mode: '@' }] }), room({ id: 'azzurra/#altro', name: '#altro' })],
       'tazzina',
     );
-    expect(applied.windows[0].state).toBe('left');
-    expect(applied.windows[0].members).toEqual([]);
+    expect(applied.windows.map((window) => window.name)).toEqual(['#altro']);
+    // The row has no thread to be read in, and no window to be filed under.
+    expect(applied.row).toBeNull();
+  });
+
+  it('leaves the window alone when somebody else parts', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'message',
+        payload: {
+          kind: 'message',
+          message: {
+            id: 71,
+            network: 'azzurra',
+            channel: '#tazzina',
+            server_time: 1795000000,
+            kind: 'part',
+            sender: 'Lucy',
+            body: null,
+            meta: {},
+          },
+        },
+      } as unknown as LiveLine,
+      [room({ members: [{ nick: 'tazzina', mode: '@' }, { nick: 'Lucy', mode: '' }] })],
+      'tazzina',
+    );
+    expect(applied.windows).toHaveLength(1);
+    expect(applied.windows[0].members.map((member) => member.nick)).toEqual(['tazzina']);
   });
 });
 
