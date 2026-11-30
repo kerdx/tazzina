@@ -85,6 +85,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
 | the vhost view is `GET/PUT /me/settings/vhost` with `{available: [{address, in_pool, granted, name}], selection}` — **one view for the whole identity**, not per network — and the `PUT` body is `{selection: [address, …]}` whose order is the order the server tries; an address outside the allowed set is a `403 forbidden_vhost` | `tests/live_vhost.rs`: reads, writes a selection, reads it back and restores the original | `rest::VhostView`/`VhostOption`, `vhost`/`vhost_set` in both shells, `VhostList.tsx` | `live_vhost.rs` |
 | the alias map is `GET/PUT /me/settings/aliases` with `{aliases: {name: expansion}}`, **one map for the whole identity**: the `PUT` replaces it (an empty map clears every alias, hence the `aliases` wrapper), and the server only normalises the shape (lower-cased name, trimmed expansion, a count cap). Expanding is the **client's** job, and tazzina does it in `alias.ts` with cicchetto's grammar: `$1`…`$9`, `$N-`, `$*`, the rest appended when there is no placeholder, depth cap 5, a cycle named in the error | `tests/live_aliases.rs`: an upper-case name and a padded expansion come back as `w` → `whois`, stored and not merely echoed | `rest::AliasMap`, `aliases`/`aliases_save` in both shells, `alias.ts`, `AliasList.tsx`, the expansion in `App.tsx::onSend` | `live_aliases.rs`, `alias.test.ts` |
+| the composer's history is the client's alone (`drafts.ts`): fifty lines per window, no immediate duplicate, up and down walk it only from the edge of the draft, and stepping past the newest returns the unsent draft | `drafts.test.ts` — the walk, the cap, the duplicate rule and the empty history | `drafts.ts`, `ChatPane.tsx` | `drafts.test.ts` |
 | a TOTP login is **two requests**: `POST /auth/login` answers **202** `{"two_factor_required": true, "challenge_token": "…"}` — no `error` field — and `POST /auth/totp/verify {"challenge_token": …, "code": …}` answers 200 `{token, subject}`. A wrong code is 401 `invalid_two_factor` **and burns the challenge** (a retry needs a fresh login), and the challenge is bound to the `x-grappa-client-id` of the login that asked: a verify under a different id answers 401 even with the right code | the local grappa with TOTP enrolled on the harness account (`POST /me/totp/enrollment` + `…/enrollment/confirm`, removed again with `DELETE /me/totp` so plain logins keep working); a relay that minted a fresh client id per request could never verify its own challenge | `rest::login_step` / `rest::totp_verify`, `rest::installation_id` (one id per shell process), the door's code step (`Onboarding.tsx`) | `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `doorError.test.ts` |
 | the shell is **not** where the memory is: a `target/debug` build sits at **~166 MB** of PSS with the door on screen and ~330 MB after a login (guscio 91, `WebKitWebProcess` 217, rete 19), against Firefox's 667 MB on the same account. **`WEBKIT_DISABLE_COMPOSITING_MODE=1` is not a lever**: 162 MB against 166 MB, noise | two throwaway instances of the same binary, 8 s each, PSS of the whole tree from `/proc/<pid>/smaps_rollup` | `thread.ts::THREAD_LIMIT` — the scrollback is the only thing we control that grows | `thread.test.ts` |
 
@@ -329,6 +330,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     `clamp(24px, 9vh, 80px)`) and `.door-panels` scrolls when the card passes the window — which
     is also what the folded help needs, since the page is exactly one viewport tall. The brand
     column now begins where the card begins, not 139px below it.
+36. **«Carica i precedenti» jumped to the newest line.** The effect that pins the thread to the
+    bottom ran on `messages.length`, which also grows when a page is *prepended* — so asking for
+    the rows above the ones being read threw the reader 50 rows forward. Fix: the effect reads a
+    `following` ref and does nothing when the reader has scrolled up; `jump-latest` is the one
+    way back, and it is also the only thing that re-arms the follow.
+37. **`memo` with a closure in the props is a `memo` that never fires.** `Row` is memoized so a
+    burst of twenty rows does not re-tokenize the four hundred above them — which only holds
+    while every prop is a stable identity: `onReply` takes the `Message` instead of being
+    `() => onReply(message)`, `Chat`'s `onChannel` is a `useCallback`, and its
+    `messages.filter(…)` is a `useMemo`. An inline arrow anywhere on that path turns the row
+    memo back into a full re-render of the thread, with no error to notice it by.
 
 
 
@@ -731,7 +743,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 75 tests: 69 core + 6 CLI; the nine live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 337 UI tests, 32 files
+npm --prefix ui test                         # 343 UI tests, 33 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch

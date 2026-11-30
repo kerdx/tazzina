@@ -18,6 +18,7 @@ import {
 import { MessageList } from './MessageList';
 import { RichText } from './RichText';
 import { complete } from '../complete';
+import { historyOf, recall, remember } from '../drafts';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
 
@@ -72,6 +73,10 @@ export function ChatPane({
 }: Props) {
   const tr = useT();
   const [draft, setDraft] = useState('');
+  /** Which recalled line is in the composer; `-1` is the reader's own draft. */
+  const [recalled, setRecalled] = useState(-1);
+  /** What this window already sent, surviving the pane's remount per switch. */
+  const [history, setHistory] = useState<string[]>(() => historyOf(window.id));
   const [reply, setReply] = useState<Message | null>(null);
   const [search, setSearch] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -132,6 +137,10 @@ export function ChatPane({
   const send = () => {
     if (draft.trim() === '') return;
     onSend(draft.trim());
+    // Remembered before the field is cleared: the line that just left is exactly
+    // the one the reader wants back when they press up.
+    setHistory(remember(window.id, draft));
+    setRecalled(-1);
     setDraft('');
     setReply(null);
   };
@@ -372,6 +381,9 @@ export function ChatPane({
             value={draft}
             onChange={(event) => {
               setDraft(event.target.value);
+              // Typing takes the composer back: the next arrow starts from what
+              // is being written, not from a line recalled before it.
+              setRecalled(-1);
               caret.current = event.target.selectionStart;
             }}
             onPaste={(event) => {
@@ -391,6 +403,35 @@ export function ChatPane({
                 event.preventDefault();
                 send();
                 return;
+              }
+              // Up and down walk what this window already sent, but only from
+              // the edge of the draft: inside a multi-line message the arrows
+              // still move the caret, and Shift is left to the field.
+              if (
+                (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+                !event.shiftKey &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey
+              ) {
+                const node = event.currentTarget;
+                const atEdge =
+                  event.key === 'ArrowUp'
+                    ? node.selectionStart === 0 && node.selectionEnd === 0
+                    : node.selectionStart === draft.length && node.selectionEnd === draft.length;
+                if (atEdge) {
+                  const walked = recall(history, recalled, event.key === 'ArrowUp' ? 'up' : 'down', draft);
+                  if (walked.text !== draft || walked.at !== recalled) {
+                    event.preventDefault();
+                    setDraft(walked.text);
+                    setRecalled(walked.at);
+                    requestAnimationFrame(() => {
+                      const end = walked.text.length;
+                      field.current?.setSelectionRange(end, end);
+                    });
+                    return;
+                  }
+                }
               }
               // Tab finishes the word under the caret and nothing else. When it
               // has no answer the key is left alone, so it keeps its own meaning
