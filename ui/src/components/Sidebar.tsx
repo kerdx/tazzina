@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import type { GrappaWindow, Message } from '../types';
 import { t, tc, useT } from '../i18n';
@@ -76,28 +76,38 @@ export function Sidebar({
     null,
   );
   const list = useRef<HTMLDivElement | null>(null);
-  const networks = ['*', ...Array.from(new Set(windows.map((window) => window.network)))];
   const needle = query.trim().toLowerCase();
-  const matching = windows.filter(
-    (window) => needle === '' || window.name.toLowerCase().includes(needle),
-  );
-  // In the grouped layout the tabs would filter a single column twice: the
-  // heading already says which network a row belongs to, so every network shows.
-  const visible =
-    layout === 'grouped'
-      ? orderWindows(matching, order)
-      : orderWindows(
-          matching.filter((window) => network === '*' || window.network === network),
-          order,
-        );
-  const pinned = visible.filter((window) => window.pinned);
-  const rest = visible.filter((window) => !window.pinned);
-  const groups = layout === 'grouped' ? groupByNetwork(matching, order) : [];
-
-  const unread = (name: string) =>
-    windows
-      .filter((window) => name === '*' || window.network === name)
-      .reduce((total, window) => total + window.unread, 0);
+  // Everything below is derived from a list the parent already holds, and the
+  // sidebar re-renders for every row that lands in any window. Sorting,
+  // grouping and re-filtering twenty windows when nothing but the clock changed
+  // is work nobody sees; the unread totals are one pass instead of one per tab.
+  const { networks, visible, pinned, rest, groups, unread } = useMemo(() => {
+    const matching = windows.filter(
+      (window) => needle === '' || window.name.toLowerCase().includes(needle),
+    );
+    // In the grouped layout the tabs would filter a single column twice: the
+    // heading already says which network a row belongs to, so every network shows.
+    const visible =
+      layout === 'grouped'
+        ? orderWindows(matching, order)
+        : orderWindows(
+            matching.filter((window) => network === '*' || window.network === network),
+            order,
+          );
+    const totals = new Map<string, number>();
+    for (const window of windows) {
+      totals.set(window.network, (totals.get(window.network) ?? 0) + window.unread);
+      totals.set('*', (totals.get('*') ?? 0) + window.unread);
+    }
+    return {
+      networks: ['*', ...Array.from(new Set(windows.map((window) => window.network)))],
+      visible,
+      pinned: visible.filter((window) => window.pinned),
+      rest: visible.filter((window) => !window.pinned),
+      groups: layout === 'grouped' ? groupByNetwork(matching, order) : [],
+      unread: (name: string) => totals.get(name) ?? 0,
+    };
+  }, [windows, needle, layout, network, order]);
 
   /**
    * The arrow keys walk the list.

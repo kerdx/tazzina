@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { GrappaWindow, Identity, Message } from '../types';
 import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
@@ -179,6 +179,19 @@ export function Chat({
   }, [joining, windows]);
 
   const active = windows.find((window) => window.id === activeId) ?? windows[0];
+  // The room is one flat array and this pane wants one window's rows: filtering
+  // inline rebuilt the array on every render — every keystroke in the composer,
+  // every badge that moved — and a fresh array defeats every memo downstream.
+  const activeRows = useMemo(
+    () => messages.filter((message) => message.windowId === active?.id),
+    [messages, active?.id],
+  );
+  // A stable identity for the `#channel` menu: `MessageList` is memoized, and an
+  // arrow built here would re-render every row on every parent render.
+  const openChannelMenu = useCallback(
+    (name: string, at: { x: number; y: number }) => setChannelAt({ name, at }),
+    [],
+  );
   // The panel is the member list: a conversation with one person has none, so
   // it gets no column at all rather than an empty one.
   const railVisible =
@@ -350,7 +363,7 @@ export function Chat({
           <ChatPane
             key={active.id}
             window={active}
-            messages={messages.filter((message) => message.windowId === active.id)}
+            messages={activeRows}
             note={note}
             theme={theme}
             onSend={(body) => onSend(active, body)}
@@ -362,7 +375,7 @@ export function Chat({
             onToggleInfo={() => setInfoOpen((value) => !value)}
             onNotice={(body) => onNotice(active, body)}
             onRefreshMembers={() => onRefreshMembers(active)}
-            onChannel={(name, at) => setChannelAt({ name, at })}
+            onChannel={openChannelMenu}
             completeWith={{
               nicks: active.members.map((member) => member.nick),
               channels: windows.filter((w) => w.kind === 'channel').map((w) => w.name),

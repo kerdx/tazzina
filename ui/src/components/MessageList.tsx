@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Message } from '../types';
 import { useT } from '../i18n';
@@ -54,17 +54,38 @@ export function MessageList({
   const tr = useT();
   const scroller = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
+  /** The same fact as `atBottom`, readable from an effect without re-running it. */
+  const following = useRef(true);
+  /**
+   * Which window the thread on screen belongs to.
+   *
+   * The follow flag is per channel: entering one must land on its newest line
+   * even if the reader was up in another one's scrollback a moment ago, and the
+   * pane keeps one `MessageList` across a switch.
+   */
+  const windowId = messages[0]?.windowId ?? '';
+  const shownWindow = useRef(windowId);
 
   const jump = () => {
     const node = scroller.current;
-    if (node) node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
+    if (!node) return;
+    following.current = true;
+    setAtBottom(true);
+    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' });
   };
 
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
+    if (shownWindow.current !== windowId) {
+      shownWindow.current = windowId;
+      following.current = true;
+    }
+    // A reader who scrolled up is reading, not waiting: the new line must not
+    // drag them back to the bottom. `jump-latest` is the way back.
+    if (!following.current) return;
     const toBottom = () => {
-      node.scrollTop = node.scrollHeight;
+      if (following.current) node.scrollTop = node.scrollHeight;
     };
     toBottom();
     const frame = requestAnimationFrame(toBottom);
@@ -74,7 +95,7 @@ export function MessageList({
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [messages.length]);
+  }, [messages.length, windowId]);
 
   // A theme switch changes bubble metrics, and the browser's scroll anchoring then
   // leaves the thread a few dozen pixels short of where it was — close enough to
@@ -109,7 +130,9 @@ export function MessageList({
         aria-live="polite"
         onScroll={(event) => {
           const node = event.currentTarget;
-          setAtBottom(node.scrollHeight - node.scrollTop - node.clientHeight < 80);
+          const near = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+          following.current = near;
+          setAtBottom(near);
         }}
       >
         <div className={messages.length === 0 ? 'thread is-empty' : 'thread'}>
@@ -155,7 +178,7 @@ export function MessageList({
                   <Row
                     message={message}
                     grouped={Boolean(grouped)}
-                    onReply={() => onReply(message)}
+                    onReply={onReply}
                     onChannel={onChannel}
                   />
                 )}
@@ -174,7 +197,15 @@ export function MessageList({
   );
 }
 
-function Row({
+/**
+ * One row of the thread.
+ *
+ * Memoized on purpose: a channel that keeps talking re-renders the list for
+ * every arrival, and the 400 rows above the new one have not changed. The props
+ * are therefore all stable identities — `onReply` takes the message instead of
+ * being a fresh closure per row, which is what `memo` compares.
+ */
+const Row = memo(function Row({
   message,
   grouped,
   onReply,
@@ -182,7 +213,7 @@ function Row({
 }: {
   message: Message;
   grouped: boolean;
-  onReply: () => void;
+  onReply: (message: Message) => void;
   onChannel?: (name: string, at: { x: number; y: number }) => void;
 }) {
   const tr = useT();
@@ -231,7 +262,12 @@ function Row({
         </span>
 
         <span className="bubble-actions">
-          <button type="button" onClick={onReply} aria-label={tr('list.reply')} title={tr('list.reply')}>
+          <button
+            type="button"
+            onClick={() => onReply(message)}
+            aria-label={tr('list.reply')}
+            title={tr('list.reply')}
+          >
             <ReplyIcon size={15} />
           </button>
           <button
@@ -246,7 +282,7 @@ function Row({
       </div>
     </div>
   );
-}
+});
 
 function AttachmentView({
   attachment,

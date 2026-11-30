@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { splitChannels } from '../channels';
 import { linkHref, linkLabel } from '../links';
@@ -56,7 +57,9 @@ function withChannels(text: string, onChannel?: Props['onChannel']) {
 }
 
 export function RichText({ text, onChannel }: Props) {
-  const pieces = text.split(PATTERN);
+  // Split once per text: a thread that re-renders because a row arrived must not
+  // re-tokenize the 400 rows above it.
+  const pieces = useMemo(() => text.split(PATTERN), [text]);
 
   return (
     <>
