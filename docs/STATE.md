@@ -78,6 +78,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `banlist` is `{network_id, channel, mode?}`; `mode` is a **type-A letter** and optional — absent means `b` — and the answer is `banlist_bundle` = `{channel, mode, entries:[{mask, setter?, set_ts?}]}`. A letter the network never published is refused with the token `unsupported_list_mode` | `wire.ex`/`router.ex` (`#376`/`#1251`), then the local grappa: `b` on `#prova` answered `mode: "b"` and no entries, `z` was refused | `command::Command::Banlist`, `command::ERROR_TOKENS`, `live.ts`, `App.tsx::answerRow` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
 | the highlight list answers on the **user topic**: `watchlist` `{action: list\|add\|del, pattern}` → `{patterns}` (the whole list) on the caller's own `ref`; `add` prepends, `del` answers `not_found` for a word that is not there | `tests/live_watchlist.rs`, run against the local grappa | `watchlist.rs`, `highlights.ts` | `live_watchlist.rs` |
 | an ignore entry is a **pair**: the same mask with two text patterns is two rules, the pattern rides the query on the `DELETE`, and removing nothing is a 200 `not_ignored` | `tests/live_ignores.rs` | `rest::ignore_*`, `IgnoreList.tsx` | `live_ignores.rs` |
+| `umode` is a push on the user topic, `{network_id, modes}`; the server turns it into `MODE own_nick …` and the answer is `umode_changed {network_id, modes: [letters]}` — the event names the network by id, never by slug | `tests/live_umode.rs`: `+i` sets, `-i` clears, both confirmed by the push | `command.rs::Umode`, `live.ts` | `live_umode.rs` |
 | a TOTP login is **two requests**: `POST /auth/login` answers **202** `{"two_factor_required": true, "challenge_token": "…"}` — no `error` field — and `POST /auth/totp/verify {"challenge_token": …, "code": …}` answers 200 `{token, subject}`. A wrong code is 401 `invalid_two_factor` **and burns the challenge** (a retry needs a fresh login), and the challenge is bound to the `x-grappa-client-id` of the login that asked: a verify under a different id answers 401 even with the right code | the local grappa with TOTP enrolled on the harness account (`POST /me/totp/enrollment` + `…/enrollment/confirm`, removed again with `DELETE /me/totp` so plain logins keep working); a relay that minted a fresh client id per request could never verify its own challenge | `rest::login_step` / `rest::totp_verify`, `rest::installation_id` (one id per shell process), the door's code step (`Onboarding.tsx`) | `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `doorError.test.ts` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
@@ -710,7 +711,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 71 tests: 65 core + 6 CLI; the two live tests are #[ignore]d
+cargo test                                   # 72 tests: 66 core + 6 CLI; the three live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
 npm --prefix ui test                         # 307 UI tests, 30 files
 npm --prefix ui run build                    # tsc --noEmit + vite
@@ -725,6 +726,7 @@ scripts/local-grappa.sh up | down | purge
 # the two live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)
