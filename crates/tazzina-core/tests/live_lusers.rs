@@ -57,7 +57,11 @@ async fn wait_for_lusers(frames: &mut ws::Stream) -> serde_json::Value {
         if payload.get("kind").and_then(|kind| kind.as_str()) != Some("lusers_bundle") {
             continue;
         }
-        if payload.get("total_users").and_then(|value| value.as_i64()).is_some() {
+        if payload
+            .get("total_users")
+            .and_then(|value| value.as_i64())
+            .is_some()
+        {
             return payload;
         }
     }
@@ -100,9 +104,12 @@ async fn the_lusers_verb_answers_with_the_networks_tally() {
     .expect("the socket upgrade was refused");
 
     let topic = event::user_topic(&user);
-    ws::send(&mut sink, &Frame::join(topic.clone(), json!({})).with_ref("join-1"))
-        .await
-        .expect("the join was refused");
+    ws::send(
+        &mut sink,
+        &Frame::join(topic.clone(), json!({})).with_ref("join-1"),
+    )
+    .await
+    .expect("the join was refused");
 
     ws::send(
         &mut sink,
@@ -136,7 +143,12 @@ async fn the_lusers_verb_answers_with_the_networks_tally() {
     // loop above and still be useless.
     let numbers = COUNTS
         .iter()
-        .filter(|field| bundle.get(**field).map(|value| value.is_i64() || value.is_u64()).unwrap_or(false))
+        .filter(|field| {
+            bundle
+                .get(**field)
+                .map(|value| value.is_i64() || value.is_u64())
+                .unwrap_or(false)
+        })
         .count();
     assert!(numbers > 0, "the tally carries numbers: {bundle}");
 }

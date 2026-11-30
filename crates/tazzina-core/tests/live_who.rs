@@ -89,9 +89,12 @@ async fn the_who_verb_answers_with_a_roster_of_objects() {
     .expect("the socket upgrade was refused");
 
     let topic = event::user_topic(&user);
-    ws::send(&mut sink, &Frame::join(topic.clone(), json!({})).with_ref("join-1"))
-        .await
-        .expect("the join was refused");
+    ws::send(
+        &mut sink,
+        &Frame::join(topic.clone(), json!({})).with_ref("join-1"),
+    )
+    .await
+    .expect("the join was refused");
 
     ws::send(
         &mut sink,
@@ -118,7 +121,10 @@ async fn the_who_verb_answers_with_a_roster_of_objects() {
         );
     }
     assert!(
-        first.get("hops").map(|hops| hops.is_u64() || hops.is_null()).unwrap_or(false),
+        first
+            .get("hops")
+            .map(|hops| hops.is_u64() || hops.is_null())
+            .unwrap_or(false),
         "`hops` is a number (or null): {first}"
     );
 }

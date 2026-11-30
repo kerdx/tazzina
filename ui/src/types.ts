@@ -5,7 +5,7 @@ export type WindowKind = 'channel' | 'dm';
  * windows that exist and are not in; `failed` and `kicked` are windows that were
  * in and are not; `joined` is the only state that carries traffic.
  */
-export type WindowState = 'pending' | 'joined' | 'failed' | 'invited' | 'kicked' | 'left';
+export type WindowState = 'pending' | 'joined' | 'failed' | 'invited' | 'kicked' | 'left' | 'closed';
 
 export interface Member {
   nick: string;

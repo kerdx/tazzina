@@ -73,6 +73,16 @@ describe('parseSlash', () => {
     expect(parseSlash('/rejoin parola', at)).toEqual({ kind: 'rejoin', key: 'parola' });
   });
 
+  it('closes the conversation it is typed in, or the one it names', () => {
+    // In a DM window the composer's "channel" is the peer's nick, so the bare
+    // word is enough — and the row that goes away is the server's.
+    expect(parseSlash('/close', { ...at, channel: 'pippo' })).toEqual({
+      kind: 'close',
+      nick: 'pippo',
+    });
+    expect(parseSlash('/close pluto', at)).toEqual({ kind: 'close', nick: 'pluto' });
+  });
+
   it('asks who is in the window, and how big the network is', () => {
     // `/who` is a set's question: the channel you type in is the default
     // target, and the field keeps the wire's name even for a mask.

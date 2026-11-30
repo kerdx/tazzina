@@ -29,7 +29,15 @@ export type Slash =
   /** The member list of the window you are typing in, written into its thread. */
   | { kind: 'names' }
   /** A NOTICE: same door as a message, one field apart (`notice_target`). */
-  | { kind: 'notify'; target: string; body: string };
+  | { kind: 'notify'; target: string; body: string }
+  /**
+   * Close a conversation, and the window with it — `/close [nick]`.
+   *
+   * A verb *and* a local edit: the row is the server's (`close_query_window`),
+   * so the window must go from every other client too, but the list this client
+   * draws has to stop showing it live in the same breath.
+   */
+  | { kind: 'close'; nick: string };
 
 export interface SlashContext {
   /** `/boot`'s numeric network id: the WS verbs are keyed by it, not by the slug. */
@@ -58,6 +66,7 @@ export const COMMANDS: readonly string[] = [
   'unban',
   'mode',
   'whois',
+  'close',
   'who',
   'whowas',
   'lusers',
@@ -147,6 +156,13 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       const [nick] = args;
       if (!nick) return { kind: 'notice', body: t('commands.needNick') };
       return verb('whois', { nick });
+    }
+    case 'close': {
+      // In a DM window the composer's "channel" IS the peer's nick, so the bare
+      // word closes the conversation you are looking at.
+      const nick = args[0] ?? context.channel;
+      if (nick === '') return { kind: 'notice', body: t('commands.needNick') };
+      return { kind: 'close', nick };
     }
     case 'who': {
       // A set, not a person: the channel is the default target, and anything

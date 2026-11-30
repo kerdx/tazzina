@@ -42,6 +42,7 @@ import type { Answer } from './highlights';
 import { openSocket } from './socket';
 import {
   dropRow,
+  markClosed,
   markLeft,
   markRead,
   newestId,
@@ -859,13 +860,24 @@ export function App() {
           ...blankWindow(window.network, nick),
           ...(id2 === undefined ? {} : { networkId: id2 }),
         };
+      if (known?.state === 'closed') {
+        // Reopening is the same request that opened it the first time: the
+        // window never left the list, the server's row did. Marking it live
+        // here is the client's half, and `/close` is where it comes off.
+        setRoom((current) => ({
+          ...current,
+          windows: current.windows.map((candidate) =>
+            candidate.id === id ? { ...candidate, state: 'joined' as const } : candidate,
+          ),
+        }));
+        onVerb(window, 'open_query_window', { target_nick: nick });
+      }
       if (!known) {
         setRoom((current) =>
           current.windows.some((candidate) => candidate.id === id)
             ? current
             : { ...current, windows: [...current.windows, target] },
-        );
-        // The relay joined topics at connect time: without this line a new
+        );        // The relay joined topics at connect time: without this line a new
         // window's scrollback would never be carried.
         connection.current?.send(
           JSON.stringify({ type: 'open', network: window.network, window: nick }),
@@ -1007,6 +1019,15 @@ export function App() {
             const text = problem instanceof Error ? problem.message : String(problem);
             say(window, t('app.partRefused', { window: window.name, text }));
           });
+        return;
+      }
+      if (parsed.kind === 'close') {
+        // The server's row goes first: a window closed only here would come
+        // back on the next `query_windows_list` — every client's list is the
+        // same list.
+        onVerb(window, 'close_query_window', { target_nick: parsed.nick });
+        say(window, t('commands.closeAsked', { nick: parsed.nick }));
+        setRoom((current) => ({ ...current, windows: markClosed(current.windows, window.id) }));
         return;
       }
       if (parsed.kind === 'decline') {

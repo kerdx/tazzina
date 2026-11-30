@@ -18,7 +18,7 @@ import type { GrappaWindow } from './types';
  */
 export interface WindowAction {
   /** The row this is, and the slash command it stands for. */
-  id: 'join' | 'rejoin' | 'part';
+  id: 'join' | 'rejoin' | 'part' | 'close' | 'query';
   label: string;
   /** What the composer would have sent, had the reader typed it. */
   command: string;
@@ -28,6 +28,29 @@ export interface WindowAction {
 }
 
 export function windowActions(window: GrappaWindow): WindowAction[] {
+  if (window.kind === 'dm') {
+    // A conversation has no PART, so it has no "out and back in" either: the
+    // one thing a DM window can do is stop being a live one. A closed window
+    // keeps its scrollback and offers the way back (`/query` reopens it, and
+    // the server holds the row again).
+    return window.state === 'closed'
+      ? [
+          {
+            id: 'query' as const,
+            label: t('list.menu.reopen'),
+            command: `/query ${window.name}`,
+          },
+        ]
+      : [
+          {
+            id: 'close' as const,
+            label: t('list.menu.close'),
+            command: '/close',
+            danger: true,
+            hint: t('list.menu.closeHint'),
+          },
+        ];
+  }
   if (window.kind !== 'channel') return [];
   const out = window.state === 'left' || window.state === 'kicked';
   return [

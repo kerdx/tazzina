@@ -54,7 +54,16 @@ describe('windowActions', () => {
     );
   });
 
-  it('has nothing to say about a conversation with one person', () => {
-    expect(windowActions(channel({ kind: 'dm', name: 'pippo' }))).toEqual([]);
+  // A conversation has no PART, so the one thing its menu can do is close the
+  // conversation — the server's row, not just this client's window.
+  it('closes a conversation, and offers the way back into a closed one', () => {
+    const open = windowActions(channel({ kind: 'dm', name: 'pippo' }));
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ id: 'close', command: '/close', danger: true });
+    // A closed conversation keeps its scrollback and reopens with the same
+    // request that created it.
+    const closed = windowActions(channel({ kind: 'dm', name: 'pippo', state: 'closed' }));
+    expect(closed).toHaveLength(1);
+    expect(closed[0]).toMatchObject({ id: 'query', command: '/query pippo' });
   });
 });

@@ -127,16 +127,10 @@ pub enum Command {
     /// `/WHOIS nick` — an answer, not an effect: it comes back as one
     /// `whois_bundle` event on the user topic, which is why the payload carries
     /// no channel and no source window.
-    Whois {
-        network: i64,
-        nick: String,
-    },
+    Whois { network: i64, nick: String },
     /// `whowas`: the same question about a nick that is gone. One field fewer
     /// than `whois` — no `server`, no `source` (`do_handle_in("whowas", …)`).
-    Whowas {
-        network: i64,
-        nick: String,
-    },
+    Whowas { network: i64, nick: String },
     /// `banlist`: one of the channel's type-A list modes. `mode` is the letter
     /// and it is OPTIONAL (#1251): absent means `b`, the list every ircd has and
     /// what a client that never heard of the field asks for.
@@ -149,19 +143,13 @@ pub enum Command {
     /// verb at all — `Grappa.QueryWindows` keeps the row, so the window
     /// outlives the client that drew it and comes back in every other client's
     /// `query_windows_list`. `target_nick`, not `nick`: the server's spelling.
-    OpenQuery {
-        network: i64,
-        nick: String,
-    },
+    OpenQuery { network: i64, nick: String },
     /// `who`: an answer like `whois`, but about a **set** — a channel's roster
     /// or everyone matching a nick/host mask. The wire keeps the key `channel`
     /// even when the value is a mask: `do_handle_in("who", %{"channel" => …})`
     /// validates it as `:who_target` (#221/#540) and cic has always spelled it
     /// that way, so the odd name is the protocol's, not a mistake here.
-    Who {
-        network: i64,
-        target: String,
-    },
+    Who { network: i64, target: String },
     /// `lusers`: the network's own tally, twelve integers wide. `mask` and
     /// `server` are the optional positional arguments of `/LUSERS <mask>
     /// [<server>]`; the server refuses a server with no mask — a positional
@@ -175,10 +163,11 @@ pub enum Command {
     /// `MODE own_nick +i` (`do_handle_in("umode", …)`). Not a channel and not a
     /// window: the answer is `umode_changed` on the user topic, so a client that
     /// wants to know what it set asks nothing and waits.
-    Umode {
-        network: i64,
-        modes: String,
-    },
+    Umode { network: i64, modes: String },
+    /// `close_query_window`: the other half of [`Command::OpenQuery`]. The
+    /// server drops its row, so the conversation stops coming back in every
+    /// client's `query_windows_list` — a window drawn only here would return.
+    CloseQuery { network: i64, nick: String },
     /// The escape hatch: one line of IRC, handed to the server verbatim.
     Raw { network: i64, line: String },
 }
@@ -199,6 +188,7 @@ impl Command {
             Command::Whowas { .. } => "whowas",
             Command::Banlist { .. } => "banlist",
             Command::OpenQuery { .. } => "open_query_window",
+            Command::CloseQuery { .. } => "close_query_window",
             Command::Who { .. } => "who",
             Command::Lusers { .. } => "lusers",
             Command::Umode { .. } => "umode",
@@ -317,6 +307,11 @@ impl Command {
                 "network_id": network,
                 "target_nick": nick,
             }),
+            // The same field as the open: one conversation, one name.
+            Command::CloseQuery { network, nick } => json!({
+                "network_id": network,
+                "target_nick": nick,
+            }),
             Command::Who { network, target } => json!({
                 "network_id": network,
                 // `channel`, even for a mask: the frame `pushWho` has always
@@ -360,6 +355,7 @@ impl Command {
             | Command::Whowas { network, .. }
             | Command::Banlist { network, .. }
             | Command::OpenQuery { network, .. }
+            | Command::CloseQuery { network, .. }
             | Command::Who { network, .. }
             | Command::Lusers { network, .. }
             | Command::Umode { network, .. }
@@ -385,6 +381,7 @@ impl Command {
             Command::Whois { .. }
             | Command::Whowas { .. }
             | Command::OpenQuery { .. }
+            | Command::CloseQuery { .. }
             // A who names a target that is only sometimes a window (a mask is
             // not), and lusers names a network: neither draws its row, the
             // answer lands where the asker was.
@@ -484,6 +481,10 @@ pub fn from_json(value: &Value) -> Option<Command> {
             mode: text("mode").filter(|letter| letter.chars().count() == 1),
         },
         "open_query_window" => Command::OpenQuery {
+            network,
+            nick: text("target_nick")?,
+        },
+        "close_query_window" => Command::CloseQuery {
             network,
             nick: text("target_nick")?,
         },
@@ -695,6 +696,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_closed_query_is_the_open_one_with_the_other_verb() {
+        // The frame `pushCloseQuery` builds: the same two fields, and the row
+        // it deletes is the server's, so every other client stops seeing it.
+        let line = json!({"type": "verb", "event": "close_query_window", "network": 3,
+                          "payload": {"target_nick": "alice"}});
+        let command = from_json(&line).expect("close_query_window is a verb");
+        assert_eq!(command.event(), "close_query_window");
+        assert_eq!(
+            command.payload(),
+            json!({"network_id": 3, "target_nick": "alice"})
+        );
+        assert_eq!(command.channel(), None);
+        let empty = json!({"type": "verb", "event": "close_query_window", "network": 3,
+                           "payload": {}});
+        assert_eq!(from_json(&empty), None);
+    }
+
     fn op() -> Command {
         Command::Grant {
             network: 3,
@@ -836,7 +855,11 @@ mod tests {
                            "payload": {"channel": "#c", "text": null}});
         assert_eq!(
             from_json(&clear),
-            Some(Command::Topic { network: 2, channel: "#c".into(), text: None })
+            Some(Command::Topic {
+                network: 2,
+                channel: "#c".into(),
+                text: None
+            })
         );
         let kick = json!({"type": "verb", "event": "kick", "network": 2,
                           "payload": {"channel": "#c", "nick": "pippo"}});
@@ -853,7 +876,8 @@ mod tests {
 
     #[test]
     fn a_control_line_the_webview_may_not_send_is_refused() {
-        let raw = json!({"type": "verb", "event": "raw", "network": 1, "payload": {"line": "JOIN #x"}});
+        let raw =
+            json!({"type": "verb", "event": "raw", "network": 1, "payload": {"line": "JOIN #x"}});
         assert_eq!(from_json(&raw), None);
         let invite = json!({"type": "verb", "event": "invite", "network": 1,
                             "payload": {"channel": "#x", "nick": "a"}});

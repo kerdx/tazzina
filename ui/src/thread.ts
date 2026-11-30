@@ -121,6 +121,17 @@ export function markLeft(windows: GrappaWindow[], windowId: string): GrappaWindo
 }
 
 /**
+ * A conversation closed by hand: the window stays (its scrollback is worth
+ * reading) but it is no longer a live one. `closed`, not `left`: a DM has no
+ * PART, and the row that went away was the server's (`close_query_window`).
+ */
+export function markClosed(windows: GrappaWindow[], windowId: string): GrappaWindow[] {
+  return windows.map((window) =>
+    window.id === windowId ? { ...window, state: 'closed', members: [], unread: 0 } : window,
+  );
+}
+
+/**
  * Whether a page was the last one.
  *
  * The server answers with fewer rows than asked for when the scrollback runs
