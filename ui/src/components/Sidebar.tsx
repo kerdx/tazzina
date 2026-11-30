@@ -169,7 +169,7 @@ export function Sidebar({
           setMenu({ window, at: { x: event.clientX, y: event.clientY } });
         }}
       >
-        <Avatar name={window.name} size={32} presence={window.presence ?? null} />
+        <Avatar name={window.name} size={30} presence={window.presence ?? null} />
         <span className="chat-row-main">
           <span className="chat-row-head">
             <span className="chat-row-name">

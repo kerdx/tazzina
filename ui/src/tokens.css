@@ -473,7 +473,7 @@
   /* One two-line conversation row. Density comes from this and from the avatar,
      never from the type: the 11px tertiary ink used to get there is already at
      the floor of what passes AA. */
-  --row: 52px;
+  --row: 48px;
   --sidebar: 400px;
   --rail: 340px;
   --header: 56px;
