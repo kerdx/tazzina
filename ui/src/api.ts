@@ -1,5 +1,6 @@
 import type { WireBoot, WireRow } from './boot';
 import type { DisplayPrefs } from './displayPrefs';
+import type { PasskeyAssertionWire, PasskeyOptionsWire } from './passkeys';
 
 export interface Probe {
   server: string;
@@ -19,12 +20,20 @@ export interface LoginReply {
    * with `totpVerify`.
    */
   challenge_token?: string;
+  /**
+   * Present instead of `challenge_token` when the account's second factor is a
+   * **passkey**: grappa's 202 carries `passkey_options`, the same options
+   * `POST /auth/passkeys/options` hands out. The assertion goes to
+   * `passkeySecondFactor`, not to `totpVerify`.
+   */
+  passkey_options?: PasskeyOptionsWire;
 }
 
 /** One step of the sign-in: the token, or a challenge waiting for its code. */
 export type LoginStep =
   | { kind: 'ok'; reply: LoginReply }
-  | { kind: 'totp'; challengeToken: string };
+  | { kind: 'totp'; challengeToken: string }
+  | { kind: 'passkey'; options: PasskeyOptionsWire };
 
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -86,6 +95,9 @@ export const login = async (
 ): Promise<LoginStep> => {
   const reply = await call<LoginReply>('login', { server, identifier, password }, signal);
   if (reply.challenge_token) return { kind: 'totp', challengeToken: reply.challenge_token };
+  // A passkey second factor is the same 202 with options instead of a token: the
+  // door runs the ceremony and comes back through `passkeySecondFactor`.
+  if (reply.passkey_options) return { kind: 'passkey', options: reply.passkey_options };
   return { kind: 'ok', reply };
 };
 
@@ -96,6 +108,63 @@ export const totpVerify = (
   code: string,
   signal?: AbortSignal,
 ) => call<LoginReply>('totp_verify', { server, challenge_token: challengeToken, code }, signal);
+
+/**
+ * `POST /auth/passkeys/options` — the WebAuthn options for a **passwordless**
+ * account.
+ *
+ * Every identifier that is not passwordless gets the same `401
+ * invalid_credentials` a wrong password gets, so this door cannot be asked which
+ * nicks have a passkey. Every call is counted and rate-limited: the abuse is
+ * allocating challenges that only a completed ceremony reclaims.
+ */
+export const passkeyOptions = async (
+  server: string,
+  identifier: string,
+  signal?: AbortSignal,
+): Promise<PasskeyOptionsWire> => {
+  const reply = await call<{ options: PasskeyOptionsWire }>(
+    'passkey_options',
+    { server, identifier },
+    signal,
+  );
+  return reply.options;
+};
+
+/**
+ * `POST /auth/passkeys/verify` — passwordless login: the assertion in, the login
+ * envelope out.
+ *
+ * The one wire fact worth repeating here: an assertion whose `challenge_id` the
+ * server never issued is a clean `401 invalid_two_factor`, but one posted with
+ * **no** `challenge_id` is a `500` — `WebAuthnChallengeStore.take/2` has no clause
+ * for `nil` and the raise escapes (`docs/STATE.md` §3). So the assertion always
+ * carries the id it was minted with, and a failure here is reported as words, not
+ * as a code to look up.
+ */
+export const passkeyVerify = (
+  server: string,
+  assertion: PasskeyAssertionWire,
+  signal?: AbortSignal,
+) => call<LoginReply>('passkey_verify', { server, assertion }, signal);
+
+/** `POST /auth/passkeys/second-factor` — the passkey half of a two-step login. */
+export const passkeySecondFactor = (
+  server: string,
+  assertion: PasskeyAssertionWire,
+  signal?: AbortSignal,
+) => call<LoginReply>('passkey_second_factor', { server, assertion }, signal);
+
+/**
+ * `POST /auth/passkeys/recover` — a lost authenticator, replaced by a recovery
+ * code. The code is **spent by use**, so the door says so before it calls this.
+ */
+export const passkeyRecover = (
+  server: string,
+  identifier: string,
+  recoveryCode: string,
+  signal?: AbortSignal,
+) => call<LoginReply>('passkey_recover', { server, identifier, recovery_code: recoveryCode }, signal);
 
 /**
  * `POST /auth/share/consume` — a share link redeemed for a session.

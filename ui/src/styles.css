@@ -3178,6 +3178,39 @@ kbd {
   }
 }
 
+/* The two ways in that are not a password, under the one that is: a link-weight
+   button each, with the sentence that says what the device will ask for. Offered
+   only where a ceremony can run, so their absence is a fact about the origin and
+   not a hidden feature. */
+.door-passkey {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: center;
+  margin-top: var(--space-2);
+}
+
+.door-passkey small {
+  font-size: var(--font-11);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  text-align: center;
+  max-width: 46ch;
+}
+
+/* The recovery half takes the room of the whole block: the sentence, the field,
+   the note about the code being spent, and the way back — in that order, because
+   the note has to be read before the button. */
+.door-passkey-recovery {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  text-align: left;
+}
+
+.door-passkey-recovery small {
+  text-align: left;
+}
+
 /* The wait, under the action that started it: names the host so a long silence
    still says which server is being asked, and keeps the way out in reach. */
 .door-wait {

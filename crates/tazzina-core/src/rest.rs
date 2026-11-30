@@ -135,6 +135,15 @@ pub struct Login {
 pub enum LoginStep {
     Done(Login),
     Totp { challenge_token: String },
+    /// The second factor is a **passkey**, not a code: the answer carries the
+    /// WebAuthn options instead of a challenge token, and the assertion is posted to
+    /// `/auth/passkeys/second-factor` (`auth_controller.ex`, `passkey_second_factor/2`).
+    ///
+    /// The options are kept as the [`Value`] the server sent, not decoded into a
+    /// struct: they are the browser's `PublicKeyCredentialRequestOptions` with
+    /// base64url strings, and a client that re-shaped them would be inventing a
+    /// second format for the same thing.
+    Passkey { options: Value },
 }
 
 /// One per-key setting of `/me/settings/*`, with both of its spellings.
@@ -838,6 +847,14 @@ fn login_step_of(value: Value) -> Result<LoginStep, RestError> {
                 challenge_token: challenge_token.to_string(),
             });
         }
+        // No challenge token and options present: the second factor is a passkey. A
+        // reply with neither is not a step this client knows, and the error below
+        // says so rather than pretending the login finished.
+        if let Some(options) = value.get("passkey_options") {
+            return Ok(LoginStep::Passkey {
+                options: options.clone(),
+            });
+        }
     }
     if value.get("error").is_some() {
         return Err(RestError::Api(ApiError {
@@ -1010,12 +1027,14 @@ impl Rest {
             LoginStep::Done(login) => Ok(login),
             // A TOTP account is not a refusal: it is a second question, and a
             // caller that cannot ask it gets the code, not a parsed-away body.
-            LoginStep::Totp { .. } => Err(RestError::Api(ApiError {
-                status: 202,
-                code: Some("two_factor_required".to_string()),
-                retry_after_ms: None,
-                body: serde_json::json!({"error": "two_factor_required"}),
-            })),
+            LoginStep::Totp { .. } | LoginStep::Passkey { .. } => {
+                Err(RestError::Api(ApiError {
+                    status: 202,
+                    code: Some("two_factor_required".to_string()),
+                    retry_after_ms: None,
+                    body: serde_json::json!({"error": "two_factor_required"}),
+                }))
+            }
         }
     }
 
@@ -1044,6 +1063,70 @@ impl Rest {
             .await?;
         // A non-2xx is already an `ApiError` out of `finish`; a 2xx without a
         // token is not a login reply, and `from_value` says so.
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /auth/passkeys/options` — `{identifier}`, answered with the WebAuthn
+    /// options for a **passwordless** account: `{challenge_id, public_key:
+    /// {challenge, rp_id, timeout, user_verification, allow_credentials?}}`, the
+    /// inner object in W3C *snake_case* rather than the browser's camelCase.
+    ///
+    /// Only passwordless accounts answer: every other identifier is a
+    /// `invalid_credentials`, deliberately identical to a wrong password — this door
+    /// must not tell an attacker which nicks have a passkey. Every call is counted,
+    /// not just the failures, because the abuse here is allocation.
+    pub async fn passkey_options(&self, identifier: &str) -> Result<Value, RestError> {
+        self.post_value(
+            "/auth/passkeys/options",
+            serde_json::json!({ "identifier": identifier }),
+        )
+        .await
+    }
+
+    /// `POST /auth/passkeys/verify` — the assertion `navigator.credentials.get`
+    /// produced, answered with the login envelope.
+    ///
+    /// The body is **grappa's flat snake_case**, not the W3C JSON of a
+    /// `PublicKeyCredential`: `{challenge_id, raw_id, authenticator_data,
+    /// client_data_json, signature, user_handle}`, base64url, where `challenge_id`
+    /// is the id that came back with the options (`webauthn.ex`, `authenticate/3`).
+    /// Rebuilding that from the browser's camelCase credential is
+    /// `ui/src/passkeys.ts`'s job; this client carries the result and does not look
+    /// inside it.
+    ///
+    /// `challenge_id` is also the field the ceremony store keys on, and its absence
+    /// is a **500** rather than a refusal (`take/2` has no clause for `nil`); an
+    /// unknown id is a clean `401 invalid_two_factor`. Measured, `docs/STATE.md` §3.
+    pub async fn passkey_verify(&self, assertion: Value) -> Result<Login, RestError> {
+        let value = self.post_value("/auth/passkeys/verify", assertion).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /auth/passkeys/second-factor` — the same assertion, for an account whose
+    /// second factor is a passkey rather than a TOTP code.
+    pub async fn passkey_second_factor(&self, assertion: Value) -> Result<Login, RestError> {
+        let value = self
+            .post_value("/auth/passkeys/second-factor", assertion)
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /auth/passkeys/recover` — `{identifier, recovery_code}`, the way back in
+    /// for a passwordless account that lost its authenticator.
+    ///
+    /// A recovery code is spent by use, so a caller that gets this wrong burns one —
+    /// the copy in front of the button has to say so.
+    pub async fn passkey_recover(
+        &self,
+        identifier: &str,
+        recovery_code: &str,
+    ) -> Result<Login, RestError> {
+        let value = self
+            .post_value(
+                "/auth/passkeys/recover",
+                serde_json::json!({ "identifier": identifier, "recovery_code": recovery_code }),
+            )
+            .await?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2829,8 +2912,29 @@ mod tests {
         .unwrap();
         match step {
             LoginStep::Totp { challenge_token } => assert_eq!(challenge_token, "SFMyNTY.challenge"),
-            LoginStep::Done(_) => panic!("a 202 with two_factor_required is not a login"),
+            _ => panic!("a 202 with a challenge_token is a TOTP step"),
         }
+        // The same 202 for an account whose second factor is a passkey: the options
+        // ride in place of the token (`auth_controller.ex`, the `passkey_options`
+        // branch) and are carried through untouched.
+        let step = login_step_of(serde_json::json!({
+            "two_factor_required": true,
+            "passkey_options": {
+                "challenge_id": "ch-1",
+                "public_key": {"challenge": "aGk", "rp_id": "example.org"}
+            }
+        }))
+        .unwrap();
+        match step {
+            LoginStep::Passkey { options } => {
+                assert_eq!(options["challenge_id"], "ch-1");
+                assert_eq!(options["public_key"]["rp_id"], "example.org");
+            }
+            _ => panic!("a 202 with passkey_options is a passkey step"),
+        }
+        // Neither token nor options is not a step this client knows: pretending the
+        // login finished would ask for a password nobody has.
+        assert!(login_step_of(serde_json::json!({"two_factor_required": true})).is_err());
         // A 200 after /auth/totp/verify is an ordinary login reply.
         let step = login_step_of(serde_json::json!({
             "token": "t",

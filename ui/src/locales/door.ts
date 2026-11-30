@@ -94,6 +94,26 @@ export const it = {
   'door.totpSubmit': 'Verifica e entra',
   'door.totpVerifying': 'Verifico il codice…',
   'door.totpBack': 'Indietro',
+  'door.passkeySubmit': 'Accedi con una passkey',
+  'door.passkeyNote':
+    'Serve una connessione sicura e una passkey registrata su questo server per questo account: il dispositivo chiede l’impronta, il volto o il PIN, e la password non viaggia.',
+  'door.passkeyRecover': 'Ho perso la passkey',
+  'door.passkeyRecoverAsk':
+    'Inserisci un codice di recupero: è la via d’ingresso che il server ha preparato per un account senza password.',
+  'door.passkeyRecoverCode': 'Codice di recupero',
+  'door.passkeyRecoverNote':
+    'Il codice viene consumato dall’uso: se lo sbagli ne serve un altro, e li genera chi amministra il tuo grappa.',
+  'door.passkeyRecoverSubmit': 'Recupera l’accesso',
+  'door.passkeyRecoverBack': 'Torna alla password',
+  'door.passkeyRecoveryMissing': 'Inserisci il codice di recupero.',
+  'door.errorPasskeyUnsupported':
+    'Questo ambiente non ha WebAuthn: le passkey vogliono una connessione sicura (https) e un browser che le supporti. Entra con la password.',
+  'door.errorPasskeyOrigin':
+    'La passkey di {host} non si può usare da qui: il browser accetta una credenziale solo se questa pagina sta sullo stesso dominio del server. Entra con la password, o servi tazzina dallo stesso dominio del grappa.',
+  'door.errorPasskey':
+    'La passkey non è andata a buon fine. Se il dispositivo non ne ha una per {host}, entra con la password.',
+  'door.errorPasskeyRecovery':
+    'Codice di recupero non valido, oppure l’account non è senza password. Se il server ha risposto, il codice è stato consumato: serve il prossimo.',
 } as const;
 
 export const en: Record<keyof typeof it, string> = {
@@ -190,6 +210,26 @@ export const en: Record<keyof typeof it, string> = {
   'door.totpSubmit': 'Verify and sign in',
   'door.totpVerifying': 'Verifying the code…',
   'door.totpBack': 'Back',
+  'door.passkeySubmit': 'Sign in with a passkey',
+  'door.passkeyNote':
+    'Needs a secure connection and a passkey for this account on this server: the device asks for your fingerprint, face or PIN, and the password never travels.',
+  'door.passkeyRecover': 'I lost the passkey',
+  'door.passkeyRecoverAsk':
+    'Enter a recovery code: it is the way in the server prepared for an account without a password.',
+  'door.passkeyRecoverCode': 'Recovery code',
+  'door.passkeyRecoverNote':
+    'The code is spent by use: if you get it wrong you need the next one, and whoever administers your grappa generates them.',
+  'door.passkeyRecoverSubmit': 'Recover access',
+  'door.passkeyRecoverBack': 'Back to the password',
+  'door.passkeyRecoveryMissing': 'Enter the recovery code.',
+  'door.errorPasskeyUnsupported':
+    'This environment has no WebAuthn: passkeys need a secure connection (https) and a browser that supports them. Sign in with the password.',
+  'door.errorPasskeyOrigin':
+    'The passkey for {host} cannot be used from here: a browser accepts a credential only if this page is on the same domain as the server. Sign in with the password, or serve tazzina from the grappa\'s own domain.',
+  'door.errorPasskey':
+    'The passkey did not go through. If this device has none for {host}, sign in with the password.',
+  'door.errorPasskeyRecovery':
+    'Recovery code not valid, or the account is not passwordless. If the server answered, the code has been spent: you need the next one.',
 };
 
 export const door = { it, en };

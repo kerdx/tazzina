@@ -2,8 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Display } from '../settings';
 import type { Identity } from '../types';
-import { boot, login, me, probe, shareConsume, totpVerify } from '../api';
+import {
+  boot,
+  login,
+  me,
+  passkeyOptions,
+  passkeyRecover,
+  passkeySecondFactor,
+  passkeyVerify,
+  probe,
+  shareConsume,
+  totpVerify,
+} from '../api';
 import type { LoginReply } from '../api';
+import { passkeysAvailable, runCeremony } from '../passkeys';
+import type { PasskeyOptionsWire } from '../passkeys';
 import { conversationsFromBoot } from '../boot';
 import { tokenOfLink } from '../share';
 import { topicUserOf } from '../identity';
@@ -108,7 +121,7 @@ export function Onboarding({
   // The field that stopped the login, named while it is still empty: a caret
   // that jumps is the right ending, but silence is not an answer.
   const [missing, setMissing] = useState<
-    'address' | 'identifier' | 'secret' | 'code' | 'link' | null
+    'address' | 'identifier' | 'secret' | 'code' | 'link' | 'recovery' | null
   >(null);
   const [connecting, setConnecting] = useState(false);
   // A TOTP account: the login answered 202 with a challenge, and the door is
@@ -116,6 +129,12 @@ export function Onboarding({
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
+  // A passkey account: the second question is asked to the device, not typed. The
+  // door offers «Accedi con una passkey» only where a ceremony can run at all, and
+  // the recovery code is the way back in when the authenticator is gone — the one
+  // field on this screen whose value is spent by pressing the button.
+  const [recovering, setRecovering] = useState(false);
+  const [recovery, setRecovery] = useState('');
   // A share link: the second way in that is not a credential of your own. The
   // token travels in the URL's **fragment** (`share_token_controller.ex` says
   // why: a fragment is the one part a browser never sends), so what the reader
@@ -136,6 +155,7 @@ export function Onboarding({
   const identifierInput = useRef<HTMLInputElement | null>(null);
   const secretInput = useRef<HTMLInputElement | null>(null);
   const codeInput = useRef<HTMLInputElement | null>(null);
+  const recoveryInput = useRef<HTMLInputElement | null>(null);
 
   const normalise = (value: string) => value.trim().replace(/\/+$/, '');
   const addressBad = problem !== null && blamesAddress(problem);
@@ -143,6 +163,7 @@ export function Onboarding({
   const identifierMissing = missing === 'identifier' && identifier.length === 0;
   const secretMissing = missing === 'secret' && secret.length === 0;
   const codeMissing = missing === 'code' && code.length === 0;
+  const recoveryMissing = missing === 'recovery' && recovery.trim().length === 0;
   const linkMissing = missing === 'link' && tokenOfLink(link) === '';
   const missingText = addressMissing
     ? tr('door.missingAddress')
@@ -152,6 +173,8 @@ export function Onboarding({
         ? tr(credential === 'token' ? 'door.missingToken' : 'door.missingSecret')
         : codeMissing
           ? tr('door.totpMissing')
+          : recoveryMissing
+            ? tr('door.passkeyRecoveryMissing')
           : linkMissing
             ? tr('door.missingLink')
             : null;
@@ -267,6 +290,51 @@ export function Onboarding({
     void checkAddress(url);
   }
 
+  /**
+   * Why a ceremony did not happen, in words a reader can act on.
+   *
+   * `runCeremony` throws two sentinels on purpose — `passkey_unsupported` (no
+   * `navigator.credentials`: an origin without a secure context) and
+   * `passkey_wrong_origin` (the server's RP ID is not a suffix of this page's
+   * host) — because both are this deployment's limit, not the reader's mistake.
+   * Everything else from the server lands on one sentence: a passkey refusal is a
+   * `401 invalid_two_factor`, the same atom a wrong TOTP code uses, and «il codice
+   * è sbagliato» is the wrong sentence for a device that simply had no passkey.
+   */
+  function ceremonyProblem(failure: unknown, base: string): Error {
+    const raw = failure instanceof Error ? failure.message : String(failure);
+    const host = hostOf(base);
+    if (raw === 'passkey_unsupported') return new Error(tr('door.errorPasskeyUnsupported'));
+    if (raw === 'passkey_wrong_origin') return new Error(tr('door.errorPasskeyOrigin', { host }));
+    return new Error(tr('door.errorPasskey', { host }));
+  }
+
+  /**
+   * Run the ceremony the server just asked for and redeem the assertion.
+   *
+   * The options ⇄ credential translation is `passkeys.ts`'s job — pure, and tested
+   * against the two shapes — so what is here is the door's manners: a dismissed
+   * sheet is not an error and reports nothing, while a real failure becomes a
+   * sentence instead of a `SecurityError`.
+   */
+  async function ceremony(
+    base: string,
+    options: PasskeyOptionsWire,
+    secondFactor: boolean,
+    signal?: AbortSignal,
+  ): Promise<LoginReply | null> {
+    let assertion;
+    try {
+      assertion = await runCeremony(options);
+    } catch (failure) {
+      throw ceremonyProblem(failure, base);
+    }
+    if (assertion === null) return null;
+    return secondFactor
+      ? passkeySecondFactor(base, assertion, signal)
+      : passkeyVerify(base, assertion, signal);
+  }
+
   async function onConnect(event: React.FormEvent) {
     event.preventDefault();
     if (connecting) return;
@@ -318,6 +386,18 @@ export function Onboarding({
         setCode('');
         setMissing(null);
         setProblem(null);
+        return;
+      }
+      if (step.kind === 'passkey') {
+        // The same 202, with options instead of a challenge token: the second
+        // factor is the device. The password was right, so the ceremony runs
+        // straight away — one more tap on a button the reader just pressed would
+        // be asking twice.
+        keepServer(base);
+        setMissing(null);
+        setProblem(null);
+        const reply = await ceremony(base, step.options, true, controller.signal);
+        if (reply !== null) await enterWith(reply, info, base);
         return;
       }
       await enterWith(step.reply, info, base);
@@ -380,6 +460,88 @@ export function Onboarding({
   }
 
   /** Everything that happens once a token exists: remember the address, boot, enter. */
+  /**
+   * «Accedi con una passkey» — the passwordless way in, two requests and no
+   * password: the options for this identifier, then whatever the device signs.
+   *
+   * Offered only where `passkeysAvailable()` is true, and the button says nothing
+   * about whether *this* account has one: the server answers every other
+   * identifier with the same refusal a wrong password gets, deliberately, and a
+   * client that turned that into a hint would be giving away what the server
+   * spent a comment hiding.
+   */
+  async function onPasskeySignIn() {
+    if (connecting || verifying) return;
+    const base = normalise(server);
+    if (base.length === 0) {
+      setMissing('address');
+      serverInput.current?.focus();
+      return;
+    }
+    if (identifier.length === 0) {
+      setMissing('identifier');
+      identifierInput.current?.focus();
+      return;
+    }
+    setMissing(null);
+    setConnecting(true);
+    setProblem(null);
+    try {
+      const info = await probe(base);
+      const options = await passkeyOptions(base, identifier);
+      const reply = await ceremony(base, options, false);
+      if (reply !== null) await enterWith(reply, info, base);
+    } catch (failure) {
+      setProblem(ceremonyProblem(failure, base));
+      setProblemFrom('connect');
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  /**
+   * A lost authenticator, redeemed with a recovery code.
+   *
+   * The code is **spent by use** (`Accounts.consume_recovery_code/2`), so a typo
+   * costs one: the note under the field says so before the reader commits, not
+   * after. A refusal here is a 401 `invalid_two_factor` — the same atom as a wrong
+   * code — and gets its own sentence rather than the TOTP one.
+   */
+  async function onRecover(event: React.FormEvent) {
+    event.preventDefault();
+    if (connecting) return;
+    const base = normalise(server);
+    if (base.length === 0) {
+      setMissing('address');
+      serverInput.current?.focus();
+      return;
+    }
+    if (identifier.length === 0) {
+      setMissing('identifier');
+      identifierInput.current?.focus();
+      return;
+    }
+    const code = recovery.replace(/\s+/g, '');
+    if (code.length === 0) {
+      setMissing('recovery');
+      recoveryInput.current?.focus();
+      return;
+    }
+    setMissing(null);
+    setConnecting(true);
+    setProblem(null);
+    try {
+      const info = await probe(base);
+      const reply = await passkeyRecover(base, identifier, code);
+      await enterWith(reply, info, base);
+    } catch {
+      setProblem(new Error(tr('door.errorPasskeyRecovery')));
+      setProblemFrom('connect');
+    } finally {
+      setConnecting(false);
+    }
+  }
+
   async function enterWith(
     reply: LoginReply,
     info: { version: string; protocol: number },
@@ -535,7 +697,8 @@ export function Onboarding({
             <form
               className="door-form"
               onSubmit={(event) => {
-                if (challenge === null) void onConnect(event);
+                if (recovering) void onRecover(event);
+                else if (challenge === null) void onConnect(event);
                 else void onVerifyCode(event);
               }}
               aria-busy={connecting || verifying || undefined}
@@ -826,14 +989,94 @@ export function Onboarding({
                 aria-busy={connecting || verifying || undefined}
               >
                 {(connecting || verifying) && <span className="spinner" aria-hidden="true" />}
-                {challenge !== null
-                  ? verifying
-                    ? tr('door.totpVerifying')
-                    : tr('door.totpSubmit')
-                  : connecting
+                {recovering
+                  ? connecting
                     ? tr('door.connecting')
-                    : tr('door.connect')}
+                    : tr('door.passkeyRecoverSubmit')
+                  : challenge !== null
+                    ? verifying
+                      ? tr('door.totpVerifying')
+                      : tr('door.totpSubmit')
+                    : connecting
+                      ? tr('door.connecting')
+                      : tr('door.connect')}
               </button>
+
+              {challenge === null && credential === 'password' && passkeysAvailable() && (
+                <div className="door-passkey">
+                  {!recovering && (
+                    <>
+                      {/* Two ways in that are not a password, both offered only
+                          where a ceremony can run: `passkeysAvailable()` is false
+                          on an origin without a secure context, and a button that
+                          always fails is worse than its absence. The recovery
+                          field is the one whose value is spent by pressing the
+                          button, so its note goes above it. */}
+                      <button
+                        type="button"
+                        className="btn btn-link"
+                        disabled={connecting}
+                        onClick={() => void onPasskeySignIn()}
+                      >
+                        {tr('door.passkeySubmit')}
+                      </button>
+                      <small>{tr('door.passkeyNote')}</small>
+                      <button
+                        type="button"
+                        className="btn btn-link"
+                        disabled={connecting}
+                        onClick={() => {
+                          setRecovering(true);
+                          setRecovery('');
+                          setProblem(null);
+                          setProblemFrom(null);
+                        }}
+                      >
+                        {tr('door.passkeyRecover')}
+                      </button>
+                    </>
+                  )}
+                  {recovering && (
+                    <div className="door-passkey-recovery">
+                      <p className="door-totp-ask">{tr('door.passkeyRecoverAsk')}</p>
+                      <label className={`field ${recoveryMissing ? 'is-invalid' : ''}`}>
+                        <span className="field-label">{tr('door.passkeyRecoverCode')}</span>
+                        <div className="input-shell">
+                          <LockIcon size={17} className="input-icon" />
+                          <input
+                            ref={recoveryInput}
+                            id="door-recovery"
+                            value={recovery}
+                            aria-invalid={recoveryMissing || undefined}
+                            onChange={(event) => {
+                              setRecovery(event.target.value);
+                              if (recoveryMissing) setMissing(null);
+                            }}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                        </div>
+                      </label>
+                      <small>{tr('door.passkeyRecoverNote')}</small>
+                      <button
+                        type="button"
+                        className="btn btn-link"
+                        disabled={connecting}
+                        onClick={() => {
+                          setRecovering(false);
+                          setRecovery('');
+                          setMissing(null);
+                          setProblem(null);
+                          setProblemFrom(null);
+                          identifierInput.current?.focus();
+                        }}
+                      >
+                        {tr('door.passkeyRecoverBack')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {(connecting || verifying) && (
                 <p className="door-wait" role="status">

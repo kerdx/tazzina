@@ -740,6 +740,10 @@ async fn main() -> Result<()> {
         .route("/dev/probe", post(probe))
         .route("/dev/login", post(login))
         .route("/dev/totp_verify", post(totp_verify))
+        .route("/dev/passkey_options", post(passkey_options))
+        .route("/dev/passkey_verify", post(passkey_verify))
+        .route("/dev/passkey_second_factor", post(passkey_second_factor))
+        .route("/dev/passkey_recover", post(passkey_recover))
         .route("/dev/share_consume", post(share_consume))
         .route("/dev/session_attach", post(session_attach))
         .route("/dev/boot", post(boot))
@@ -833,6 +837,11 @@ async fn login(Json(args): Json<LoginArgs>) -> Result<Json<Value>, Failure> {
         // A TOTP account answers 202 with a challenge, not a refusal: the UI
         // asks for the code and calls /dev/totp_verify with this token.
         LoginStep::Totp { challenge_token } => Ok(Json(json!({ "challenge_token": challenge_token }))),
+        // A passkey account answers the same 202, carrying the WebAuthn options
+        // instead of a challenge token: the UI hands them to
+        // `navigator.credentials.get` and posts the assertion back to
+        // /dev/passkey_second_factor.
+        LoginStep::Passkey { options } => Ok(Json(json!({ "passkey_options": options }))),
     }
 }
 
@@ -847,6 +856,77 @@ async fn totp_verify(Json(args): Json<TotpArgs>) -> Result<Json<Value>, Failure>
     let rest = client(&args.server)?;
     let reply = rest
         .totp_verify(&args.challenge_token, &args.code)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(login_json(&reply)))
+}
+
+#[derive(Deserialize)]
+struct PasskeyIdentifierArgs {
+    server: String,
+    identifier: String,
+}
+
+/// `POST /auth/passkeys/options` — the WebAuthn options for a passwordless
+/// account, passed through as the server wrote them (base64url strings are the
+/// browser's format already).
+async fn passkey_options(
+    Json(args): Json<PasskeyIdentifierArgs>,
+) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?;
+    let options = rest
+        .passkey_options(&args.identifier)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(json!({ "options": options })))
+}
+
+#[derive(Deserialize)]
+struct PasskeyAssertionArgs {
+    server: String,
+    /// The credential as JSON, straight off the browser: this door does not
+    /// look inside it, so it cannot mangle it.
+    assertion: Value,
+}
+
+/// `POST /auth/passkeys/verify` — passwordless login. The answer is the login
+/// envelope, through the same `login_json` as every other entrance.
+async fn passkey_verify(
+    Json(args): Json<PasskeyAssertionArgs>,
+) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?;
+    let reply = rest
+        .passkey_verify(args.assertion)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(login_json(&reply)))
+}
+
+/// `POST /auth/passkeys/second-factor` — the passkey half of a two-step login.
+async fn passkey_second_factor(
+    Json(args): Json<PasskeyAssertionArgs>,
+) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?;
+    let reply = rest
+        .passkey_second_factor(args.assertion)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(login_json(&reply)))
+}
+
+#[derive(Deserialize)]
+struct PasskeyRecoverArgs {
+    server: String,
+    identifier: String,
+    recovery_code: String,
+}
+
+/// `POST /auth/passkeys/recover` — a lost authenticator, replaced by a recovery
+/// code. The code is spent by use; the UI says so before calling this.
+async fn passkey_recover(Json(args): Json<PasskeyRecoverArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?;
+    let reply = rest
+        .passkey_recover(&args.identifier, &args.recovery_code)
         .await
         .map_err(Failure::rest)?;
     Ok(Json(login_json(&reply)))

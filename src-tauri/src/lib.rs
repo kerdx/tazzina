@@ -96,7 +96,77 @@ async fn login(server: String, identifier: String, password: String) -> Result<V
         LoginStep::Totp { challenge_token } => {
             Ok(serde_json::json!({ "challenge_token": challenge_token }))
         }
+        // A passkey account answers the same 202 with the WebAuthn options in
+        // place of a challenge token: the webview hands them to
+        // `navigator.credentials.get` and comes back through `passkey_second_factor`.
+        LoginStep::Passkey { options } => {
+            Ok(serde_json::json!({ "passkey_options": options }))
+        }
     }
+}
+
+/// `POST /auth/passkeys/options` — the WebAuthn options for a passwordless
+/// account. Passed through untouched: they are the browser's
+/// `PublicKeyCredentialRequestOptions`, base64url and all.
+#[tauri::command(rename_all = "snake_case")]
+async fn passkey_options(server: String, identifier: String) -> Result<Value, String> {
+    let rest = client(&server)?;
+    let options = rest
+        .passkey_options(&identifier)
+        .await
+        .map_err(|error| error.detail())?;
+    Ok(serde_json::json!({ "options": options }))
+}
+
+/// `POST /auth/passkeys/verify` — passwordless login. The assertion is carried
+/// as the browser produced it; this side does not look inside it.
+#[tauri::command(rename_all = "snake_case")]
+async fn passkey_verify(server: String, assertion: Value) -> Result<LoginReply, String> {
+    let rest = client(&server)?;
+    let reply = rest
+        .passkey_verify(assertion)
+        .await
+        .map_err(|error| error.detail())?;
+    let value = login_json(&reply);
+    Ok(LoginReply {
+        token: value["token"].as_str().unwrap_or_default().to_string(),
+        subject: value["subject"].clone(),
+    })
+}
+
+/// `POST /auth/passkeys/second-factor` — the passkey half of a two-step login.
+#[tauri::command(rename_all = "snake_case")]
+async fn passkey_second_factor(server: String, assertion: Value) -> Result<LoginReply, String> {
+    let rest = client(&server)?;
+    let reply = rest
+        .passkey_second_factor(assertion)
+        .await
+        .map_err(|error| error.detail())?;
+    let value = login_json(&reply);
+    Ok(LoginReply {
+        token: value["token"].as_str().unwrap_or_default().to_string(),
+        subject: value["subject"].clone(),
+    })
+}
+
+/// `POST /auth/passkeys/recover` — a lost authenticator, replaced by a recovery
+/// code. The code is spent by use.
+#[tauri::command(rename_all = "snake_case")]
+async fn passkey_recover(
+    server: String,
+    identifier: String,
+    recovery_code: String,
+) -> Result<LoginReply, String> {
+    let rest = client(&server)?;
+    let reply = rest
+        .passkey_recover(&identifier, &recovery_code)
+        .await
+        .map_err(|error| error.detail())?;
+    let value = login_json(&reply);
+    Ok(LoginReply {
+        token: value["token"].as_str().unwrap_or_default().to_string(),
+        subject: value["subject"].clone(),
+    })
 }
 
 /// `POST /auth/totp/verify` — the second factor against a challenge from
@@ -1775,6 +1845,10 @@ pub fn run() {
             probe,
             login,
             totp_verify,
+            passkey_options,
+            passkey_verify,
+            passkey_second_factor,
+            passkey_recover,
             share_consume,
             session_attach,
             boot,

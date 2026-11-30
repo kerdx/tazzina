@@ -11,7 +11,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/irc` |
 | toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
-| tests | **117 Rust** test functions run by `cargo test` (111 core + 6 CLI; the thirty-eight live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 155), **620 UI** cases in 64 files — all three are what §9's commands print |
+| tests | the counts are outputs, not prose: §9's two `git grep -c` lines and `cargo test` / `npm --prefix ui test` are where the numbers live, and a live file is run one at a time (§9) because the ones with `#[ignore]` need a grappa |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -126,6 +126,8 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | the mIRC codes **do** arrive in bodies, and the parser is `mirc.ts`: `\x02`/`\x1d`/`\x1f`/`\x1e`/`\x11`/`\x16` toggle, `\x0f` resets, `\x03[fg[,bg]]` reads the 99-colour palette (`99` = default, no digits = both back), `\x04[rrggbb[,rrggbb]]` reads hex and refuses a partial one, `\x01` stays text. Colours resolve to `#rrggbb` here, so `RichText.tsx` never learns the palette; `mircPlainText` feeds the clipboard and the quote | `mirc.test.ts` — the toggles, the independent attributes, reset, palette and `99`, background after the comma, hex and its refusal, CTCP left alone, no empty run; the palette is 99 resolved colours | `mirc.ts`, `RichText.tsx`, `Display.format` in `settings.ts`, the preference in `preferences.ts` | `mirc.test.ts`, `quote.test.ts`, `messageMenu.test.ts`, `settings.test.ts` |
 | the roster needs no request: grappa keeps it live (`members_seeded` on 366, then one event per join/part/quit/mode), so the NAMES dialog is a **view** of `window.members` — grouped by prefix in `RANKS` order, alphabetical and case-insensitive inside a group, with a search whose leading `@`/`%`/`+`/`&`/`~` means the rank | `names.test.ts` — the rank order, the case-insensitive sort, the dropped duplicate and empty nick, the rank-aware search | `names.ts`, `NamesDialog.tsx`, the head menu's «Chi c'è» | `names.test.ts` |
 | a TOTP login is **two requests**: `POST /auth/login` answers **202** `{"two_factor_required": true, "challenge_token": "…"}` — no `error` field — and `POST /auth/totp/verify {"challenge_token": …, "code": …}` answers 200 `{token, subject}`. A wrong code is 401 `invalid_two_factor` **and burns the challenge** (a retry needs a fresh login), and the challenge is bound to the `x-grappa-client-id` of the login that asked: a verify under a different id answers 401 even with the right code | the local grappa with TOTP enrolled on the harness account (`POST /me/totp/enrollment` + `…/enrollment/confirm`, removed again with `DELETE /me/totp` so plain logins keep working); a relay that minted a fresh client id per request could never verify its own challenge | `rest::login_step` / `rest::totp_verify`, `rest::installation_id` (one id per shell process), the door's code step (`Onboarding.tsx`) | `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `doorError.test.ts` |
+| the passkey login half is **reachable**, and its refusals are indistinguishable: `POST /auth/passkeys/options` answers `401 invalid_credentials` for a nick that exists with a password *and* for one that does not exist (the same atom `begin_passwordless/2` folds every `with` failure into), so the door is not an oracle for who has a passkey; `POST /auth/passkeys/recover` with a wrong code is `401 invalid_two_factor`. The ceremony shapes are grappa's own snake_case, not W3C camelCase: options `{challenge_id, public_key: {challenge, rp_id, timeout, user_verification, allow_credentials?}}`, assertion `{challenge_id, raw_id, authenticator_data, client_data_json, signature, user_handle}`, base64url throughout (`lib/grappa/accounts/webauthn.ex`, `authenticate/3` + `verify_assertion/3`) | the local grappa, three calls against the `/auth` scope (`router.ex` 280–283); the shapes read off `webauthn.ex` before writing a line, then confirmed by the door answering them | `rest::passkey_options`/`passkey_verify`/`passkey_second_factor`/`passkey_recover`, `ui/src/passkeys.ts` | `tests/live_passkey.rs` (3), `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `passkeys.test.ts` (18) |
+| a passkey assertion missing **`challenge_id`** is a `500`, not a refusal: body `{"errors":{"detail":"Internal Server Error"}}`, no `error` field. `WebAuthnChallengeStore.take/2` is guarded `when is_binary(id)`, so `nil` has no clause and the raise escapes to the fallback; the *same* call with an unissued but string `challenge_id` is a clean `401 invalid_two_factor` | the local grappa: one call with a string id nobody issued, one with the field removed — same endpoint, one digit of difference | `passkeys.ts` always carries the id it was minted with; `api.ts::passkeyVerify`'s doc; the door's copy never blames the reader's device alone | `tests/live_passkey.rs::a_verify_with_no_ceremony_behind_it_is_refused_not_a_crash` |
 | the shell is **not** where the memory is: a `target/debug` build sits at **~166 MB** of PSS with the door on screen and ~330 MB after a login (guscio 91, `WebKitWebProcess` 217, rete 19), against Firefox's 667 MB on the same account. **`WEBKIT_DISABLE_COMPOSITING_MODE=1` is not a lever**: 162 MB against 166 MB, noise. **The release profile is not one either**: `thin` LTO, one codegen unit and `strip` (`src-tauri/Cargo.toml`) take the file from **322 MB to 15.6 MB**, and the door still sits at **160 MB** against the debug build's 164 MB — the symbols live on the disk, not in RAM | two throwaway instances of the same binary, 8 s each, PSS of the whole tree from `/proc/<pid>/smaps_rollup`; the release half is the same run on `target/release/tazzina` (§9) | `thread.ts::THREAD_LIMIT` — the scrollback is the only thing we control that grows | `thread.test.ts` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
@@ -865,9 +867,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 117 tests: 111 core + 6 CLI; the thirty-eight live tests are #[ignore]d
+cargo test                                   # the Rust tests; the live ones are #[ignore]d and run one file at a time, below
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 620 UI cases, 64 files
+npm --prefix ui test                         # the UI cases (vitest, one file per module)
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
@@ -888,7 +890,7 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the thirty-eight live tests (§2 must be up; the password is the one the script prints)
+# the live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
@@ -921,6 +923,7 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_attach         -- -
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_prefs          -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_count          -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_logout         -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_passkey        -- --ignored --nocapture   # refusals only: no authenticator here
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)
