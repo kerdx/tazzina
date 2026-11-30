@@ -84,6 +84,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `open_query_window` and `close_query_window` are both `{network_id, target_nick}` on the user topic, answered `{:reply, :ok}`, and **each is followed by a fresh `query_windows_list`** — the server's own list is what every client draws | `tests/live_query.rs`: after the open the list carries the nick, after the close it does not | `command.rs::OpenQuery`/`CloseQuery`, `slash.ts::/close`, `thread.ts::markClosed` | `live_query.rs`, `slash.test.ts`, `windowMenu.test.ts` |
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
 | a network's settings are one family of REST writes: `GET /networks` answers rows carrying `kind`, `id`, `slug`, `services_flavor`, the **live** nick, the identity, `connection_state(_reason/_changed_at)`, the five un-prefixed CTCP USERINFO fields, `keep_nick` and `avatar_url` (the list row — not `credential_to_json/1`); `PATCH /networks/:slug` takes `{connection_state: "connected"|"parked", reason?}` (a park carries the QUIT reason upstream), `…/identity` `{nick?, ident?, realname?}`, `…/profile` `{age?, gender?, location?, languages?, custom?}`, `…/keep_nick` `{keep_nick: bool}` — **required**, because silence is not «off». Identity and profile are omit-versus-blank (`""` erases, an absent key leaves), a new nick **reconnects** the session while the profile rides the settings bridge without one, and every answer is `credential_to_json/1`: the stored row, so a client draws what it wrote and not its guess | `tests/live_network.rs`: the rows carry the state the pane edits, `PATCH` with the state the network is already in is an idempotent 200 answering the credential, and an empty identity patch leaves all three fields alone | `rest::NetworkRow`/`Credential`, `networks`, `network_state`/`network_identity`/`network_profile`/`network_keep_nick`, the `networks`/`network` doors in both shells, `NetworkPane.tsx`, `network.ts` | `live_network.rs`, `network.test.ts`, `rest::tests` |
+| `isupport_changed` is the 005 table as **typed facts** on the user topic, not a bag of tokens: `chanmodes_a`/`_b`/`_c`/`_d` as letter lists (A always takes a parameter, B always, C when setting, D never), `prefix` as a letter→sigil map **plus** `prefix_order` with the same letters highest rank first (a JSON map has no order, so rank is a second projection and cannot be recovered from the table beside it), `chantypes`, `list_modes_queryable`, `maxlist`, `nicklen`/`channellen`/`topiclen` (`null` = not advertised, which every reader must read as «do not enforce»), `casemapping`, `network`, `frame_budget_base` | `tests/live_isupport.rs`: the local Ergo answered `prefix {q:~, a:&, o:@, h:%, v:+}` over `["q","a","o","h","v"]`, `list_modes_queryable ["I","b","e"]`, `frame_budget_base 393` — pushed on the **user**-topic join, once per network | `isupport.ts::foldIsupport`, `live.ts` (the table lands on every window of the network the frame names), `ranksOf` in `prefixOf`/`membersFrom`/`NamesDialog` | `live_isupport.rs`, `isupport.test.ts`, `live.test.ts` |
 | the vhost view is `GET/PUT /me/settings/vhost` with `{available: [{address, in_pool, granted, name}], selection}` — **one view for the whole identity**, not per network — and the `PUT` body is `{selection: [address, …]}` whose order is the order the server tries; an address outside the allowed set is a `403 forbidden_vhost` | `tests/live_vhost.rs`: reads, writes a selection, reads it back and restores the original | `rest::VhostView`/`VhostOption`, `vhost`/`vhost_set` in both shells, `VhostList.tsx` | `live_vhost.rs` |
 | the alias map is `GET/PUT /me/settings/aliases` with `{aliases: {name: expansion}}`, **one map for the whole identity**: the `PUT` replaces it (an empty map clears every alias, hence the `aliases` wrapper), and the server only normalises the shape (lower-cased name, trimmed expansion, a count cap). Expanding is the **client's** job, and tazzina does it in `alias.ts` with cicchetto's grammar: `$1`…`$9`, `$N-`, `$*`, the rest appended when there is no placeholder, depth cap 5, a cycle named in the error | `tests/live_aliases.rs`: an upper-case name and a padded expansion come back as `w` → `whois`, stored and not merely echoed | `rest::AliasMap`, `aliases`/`aliases_save` in both shells, `alias.ts`, `AliasList.tsx`, the expansion in `App.tsx::onSend` | `live_aliases.rs`, `alias.test.ts` |
 | the composer's history is the client's alone (`drafts.ts`): fifty lines per window, no immediate duplicate, up and down walk it only from the edge of the draft, and stepping past the newest returns the unsent draft | `drafts.test.ts` — the walk, the cap, the duplicate rule and the empty history | `drafts.ts`, `ChatPane.tsx` | `drafts.test.ts` |
@@ -412,6 +413,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
 | `i18n.test.ts` | every Italian key has an English one and nothing else, no key claimed by two areas, the same `{placeholders}` in both, no empty text, `?lang=` over storage over browser over Italian, `tc` one/other |
 | `network.test.ts` | the change sets the network pane sends: only the boxes that changed, `""` for a cleared one and no key at all for an untouched one (an untouched save is not a request); the answer folded back in keeps the **live** nick, because the credential carries the stored one, and keeps the network's own names; `failed` is not a state the client offers |
+| `isupport.test.ts` | the 005 table understood: the whole payload narrowed, an absent length read as «not advertised» and never as zero, a frame that is there and wrong dropped whole (a rank order naming a letter the map lacks included), the ranks in the network's own order with the wide default before any 005, and which mode letters take a value |
 
 ## 7. Roadmap, with acceptance criteria
 
@@ -786,9 +788,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 79 tests: 73 core + 6 CLI; the ten live tests are #[ignore]d
+cargo test                                   # 79 tests: 73 core + 6 CLI; the eleven live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 403 UI tests, 39 files
+npm --prefix ui test                         # 419 UI tests, 40 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
@@ -803,7 +805,7 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the ten live tests (§2 must be up; the password is the one the script prints)
+# the eleven live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
@@ -814,6 +816,7 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_perform  -- --ignor
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_vhost    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_aliases  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_network  -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_isupport -- --ignored --nocapture
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)

@@ -822,3 +822,59 @@ describe("the reader's own modes", () => {
     expect(applied.row).toBeNull();
   });
 });
+
+describe('what the network advertises about itself', () => {
+  const isupport = (over: Record<string, unknown> = {}) => ({
+    type: 'frame' as const,
+    event: 'event',
+    payload: {
+      kind: 'isupport_changed',
+      network_id: 1,
+      chanmodes_a: ['b', 'e', 'I'],
+      chanmodes_b: ['k'],
+      chanmodes_c: ['l'],
+      chanmodes_d: ['i', 'm', 'n', 's', 't'],
+      list_modes_queryable: ['b', 'e', 'I'],
+      prefix: { o: '@', h: '%', v: '+' },
+      prefix_order: ['o', 'h', 'v'],
+      chantypes: ['#'],
+      casemapping: 'ascii',
+      maxlist: {},
+      nicklen: 30,
+      channellen: 50,
+      topiclen: 300,
+      network: 'Azzurra',
+      frame_budget_base: 400,
+      ...over,
+    },
+  });
+
+  it('lands on every window of the network it names, and on no other', () => {
+    const other = room({ id: 'blu/#tazzina', network: 'blu', networkId: 2 });
+    const applied = applyLive(isupport(), [room(), other], 'kerd');
+    expect(applied.changed).toBe(true);
+    expect(applied.windows[0].isupport?.prefixOrder).toEqual(['o', 'h', 'v']);
+    expect(applied.windows[1].isupport).toBeUndefined();
+  });
+
+  it('ranks by the advertised order: a narrow ircd has no founder', () => {
+    const applied = applyLive(isupport(), [room()], 'kerd');
+    const ranks = applied.windows[0].isupport?.prefixOrder ?? [];
+    expect(ranks).toEqual(['o', 'h', 'v']);
+    // With this table `~` is not a rank at all: the nick is plainly ranked,
+    // where the wide default would have placed it first.
+    expect(prefixOf(['@'], ['@', '%', '+'])).toBe('@');
+    expect(prefixOf(['~'], ['@', '%', '+'])).toBe('');
+  });
+
+  it('drops a frame that is there and wrong, instead of half-reading it', () => {
+    const applied = applyLive(isupport({ prefix_order: undefined }), [room()], 'kerd');
+    expect(applied.changed).toBe(false);
+    expect(applied.windows[0].isupport).toBeUndefined();
+  });
+
+  it('says nothing when the frame names a network no window is on', () => {
+    const applied = applyLive(isupport({ network_id: 99 }), [room()], 'kerd');
+    expect(applied.changed).toBe(false);
+  });
+});

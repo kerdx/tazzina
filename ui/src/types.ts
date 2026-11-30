@@ -1,3 +1,5 @@
+import type { Isupport } from './isupport';
+
 export type WindowKind = 'channel' | 'dm';
 
 /**
@@ -36,6 +38,13 @@ export interface GrappaWindow {
   lastAt?: number;
   /** Absent for a window that came from `/boot` before any state event. */
   state?: WindowState;
+  /**
+   * What the network advertised about itself (`isupport_changed`), shared by
+   * every window on it because the facts are the network's: rank order, mode
+   * letters, symbol sigils. Absent until the 005 lands, which is why every
+   * reader falls back to the wide default instead of answering nothing.
+   */
+  isupport?: Isupport;
   members: Member[];
 }
 

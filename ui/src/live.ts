@@ -12,6 +12,7 @@ import { t } from './i18n';
 import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
 import { nickOf } from './topics';
+import { DEFAULT_RANKS, foldIsupport, ranksOf } from './isupport';
 import { settle } from './thread';
 
 export interface LiveLine {
@@ -23,19 +24,30 @@ export interface LiveLine {
 }
 
 /** The prefix order a grappa network advertises, most senior first. */
-export const RANKS = ['~', '&', '@', '%', '+'] as const;
+export const RANKS = DEFAULT_RANKS;
 
-export function prefixOf(modes: string[] | undefined): string {
-  for (const rank of RANKS) if (modes?.includes(rank)) return rank;
+/**
+ * The most senior sigil in `modes`, by the network's own order when it has one.
+ *
+ * A member's modes arrive as sigils the server already resolved (`@`, `~`), so
+ * the only question is which of several wins: that is rank, and rank is the
+ * network's to say. Before the 005 it is [`RANKS`], wide enough to place a
+ * founder, and a network that advertises a narrower set narrows this with it.
+ */
+export function prefixOf(modes: string[] | undefined, ranks: readonly string[] = RANKS): string {
+  for (const rank of ranks) if (modes?.includes(rank)) return rank;
   return '';
 }
 
 /** `{nick, modes: ["@"]}` → `{nick, mode: "@"}`, dropping a nick twice named. */
-export function membersFrom(list: { nick: string; modes?: string[] }[]): Member[] {
+export function membersFrom(
+  list: { nick: string; modes?: string[] }[],
+  ranks: readonly string[] = RANKS,
+): Member[] {
   const seen = new Map<string, Member>();
   for (const row of list) {
     if (!row?.nick) continue;
-    seen.set(row.nick, { nick: row.nick, mode: prefixOf(row.modes) });
+    seen.set(row.nick, { nick: row.nick, mode: prefixOf(row.modes, ranks) });
   }
   return [...seen.values()];
 }
@@ -261,7 +273,8 @@ function applyRow(
     case 'join': {
       const who = row.sender;
       if (who && !target.members.some((member) => member.nick === who)) {
-        next.members = [...target.members, { nick: who, mode: prefixOf(meta.modes ? [meta.modes] : []) }];
+        const mode = prefixOf(meta.modes ? [meta.modes] : [], ranksOf(target.isupport));
+        next.members = [...target.members, { nick: who, mode }];
         changed = true;
       }
       break;
@@ -311,14 +324,17 @@ function applyRow(
       const became = meta.member_modes ?? {};
       if (Object.keys(became).length > 0) {
         const listed = new Set(Object.keys(became));
+        const ranks = ranksOf(target.isupport);
         next.members = [
           ...target.members.map((member) =>
-            listed.has(member.nick) ? { ...member, mode: prefixOf(became[member.nick]) } : member,
+            listed.has(member.nick)
+              ? { ...member, mode: prefixOf(became[member.nick], ranks) }
+              : member,
           ),
           // A mode row can name somebody the seeded list did not have.
           ...Object.keys(became)
             .filter((who) => !target.members.some((member) => member.nick === who))
-            .map((who) => ({ nick: who, mode: prefixOf(became[who]) })),
+            .map((who) => ({ nick: who, mode: prefixOf(became[who], ranks) })),
         ];
         changed = true;
       }
@@ -362,6 +378,23 @@ function applyEvent(
 
   if (kind === 'web_session_severed') {
     return { ...untouched(windows), severed: true };
+  }
+  if (kind === 'isupport_changed') {
+    // The network's own facts, and they are the network's: the frame names it by
+    // id, so every window on it takes the table at once. A frame that is there
+    // and wrong is dropped whole rather than half-read — a guessed PREFIX would
+    // rank members of a network the client only thinks it knows.
+    const table = foldIsupport(payload);
+    const id = typeof payload.network_id === 'number' ? payload.network_id : null;
+    if (table === null || id === null) return untouched(windows);
+    let changed = false;
+    const next = windows.map((window) => {
+      if (window.networkId !== id) return window;
+      changed = true;
+      return { ...window, isupport: table };
+    });
+    if (!changed) return untouched(windows);
+    return { windows: next, row: null, changed: true };
   }
   if (kind === 'notify_list' || kind === 'presence_snapshot' || kind === 'presence_changed') {
     // The watch list and its presence ride the user topic, not a window's:

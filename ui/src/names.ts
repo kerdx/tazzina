@@ -17,9 +17,13 @@ export interface NamesGroup {
 }
 
 /** The rank order plus the unranked tail, as the groups come out. */
-const ORDER: string[] = [...RANKS, ''];
+const orderOf = (ranks: readonly string[]) => [...ranks, ''];
 
-export function groupMembers(members: Member[]): NamesGroup[] {
+export function groupMembers(
+  members: Member[],
+  ranks: readonly string[] = RANKS,
+): NamesGroup[] {
+  const ORDER = orderOf(ranks);
   const buckets = new Map<string, Set<string>>();
   for (const member of members) {
     if (member.nick === '') continue;
@@ -43,11 +47,15 @@ export function groupMembers(members: Member[]): NamesGroup[] {
  * whose nick starts with `pi`, which is how a reader thinks about a name they
  * half remember.
  */
-export function searchMembers(members: Member[], query: string): Member[] {
+export function searchMembers(
+  members: Member[],
+  query: string,
+  ranks: readonly string[] = RANKS,
+): Member[] {
   const wanted = query.trim().toLowerCase();
   if (wanted === '') return members;
   // A lone prefix is a rank with no name:  asks for every operator.
-  const byRank = wanted.length > 0 && RANKS.includes(wanted[0] as (typeof RANKS)[number]);
+  const byRank = wanted.length > 0 && ranks.includes(wanted[0]);
   const prefix = byRank ? wanted.slice(0, 1) : '';
   const text = byRank ? wanted.slice(1) : wanted;
   return members.filter((member) => {

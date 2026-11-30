@@ -3,6 +3,7 @@ import { useT } from '../i18n';
 import type { Key } from '../i18n';
 import { groupMembers, searchMembers } from '../names';
 import { RANKS } from '../live';
+import { ranksOf } from '../isupport';
 import type { GrappaWindow } from '../types';
 import { CloseIcon } from './Icons';
 
@@ -38,10 +39,13 @@ export function NamesDialog({ window, onClose }: Props) {
     return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
 
-  const groups = useMemo(() => groupMembers(searchMembers(window.members, query)), [
-    query,
-    window.members,
-  ]);
+  // The rank order is the network's own: `~ & @ % +` on a PREFIX-rich ircd,
+  // `@ % +` on a plain one, and the wide default until the 005 lands.
+  const ranks = useMemo(() => ranksOf(window.isupport), [window.isupport]);
+  const groups = useMemo(
+    () => groupMembers(searchMembers(window.members, query, ranks), ranks),
+    [query, window.members, ranks],
+  );
   const shown = groups.reduce((count, group) => count + group.nicks.length, 0);
 
   return (
