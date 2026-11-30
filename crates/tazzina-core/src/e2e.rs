@@ -51,6 +51,8 @@ pub enum E2eError {
     Olm(String),
     #[error("o payload não é o JSON que devia: {0}")]
     BadPayload(String),
+    #[error("o payload de {0} bytes não cabe em {1} bytes de orçamento por linha")]
+    TooLong(usize, usize),
 }
 
 /// The `did` of a device: base64url, unpadded, of the first 8 bytes of SHA-256 over
@@ -226,7 +228,202 @@ pub fn encode_payload(value: &Value) -> Result<String, E2eError> {
 /// `\x01E2E <VERB> <msgid> <i>/<n> <from> <to> <chunk>\x01`: the framing is not ours
 /// to choose, and the chunk length is whatever the rest of the line leaves.
 pub fn frame_prefix(verb: &str, msgid: &str, index: usize, total: usize, from: &str, to: &str) -> String {
-    format!("\u{1}E2E {verb} {msgid} {index}/{total} {from} {to} ")
+    // Upper case on the wire, lower case in every JSON event (§2): the frame is
+    // CTCP, the events are ours.
+    format!(
+        "\u{1}E2E {} {msgid} {index}/{total} {from} {to} ",
+        verb.to_ascii_uppercase()
+    )
+}
+
+/// The most fragments a payload may take, and the most bytes it may hold (§2,
+/// `E2e.max_fragments/0` and `E2e.max_payload_bytes/0`).
+pub const MAX_FRAGMENTS: usize = 64;
+pub const MAX_PAYLOAD_BYTES: usize = 32 * 1024;
+
+/// The bytes a line spends before its chunk: `\x01E2E VERB msgid i/n from to `
+/// plus the closing `\x01`.
+///
+/// `n/n` widens with the digits of `n` and not of `i`, because `i <= n`: a line count
+/// that grows from 9 to 10 takes a byte from every chunk, and the arithmetic has to
+/// see that before it cuts.
+pub fn frame_head_len(verb: &str, msgid: &str, total: usize, from: &str, to: &str) -> usize {
+    let digits = total.to_string().len();
+    1 + 3
+        + 1
+        + verb.len()
+        + 1
+        + msgid.len()
+        + 1
+        + (digits * 2 + 1)
+        + 1
+        + from.len()
+        + 1
+        + to.len()
+        + 1
+        + 1
+}
+
+/// How many lines a payload needs on a network whose line budget is `budget` bytes —
+/// the smallest `n` in `1..=64` whose `n` lines of room cover it (§2).
+///
+/// `None` is a refusal, and it is the same refusal the send door answers with a
+/// `413`: a message that does not fit in 64 lines does not go.
+pub fn lines_needed(
+    payload_len: usize,
+    budget: usize,
+    verb: &str,
+    msgid: &str,
+    from: &str,
+    to: &str,
+) -> Option<usize> {
+    if payload_len == 0 || payload_len > MAX_PAYLOAD_BYTES {
+        return None;
+    }
+    for total in 1..=MAX_FRAGMENTS {
+        let head = frame_head_len(verb, msgid, total, from, to);
+        if head >= budget {
+            return None;
+        }
+        if total * (budget - head) >= payload_len {
+            return Some(total);
+        }
+    }
+    None
+}
+
+/// Cut a payload into the frames the wire carries: exactly `n` lines, `i` from 1.
+///
+/// Only a **peer on raw IRC** needs this — grappa cuts and joins on its own, and an
+/// endpoint hands it one payload (`CLIENT_PROTOCOL.md` §4f). It is here because the
+/// arithmetic is the contract: a client that predicts the wrong `n` refuses a message
+/// the server would have carried, or sends one it will not.
+pub fn fragment(
+    payload: &str,
+    verb: &str,
+    msgid: &str,
+    from: &str,
+    to: &str,
+    budget: usize,
+) -> Result<Vec<String>, E2eError> {
+    let total = lines_needed(payload.len(), budget, verb, msgid, from, to)
+        .ok_or(E2eError::TooLong(payload.len(), budget))?;
+    let head = frame_head_len(verb, msgid, total, from, to);
+    let room = budget - head;
+    let mut lines = Vec::with_capacity(total);
+    for index in 1..=total {
+        let start = (index - 1) * room;
+        let end = (start + room).min(payload.len());
+        let chunk = &payload[start..end];
+        // The frame is head + chunk + closing `\x01`, assembled once: the head already
+        // ends with the space the chunk follows.
+        lines.push(format!(
+            "{}{}\u{1}",
+            frame_prefix(verb, msgid, index, total, from, to),
+            chunk
+        ));
+    }
+    Ok(lines)
+}
+
+/// One frame, read: the seven fields and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub verb: String,
+    pub msgid: String,
+    pub index: usize,
+    pub total: usize,
+    pub from: String,
+    pub to: String,
+    pub chunk: String,
+}
+
+/// Read a CTCP `E2E` line, or `None` when it is not one.
+///
+/// The closing `\x01` is optional on receipt, as for every CTCP frame, and the verb
+/// arrives upper case and leaves lower case: the JSON events spell it that way.
+pub fn parse_frame(line: &str) -> Option<Frame> {
+    let body = line.strip_prefix('\u{1}')?;
+    let body = body.strip_suffix('\u{1}').unwrap_or(body);
+    let mut fields = body.split(' ');
+    let tag = fields.next()?;
+    if tag != "E2E" {
+        return None;
+    }
+    let verb = fields.next()?.to_ascii_lowercase();
+    let msgid = fields.next()?.to_string();
+    let counter = fields.next()?;
+    let (index, total) = counter.split_once('/')?;
+    let index: usize = index.parse().ok()?;
+    let total: usize = total.parse().ok()?;
+    let from = fields.next()?.to_string();
+    let to = fields.next()?.to_string();
+    let chunk = fields.next()?.to_string();
+    // Exactly seven fields: a chunk holds no space, and a payload holds none at all
+    // (§2), so an eighth field means this was never one of ours.
+    if fields.next().is_some() {
+        return None;
+    }
+    if index < 1 || index > total || total > MAX_FRAGMENTS || chunk.is_empty() {
+        return None;
+    }
+    Some(Frame {
+        verb,
+        msgid,
+        index,
+        total,
+        from,
+        to,
+        chunk,
+    })
+}
+
+/// The reassembly of one message: the chunks a peer sent, gathered until whole.
+///
+/// Keyed by the **from** and the `msgid` together, because two peers can repeat a
+/// msgid: grappa takes 8 random bytes, and a client that trusted the msgid alone
+/// would splice two conversations into one.
+#[derive(Debug, Default)]
+pub struct Reassembly {
+    parts: std::collections::HashMap<(String, String), Vec<Option<String>>>,
+}
+
+impl Reassembly {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add one frame; `Some(payload)` when it completes the message.
+    ///
+    /// A frame that repeats a chunk, or names a different `total` from the one held,
+    /// drops that message rather than guessing: half a payload reassembled is worse
+    /// than none, because the half that parses reads as a shorter message.
+    pub fn push(&mut self, frame: &Frame) -> Option<String> {
+        let key = (frame.from.clone(), frame.msgid.clone());
+        let slots = self
+            .parts
+            .entry(key.clone())
+            .or_insert_with(|| vec![None; frame.total]);
+        if slots.len() != frame.total {
+            self.parts.remove(&key);
+            return None;
+        }
+        let slot = slots.get_mut(frame.index - 1)?;
+        if slot.is_some() {
+            self.parts.remove(&key);
+            return None;
+        }
+        *slot = Some(frame.chunk.clone());
+        if slots.iter().any(Option::is_none) {
+            return None;
+        }
+        let whole = slots
+            .iter()
+            .map(|chunk| chunk.clone().unwrap_or_default())
+            .collect::<String>();
+        self.parts.remove(&key);
+        Some(whole)
+    }
 }
 
 /// The four verbs a relayed payload can carry, spelled as the wire spells them.
@@ -518,6 +715,144 @@ pub fn sealable(inner: &Value) -> Result<String, E2eError> {
     serde_json::to_string(inner).map_err(|error| E2eError::NotAnObject(error.to_string()))
 }
 
+/// The fold the wire compares nicks by: ASCII `A`–`Z` become lower case, and nothing
+/// else changes (`Identifier.canonical_target/1`, CASEMAPPING=ascii). `[` and `]` stay
+/// themselves, which is the one place this differs from a Lithuanian fold.
+pub fn fold_nick(nick: &str) -> String {
+    nick.chars()
+        .map(|c| {
+            if c.is_ascii_uppercase() {
+                c.to_ascii_lowercase()
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// What we know about one peer: the master it was pinned to, and whether the user has
+/// verified that master out of band (§7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub master: String,
+    pub verified: bool,
+}
+
+/// The verdict of offering a master for a nick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinCheck {
+    /// Nothing was pinned for this nick: it is pinned now, unverified unless that same
+    /// master was already verified under another nick — verification belongs to the
+    /// master, not to the nick.
+    First,
+    /// The same master as the one pinned: carry on.
+    Same,
+    /// A **different** master for a pinned nick: the key alarm. The message is
+    /// dropped, and only the user re-pins by hand.
+    Alarm { pinned: String },
+}
+
+/// The pins, by folded nick. A peer is its master key, never its nick (§7).
+#[derive(Debug, Default)]
+pub struct Pins {
+    by_nick: std::collections::HashMap<String, Pin>,
+    verified: std::collections::HashSet<String>,
+}
+
+impl Pins {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Offer the master a message or a `KEYS` arrived under.
+    ///
+    /// Our **own** master is refused before this is asked: a peer's message vouched
+    /// for by us is either a replay of something we sent or an impostor, and neither
+    /// is a person to talk to.
+    pub fn check(&mut self, nick: &str, master: &Ed25519PublicKey) -> PinCheck {
+        let folded = fold_nick(nick);
+        let wanted = master.to_base64();
+        match self.by_nick.get(&folded) {
+            Some(pin) if pin.master == wanted => PinCheck::Same,
+            Some(pin) => PinCheck::Alarm {
+                pinned: pin.master.clone(),
+            },
+            None => {
+                let verified = self.verified.contains(&wanted);
+                self.by_nick.insert(
+                    folded,
+                    Pin {
+                        master: wanted,
+                        verified,
+                    },
+                );
+                PinCheck::First
+            }
+        }
+    }
+
+    /// The user verified a peer out of band (a SAS): the master is marked, and stays
+    /// verified under every nick that holds it.
+    pub fn verify(&mut self, nick: &str) {
+        let folded = fold_nick(nick);
+        if let Some(pin) = self.by_nick.get_mut(&folded) {
+            pin.verified = true;
+            self.verified.insert(pin.master.clone());
+        }
+    }
+
+    /// The user re-pinned a nick by hand over an alarm: the new master replaces the
+    /// old, and it starts **unverified** — a manual re-pin is not a verification.
+    pub fn pin_by_hand(&mut self, nick: &str, master: &Ed25519PublicKey) {
+        let folded = fold_nick(nick);
+        let wanted = master.to_base64();
+        let verified = self.verified.contains(&wanted);
+        self.by_nick.insert(
+            folded,
+            Pin {
+                master: wanted,
+                verified,
+            },
+        );
+    }
+
+    pub fn get(&self, nick: &str) -> Option<&Pin> {
+        self.by_nick.get(&fold_nick(nick))
+    }
+}
+
+/// How far a device can be trusted, by the rules of §7.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    /// The stored list names it, or its certificate verifies under the pinned master
+    /// with a version **above** the stored list's.
+    Trusted,
+    /// Its certificate is for a version at or below the stored list's, and the list
+    /// does not name it: the device was added elsewhere and we have not caught up.
+    Stale,
+    /// A list we accepted dropped it. Only a newer accepted list naming it again
+    /// clears that.
+    Revoked,
+    /// Neither listed nor certified: a device that claims to be someone's, with
+    /// nothing vouching for it.
+    Untrusted,
+}
+
+/// A device's standing, from the three facts that decide it.
+pub fn standing(listed: bool, revoked: bool, cert_ver: Option<u32>, stored_ver: u32) -> Standing {
+    if listed && !revoked {
+        return Standing::Trusted;
+    }
+    if revoked {
+        return Standing::Revoked;
+    }
+    match cert_ver {
+        Some(ver) if ver > stored_ver => Standing::Trusted,
+        Some(_) => Standing::Stale,
+        None => Standing::Untrusted,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -680,6 +1015,151 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn the_line_arithmetic_is_the_one_pinned_in_the_document() {
+        // §2, `lines_needed.json`: budget 384, an 11-byte msgid, a MSG from one did to
+        // another gives 334 bytes a line up to 9/9 and 332 from 10/10, so 64 lines
+        // hold 21,248 bytes and one byte more is refused.
+        let (budget, msgid, from, to) = (384usize, "q83vEjRWeJA", "If4x36FUomE", "_Uw_z3-OAsk");
+        assert_eq!(frame_head_len("msg", msgid, 9, from, to), 50);
+        assert_eq!(frame_head_len("msg", msgid, 10, from, to), 52);
+        assert_eq!(budget - frame_head_len("msg", msgid, 9, from, to), 334);
+        assert_eq!(budget - frame_head_len("msg", msgid, 10, from, to), 332);
+        assert_eq!(lines_needed(334, budget, "msg", msgid, from, to), Some(1));
+        assert_eq!(lines_needed(335, budget, "msg", msgid, from, to), Some(2));
+        assert_eq!(lines_needed(332 * 64, budget, "msg", msgid, from, to), Some(64));
+        assert_eq!(lines_needed(332 * 64 + 1, budget, "msg", msgid, from, to), None);
+        assert_eq!(lines_needed(0, budget, "msg", msgid, from, to), None);
+        // More than 32 KiB is refused before the lines are even counted.
+        assert_eq!(
+            lines_needed(MAX_PAYLOAD_BYTES + 1, 4096, "msg", msgid, from, to),
+            None
+        );
+    }
+
+    #[test]
+    fn a_payload_is_cut_into_frames_that_read_back_whole() {
+        let payload = "{\"v\":2,\"ref\":\"q83vEjRWeJA\"}";
+        let lines = fragment(payload, "msg", "q83vEjRWeJA", "If4x36FUomE", "*", 60)
+            .expect("a payload that fits");
+        assert!(lines.len() > 1, "60 bytes of budget need more than one line");
+        let mut reassembly = Reassembly::new();
+        let mut whole = None;
+        for line in &lines {
+            assert!(line.starts_with('\u{1}') && line.ends_with('\u{1}'));
+            let frame = parse_frame(line).expect("a frame we cut is a frame we read");
+            assert_eq!(frame.verb, "msg");
+            whole = reassembly.push(&frame).or(whole);
+        }
+        assert_eq!(whole.as_deref(), Some(payload));
+    }
+
+    #[test]
+    fn frames_arriving_out_of_order_still_assemble() {
+        let payload = "0123456789abcdef";
+        let lines = fragment(payload, "pkmsg", "q83vEjRWeJA", "didA", "didB", 40)
+            .expect("a payload that fits");
+        let mut frames: Vec<Frame> = lines.iter().filter_map(|line| parse_frame(line)).collect();
+        frames.reverse();
+        let mut reassembly = Reassembly::new();
+        let mut whole = None;
+        for frame in &frames {
+            whole = reassembly.push(frame).or(whole);
+        }
+        assert_eq!(whole.as_deref(), Some(payload));
+    }
+
+    #[test]
+    fn a_repeated_chunk_or_a_changed_total_drops_the_message() {
+        let lines = fragment("0123456789abcdef", "msg", "q83vEjRWeJA", "didA", "didB", 40)
+            .expect("a payload that fits");
+        let frames: Vec<Frame> = lines.iter().filter_map(|line| parse_frame(line)).collect();
+        assert!(frames.len() > 1);
+
+        // The same chunk twice: half a payload must never read as a shorter message.
+        let mut reassembly = Reassembly::new();
+        assert_eq!(reassembly.push(&frames[0]), None);
+        assert_eq!(reassembly.push(&frames[0]), None);
+        // And after that the message is gone, not half-held.
+        let mut whole = None;
+        for frame in frames.iter().skip(1) {
+            whole = reassembly.push(frame).or(whole);
+        }
+        assert_eq!(whole, None);
+    }
+
+    #[test]
+    fn a_line_that_is_not_one_of_ours_is_not_a_frame() {
+        assert_eq!(parse_frame("ciao"), None);
+        assert_eq!(parse_frame("\u{1}ACTION salta\u{1}"), None);
+        // A v1 line has no addresses.
+        assert_eq!(parse_frame("\u{1}E2E MSG q83vEjRWeJA 1/1 corpo\u{1}"), None);
+        // Eight fields: a chunk never holds a space.
+        assert_eq!(
+            parse_frame("\u{1}E2E MSG q83vEjRWeJA 1/1 didA didB due parole\u{1}"),
+            None
+        );
+        // i and n out of range, and 65 fragments.
+        assert_eq!(parse_frame("\u{1}E2E MSG q83vEjRWeJA 0/1 didA didB x\u{1}"), None);
+        assert_eq!(parse_frame("\u{1}E2E MSG q83vEjRWeJA 2/1 didA didB x\u{1}"), None);
+        assert_eq!(parse_frame("\u{1}E2E MSG q83vEjRWeJA 1/65 didA didB x\u{1}"), None);
+        // The closing \x01 is optional on receipt.
+        assert!(parse_frame("\u{1}E2E MSG q83vEjRWeJA 1/1 didA didB corpo").is_some());
+    }
+
+    #[test]
+    fn the_nick_fold_touches_ascii_letters_and_nothing_else() {
+        assert_eq!(fold_nick("NiCk[]\\~"), "nick[]\\~");
+        assert_eq!(fold_nick("ÀÈ"), "ÀÈ");
+    }
+
+    #[test]
+    fn the_first_master_for_a_nick_is_pinned_and_a_different_one_raises_the_alarm() {
+        let first = key();
+        let second = key();
+        let mut pins = Pins::new();
+        assert_eq!(pins.check("Vjt", &first.public_key()), PinCheck::First);
+        assert_eq!(pins.check("vjt", &first.public_key()), PinCheck::Same);
+        assert_eq!(
+            pins.check("vjt", &second.public_key()),
+            PinCheck::Alarm {
+                pinned: first.public_key().to_base64()
+            }
+        );
+        // The alarm did not silently re-pin.
+        assert_eq!(
+            pins.get("VJT").map(|pin| pin.master.clone()),
+            Some(first.public_key().to_base64())
+        );
+        // By hand, over the alarm: the new master, unverified.
+        pins.pin_by_hand("vjt", &second.public_key());
+        let pin = pins.get("vjt").expect("a pin");
+        assert_eq!(pin.master, second.public_key().to_base64());
+        assert!(!pin.verified);
+    }
+
+    #[test]
+    fn verification_belongs_to_the_master_not_to_the_nick() {
+        let master = key();
+        let mut pins = Pins::new();
+        pins.check("vjt", &master.public_key());
+        pins.verify("vjt");
+        assert!(pins.get("vjt").expect("a pin").verified);
+        // The same master under another nick arrives already verified.
+        pins.check("vjt-claude", &master.public_key());
+        assert!(pins.get("vjt-claude").expect("a pin").verified);
+    }
+
+    #[test]
+    fn a_devices_standing_follows_the_three_facts_that_decide_it() {
+        assert_eq!(standing(true, false, None, 3), Standing::Trusted);
+        assert_eq!(standing(true, false, Some(2), 3), Standing::Trusted);
+        assert_eq!(standing(false, false, Some(4), 3), Standing::Trusted);
+        assert_eq!(standing(false, false, Some(3), 3), Standing::Stale);
+        assert_eq!(standing(false, true, Some(9), 3), Standing::Revoked);
+        assert_eq!(standing(false, false, None, 3), Standing::Untrusted);
+    }
 
     #[test]
     fn the_published_did_vectors_hold() {
