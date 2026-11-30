@@ -221,6 +221,19 @@ struct UploadEncryptedArgs {
 }
 
 #[derive(Deserialize)]
+struct ThemeArgs {
+    server: String,
+    token: String,
+    /// `list`, `active` or `apply`.
+    kind: String,
+    /// The light slot's id, for `apply` (the controller requires it).
+    #[serde(default)]
+    light: Option<i64>,
+    #[serde(default)]
+    dark: Option<i64>,
+}
+
+#[derive(Deserialize)]
 struct WatchArgs {
     server: String,
     token: String,
@@ -747,6 +760,7 @@ async fn main() -> Result<()> {
         .route("/dev/invite_decline", post(invite_decline))
         .route("/dev/upload", post(upload))
         .route("/dev/upload_encrypted", post(upload_encrypted))
+        .route("/dev/theme", post(theme))
         .route("/dev/notify_list", post(notify_list))
         .route("/dev/notify_add", post(notify_add))
         .route("/dev/notify_remove", post(notify_remove))
@@ -1095,6 +1109,42 @@ async fn upload_encrypted(Json(args): Json<UploadEncryptedArgs>) -> Result<Json<
         .await
         .map_err(Failure::rest)?;
     Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
+}
+
+/// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick.
+///
+/// One door with a `kind`, like `prefs`: the three are one family, and the read
+/// and the write answer the same shape (`{light, dark}`) so the gallery draws the
+/// server's pair rather than the one it asked for.
+async fn theme(Json(args): Json<ThemeArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = match args.kind.as_str() {
+        "list" => {
+            let answer = rest.themes().await.map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "active" => {
+            let answer = rest.me_theme().await.map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "apply" => {
+            let light = args
+                .light
+                .ok_or_else(|| Failure::blunt("applying a theme needs a `light` id".into()))?;
+            let answer = rest
+                .me_theme_set(light, args.dark)
+                .await
+                .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        other => {
+            return Err(Failure::blunt(format!(
+                "unknown theme kind `{other}`: list, active or apply"
+            )))
+        }
+    }
+    .map_err(|error| Failure::blunt(error.to_string()))?;
+    Ok(Json(reply))
 }
 
 /// `GET /networks/:slug/notify` — the watch list and known presence.

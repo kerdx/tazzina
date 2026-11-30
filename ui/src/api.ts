@@ -291,6 +291,51 @@ export const uploadTtl = (server: string, token: string, seconds?: number | null
     ...(seconds === undefined ? {} : { upload_ttl_seconds: seconds }),
   });
 
+/** One theme as grappa's gallery and active pair carry it. */
+export interface ThemeSlot {
+  id: number;
+  name: string;
+  author?: string | null;
+  built_in?: boolean;
+  published?: boolean;
+  apply_count?: number;
+  in_use?: number;
+  mine?: boolean;
+  /** The closed token vocabulary: `{colors, font_family, background}`. */
+  payload: Record<string, unknown>;
+  inserted_at?: string | null;
+}
+
+/** `{light, dark}` — either slot may be `null` («no theme chosen»). */
+export interface ActiveTheme {
+  light?: ThemeSlot | null;
+  dark?: ThemeSlot | null;
+}
+
+/** `GET /themes` — the gallery, built-ins included. */
+export const themes = (server: string, token: string) =>
+  call<{ themes: ThemeSlot[] }>('theme', { server, token, kind: 'list' });
+
+/** `GET /me/theme` — what this account is wearing, per scheme. */
+export const meTheme = (server: string, token: string) =>
+  call<ActiveTheme>('theme', { server, token, kind: 'active' });
+
+/**
+ * `PUT /me/theme` — choose by id, and answer the resolved pair.
+ *
+ * The same id in both slots collapses to one choice server-side
+ * (`Themes.collapse_same/2`), so the answer is the pair to draw, never the one
+ * that was asked for.
+ */
+export const meThemeSet = (server: string, token: string, light: number, dark?: number) =>
+  call<ActiveTheme>('theme', {
+    server,
+    token,
+    kind: 'apply',
+    light,
+    ...(dark === undefined ? {} : { dark }),
+  });
+
 /**
  * One per-key setting of `/me/settings/*`, read or written.
  *

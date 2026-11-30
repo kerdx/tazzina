@@ -10,6 +10,8 @@
  * The gradient pairs survive for the one place where a hue still identifies
  * somebody without a name next to it: `authorColor`, for a nick in the thread.
  */
+import { themeNick } from '../serverTheme';
+
 const PAIRS: [string, string][] = [
   ['#e17076', '#c14a5a'], // red
   ['#eda86c', '#cc7f43'], // orange
@@ -22,7 +24,10 @@ const PAIRS: [string, string][] = [
 ];
 
 export function authorColor(seed: string): string {
-  return pairFor(seed)[0];
+  // A theme from the server carries sixteen nick inks and is the account saying
+  // «these are the sixteen», so it wins while it is applied; a slot it does not
+  // carry falls back to the local pair.
+  return themeNick(seed) ?? pairFor(seed)[0];
 }
 
 function pairFor(seed: string): [string, string] {

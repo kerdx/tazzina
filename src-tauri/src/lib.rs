@@ -658,6 +658,36 @@ async fn prefs(
     }
 }
 
+/// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick.
+#[tauri::command(rename_all = "snake_case")]
+async fn theme(
+    server: String,
+    token: String,
+    kind: String,
+    light: Option<i64>,
+    dark: Option<i64>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    match kind.as_str() {
+        "list" => serde_json::to_value(rest.themes().await.map_err(|e| e.detail())?)
+            .map_err(|error| error.to_string()),
+        "active" => serde_json::to_value(rest.me_theme().await.map_err(|e| e.detail())?)
+            .map_err(|error| error.to_string()),
+        "apply" => {
+            let light = light.ok_or("applying a theme needs a `light` id")?;
+            serde_json::to_value(
+                rest.me_theme_set(light, dark)
+                    .await
+                    .map_err(|e| e.detail())?,
+            )
+            .map_err(|error| error.to_string())
+        }
+        other => Err(format!(
+            "unknown theme kind `{other}`: list, active or apply"
+        )),
+    }
+}
+
 /// `GET /me/settings/vhost`, and the `PUT` beside it when `selection` is set:
 /// what this identity may bind, and what it chose. Not per network — a vhost is
 /// a property of the subject, and `Some([])` is «nessuno», a real choice.
@@ -1542,6 +1572,7 @@ pub fn run() {
             invite_decline,
             upload,
             upload_encrypted,
+            theme,
             notify_list,
             notify_add,
             notify_remove,

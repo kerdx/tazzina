@@ -7,6 +7,7 @@ import { SETTING_ICONS } from './settingIcons';
 import { ServerBook } from './ServerBook';
 import { ChevronDownIcon } from './Icons';
 import { ThemeSwatch } from './ThemeSwatch';
+import { ThemeGallery } from './ThemeGallery';
 import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
 import { IgnoreList } from './IgnoreList';
@@ -15,6 +16,7 @@ import { PerformList } from './PerformList';
 import { NetworkPane } from './NetworkPane';
 import { PrefsPane } from './PrefsPane';
 import { VhostList } from './VhostList';
+import { themeMeta } from '../theme';
 import type { Theme } from '../theme';
 import type { WatchState } from '../watch';
 import type { NetworkRef } from '../boot';
@@ -340,7 +342,10 @@ export function SettingsDialog({
                   </button>
                 ) : preference.id === 'theme' ? (
                   // The same swatches the door's menu draws: one choice, one
-                  // control, whichever screen asks for it.
+                  // control, whichever screen asks for it. The server's gallery
+                  // sits under them: the palettes are this shell's, the gallery
+                  // is the account's.
+                  <>
                   <div className="settings-themes" role="group" aria-label={tr(preference.label)}>
                     {(preference.choices ?? []).map((choice: PreferenceChoice) => (
                       <button
@@ -357,6 +362,14 @@ export function SettingsDialog({
                       </button>
                     ))}
                   </div>
+                  {session !== undefined && (
+                    <ThemeGallery
+                      server={session.server}
+                      token={session.token}
+                      scheme={themeMeta(values.theme as Theme).scheme}
+                    />
+                  )}
+                  </>
                 ) : usesMenu(preference) ? (
                   // More than three values: one line that opens, instead of a
                   // row that wraps into a paragraph.

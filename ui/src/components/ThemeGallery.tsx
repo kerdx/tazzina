@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useT } from '../i18n';
+import { meTheme, meThemeSet, themes } from '../api';
+import type { ActiveTheme, ThemeSlot } from '../api';
+import { applyServerTheme, setThemeColors } from '../serverTheme';
+import type { Key } from '../i18n';
+import './network.css';
+
+interface Props {
+  server: string;
+  token: string;
+  /** The palette's scheme, so the slot drawn is the one for this look. */
+  scheme: 'dark' | 'light';
+}
+
+/**
+ * The themes grappa keeps for the account.
+ *
+ * Two axes, two sources: this shell's own palettes live in `localStorage` and are
+ * pure CSS blocks (`theme.ts`), while a theme from the gallery is a **closed
+ * token vocabulary** the server stores and every client of this account reads
+ * (`ThemeSlot.payload`). Choosing one writes `PUT /me/theme` — the pair, per
+ * scheme — and the projection onto this shell's tokens is `serverTheme.ts`.
+ *
+ * «Nessuna» is a real choice and the only way back: the palette block is what
+ * shows when no theme is applied, and clearing the inline properties restores it
+ * with no rule to undo.
+ */
+export function ThemeGallery({ server, token, scheme }: Props) {
+  const tr = useT();
+  const [list, setList] = useState<ThemeSlot[] | null>(null);
+  const [active, setActive] = useState<ActiveTheme>({});
+  const [error, setError] = useState<string | null>(null);
+
+  const shown = scheme === 'dark' ? active.dark : active.light;
+  const fallback = scheme === 'dark' ? active.light : active.dark;
+  const current = shown ?? fallback ?? null;
+
+  const paint = useCallback((slot: ThemeSlot | null) => {
+    const colors =
+      slot?.payload && typeof slot.payload.colors === 'object' && slot.payload.colors !== null
+        ? (slot.payload.colors as Record<string, unknown>)
+        : null;
+    setThemeColors(colors);
+    applyServerTheme(document.documentElement, colors);
+  }, []);
+
+  useEffect(() => {
+    void Promise.all([themes(server, token), meTheme(server, token)])
+      .then(([gallery, pair]) => {
+        setList(gallery.themes);
+        setActive(pair);
+        const slot = (scheme === 'dark' ? (pair.dark ?? pair.light) : (pair.light ?? pair.dark)) ?? null;
+        paint(slot);
+      })
+      .catch((cause: unknown) => setError(String(cause)));
+  }, [server, token, scheme, paint]);
+
+  if (error !== null) return <p className="settings-note">{error}</p>;
+  if (list === null) return null;
+
+  const choose = (id: number | null) => {
+    if (id === null) {
+      // «Nessuna» clears the inline properties; the server keeps its pair, so the
+      // next session puts it back — and the pane says so rather than pretending
+      // the choice was erased.
+      paint(null);
+      return;
+    }
+    void meThemeSet(server, token, id)
+      .then((pair) => {
+        setActive(pair);
+        paint((scheme === 'dark' ? (pair.dark ?? pair.light) : (pair.light ?? pair.dark)) ?? null);
+      })
+      .catch((cause: unknown) => setError(String(cause)));
+  };
+
+  return (
+    <div className="theme-gallery">
+      <p className="settings-note">{tr('shell.theme.server.note')}</p>
+      <ul className="theme-list">
+        <li>
+          <button
+            type="button"
+            className={`theme-row ${current === null ? 'is-current' : ''}`}
+            onClick={() => choose(null)}
+          >
+            <span className="theme-name">{tr('shell.theme.server.none')}</span>
+            <span className="settings-note">{tr('shell.theme.server.none.note')}</span>
+          </button>
+        </li>
+        {list.map((theme) => (
+          <li key={theme.id}>
+            <button
+              type="button"
+              className={`theme-row ${current?.id === theme.id ? 'is-current' : ''}`}
+              onClick={() => choose(theme.id)}
+            >
+              <span className="theme-name">{theme.name}</span>
+              <span className="settings-note">
+                {tr('shell.theme.server.by', {
+                  author: theme.author ?? tr('shell.theme.server.system'),
+                })}
+                {' · '}
+                {theme.in_use ?? 0}
+                {' '}
+                {tr('shell.theme.server.inUse' as Key)}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

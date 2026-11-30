@@ -10,6 +10,7 @@ import {
   displayPrefs as fetchDisplayPrefs,
   commandCount,
   messageCount as fetchMessageCount,
+  meTheme,
   notice as sendNotice,
   logout,
   probe,
@@ -33,6 +34,7 @@ import type { WatchState } from './watch';
 import { NO_OFFERS, foldDcc } from './dcc';
 import { avatarKey, dataUrlOf } from './avatars';
 import { applyDisplayPrefs, DEFAULT_DISPLAY_PREFS, setLivePrefs } from './displayPrefs';
+import { applyServerTheme, setThemeColors } from './serverTheme';
 import type { DisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
@@ -78,7 +80,7 @@ import { parseSlash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
 import { LUSERS_SECTIONS, systemLine } from './systemLine';
-import { THEME_KEY, applyTheme, initialTheme } from './theme';
+import { THEME_KEY, applyTheme, initialTheme, themeMeta } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message, Room } from './types';
 
@@ -634,6 +636,23 @@ export function App() {
       .catch(() => {
         /* an unknown protocol is not an old one: the gates stay open */
       });
+    // The account's theme, before the first row is drawn: a gallery theme is
+    // server state, and a session that opened on the local palette would repaint
+    // under the reader's eyes.
+    void meTheme(sessionServer, sessionToken)
+      .then((pair) => {
+        const slot = themeMeta(theme).scheme === 'dark' ? (pair.dark ?? pair.light) : (pair.light ?? pair.dark);
+        const colors =
+          slot?.payload && typeof slot.payload.colors === 'object' && slot.payload.colors !== null
+            ? (slot.payload.colors as Record<string, unknown>)
+            : null;
+        if (colors === null) return;
+        setThemeColors(colors);
+        applyServerTheme(document.documentElement, colors);
+      })
+      .catch(() => {
+        /* no theme is a palette, not an error */
+      });
     void fetchDisplayPrefs(sessionServer, sessionToken)
       .then((answer) => {
         applyDisplayPrefs(document.documentElement, answer.display_prefs);
@@ -647,6 +666,9 @@ export function App() {
       .catch(() => {
         /* the door and the thread keep the built-in look */
       });
+    // `theme` is read for its scheme only: which slot applies depends on the
+    // palette the reader is on, and a switch repaints through the pane.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionServer, sessionToken]);
   /**
    * `strip_formatting` seeds the local `display.format` once per session.

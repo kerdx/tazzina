@@ -101,7 +101,14 @@ export const it = {
   'shell.prefs.look.saved': 'aspetto salvato',
   'shell.prefs.look.never': 'Su questo account l’aspetto non è mai stato scritto: quello che vedi sono i valori del server.',
   'shell.prefs.look.saved.once': 'Questi valori sono scritti sul server, non solo in questa finestra.',
-    'shell.server.leaving': 'Quando esci',
+      'shell.theme.server.note':
+    'I temi della galleria sono del server: la scelta vale su ogni dispositivo di questo account. I colori sono i suoi, proiettati sui nostri token — i sigilli e il font restano i nostri.',
+  'shell.theme.server.none': 'Nessuna (palette locale)',
+  'shell.theme.server.none.note': 'Torna alla palette scelta qui sopra; il server conserva la sua coppia.',
+  'shell.theme.server.by': 'di {author}',
+  'shell.theme.server.system': 'sistema',
+  'shell.theme.server.inUse': 'lo usano',
+'shell.server.leaving': 'Quando esci',
   'shell.server.part': 'Messaggio di QUIT/PART',
   'shell.server.part.note':
     'Il server lo applica quando esci senza un motivo tuo: vale da ogni client, non solo da qui.',
@@ -445,7 +452,14 @@ export const en: Record<keyof typeof it, string> = {
   'shell.prefs.look.saved': 'look saved',
   'shell.prefs.look.never': 'This account has never written its looks: what you see are the server’s values.',
   'shell.prefs.look.saved.once': 'These values are written on the server, not only in this window.',
-    'shell.server.leaving': 'When you leave',
+      'shell.theme.server.note':
+    'Gallery themes live on the server: the choice holds on every device of this account. The colours are its own, projected onto our tokens — sigils and font stay ours.',
+  'shell.theme.server.none': 'None (local palette)',
+  'shell.theme.server.none.note': 'Back to the palette chosen above; the server keeps its pair.',
+  'shell.theme.server.by': 'by {author}',
+  'shell.theme.server.system': 'system',
+  'shell.theme.server.inUse': 'use it',
+'shell.server.leaving': 'When you leave',
   'shell.server.part': 'QUIT/PART message',
   'shell.server.part.note':
     'The server applies it when you leave without a reason of your own: it holds from every client, not only this one.',

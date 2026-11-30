@@ -216,6 +216,55 @@ impl Setting {
 /// The three words `ban-mask-form` accepts.
 pub const BAN_MASK_FORMS: &[&str] = &["nick", "host", "user_host"];
 
+/// One theme as `/themes` and `/me/theme` carry it.
+///
+/// `payload` stays raw: the tokens are a closed vocabulary (`colors` with 27
+/// hexes, `font_family`, `background`), and a client that decoded them into a
+/// struct would drop the next token the server adds. What this client *reads* is
+/// `payload.colors` — see `serverTheme.ts`, which projects the vocabulary onto
+/// this shell's tokens and ignores the rest.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThemeSlot {
+    pub id: i64,
+    pub name: String,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub built_in: bool,
+    #[serde(default)]
+    pub published: bool,
+    #[serde(default)]
+    pub apply_count: i64,
+    /// How many people are using it right now (`Themes.count_theme_usage/1`).
+    #[serde(default)]
+    pub in_use: i64,
+    #[serde(default)]
+    pub mine: bool,
+    #[serde(default)]
+    pub payload: Value,
+    #[serde(default)]
+    pub inserted_at: Option<String>,
+}
+
+/// `GET /themes` — the gallery, wrapped (`{themes: [...]}`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThemesView {
+    #[serde(default)]
+    pub themes: Vec<ThemeSlot>,
+}
+
+/// `GET/PUT /me/theme` — the active pair, either slot `null`.
+///
+/// `light` and `dark` are separate slots because a theme is chosen per scheme:
+/// the reader who picks one gets it on both only if the server stores it twice.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ActiveTheme {
+    #[serde(default)]
+    pub light: Option<ThemeSlot>,
+    #[serde(default)]
+    pub dark: Option<ThemeSlot>,
+}
+
 /// The answer of `POST /api/uploads`. The `url` carries the server's own
 /// public origin, which is not necessarily the address the reader typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1485,6 +1534,40 @@ impl Rest {
                 serde_json::json!({ "upload_confirm_enabled": enabled }),
             )
             .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /themes` — the gallery: published themes, built-ins included.
+    pub async fn themes(&self) -> Result<ThemesView, RestError> {
+        let value = self.get_value("/themes").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /me/theme` — what this account is wearing, per scheme.
+    ///
+    /// Both slots may be `null`: a subject that never chose has no theme, and the
+    /// client keeps its own palette. That is a real state, not an error.
+    pub async fn me_theme(&self) -> Result<ActiveTheme, RestError> {
+        let value = self.get_value("/me/theme").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /me/theme` — choose the pair by id.
+    ///
+    /// `light` is required by the controller (`%{"light" => light}`), `dark` is
+    /// optional, and the answer is the resolved pair: the slots are read back
+    /// through the wire, so a client draws what the server stored rather than
+    /// what it asked for. An id that is not a theme is a `404`.
+    pub async fn me_theme_set(
+        &self,
+        light: i64,
+        dark: Option<i64>,
+    ) -> Result<ActiveTheme, RestError> {
+        let mut body = serde_json::json!({ "light": light });
+        if let Some(dark) = dark {
+            body["dark"] = serde_json::json!(dark);
+        }
+        let value = self.put_value("/me/theme", body).await?;
         Ok(serde_json::from_value(value)?)
     }
 
