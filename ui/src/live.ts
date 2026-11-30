@@ -93,6 +93,21 @@ export interface Applied {
    */
   peerAvatar?: { network: string; nick: string; route: string };
   /**
+   * A credential's `connection_state` moved: the slug and the state `/networks`
+   * would answer with, so a badge can say `parked` before the round trip.
+   */
+  networkState?: { slug: string; state: string; reason: string | null; nick: string | null };
+  /** Transient connect progress (`connecting` / `connected`), for the badge only. */
+  progress?: { slug: string; state: 'connecting' | 'connected' };
+  /**
+   * The attached-network set or the channel set moved (`network_attached`,
+   * `network_detached`, `channels_changed`). Neither payload carries the answer:
+   * the client re-reads `/boot` and `/networks`.
+   */
+  networksChanged?: boolean;
+  /** A credential's `keep_nick` moved, for the settings checkbox to stay true. */
+  keepNick?: { slug: string; keepNick: boolean };
+  /**
    * A `/WHO` answer: the target asked about (a channel, or a mask) and the
    * roster it holds. A set, not a person, so it is drawn as one row per member.
    */
@@ -415,6 +430,62 @@ function applyEvent(
 
   if (kind === 'web_session_severed') {
     return { ...untouched(windows), severed: true };
+  }
+  if (kind === 'connection_state_changed') {
+    // The credential's state moved, and the payload carries the row `/networks`
+    // would answer with (`Networks.Wire.connection_state_changed_event/5`): the
+    // slug twice (`network_slug` and `network.slug`), the new state in `to`, the
+    // reason, and the live nick in `network.nick`. Folded rather than re-read
+    // because a badge that waits for a round trip shows the old state for as
+    // long as the network takes to answer.
+    const row =
+      payload.network !== null && typeof payload.network === 'object'
+        ? (payload.network as Record<string, unknown>)
+        : {};
+    const slug =
+      typeof payload.network_slug === 'string'
+        ? payload.network_slug
+        : typeof row.slug === 'string'
+          ? row.slug
+          : '';
+    const state = typeof payload.to === 'string' ? payload.to : '';
+    if (slug === '' || state === '') return untouched(windows);
+    return {
+      ...untouched(windows),
+      networkState: {
+        slug,
+        state,
+        reason: typeof payload.reason === 'string' ? payload.reason : null,
+        nick: typeof row.nick === 'string' ? row.nick : null,
+      },
+    };
+  }
+  if (kind === 'connection_progress') {
+    // Transient: «connecting» and then «connected», for the badge only. It is not
+    // a `connection_state_changed` and carries no state — the state arrives on
+    // its own event, and a client that stored this one would report a link as a
+    // credential.
+    const state = typeof payload.state === 'string' ? payload.state : '';
+    if (network === undefined || (state !== 'connecting' && state !== 'connected')) {
+      return untouched(windows);
+    }
+    return { ...untouched(windows), progress: { slug: network, state } };
+  }
+  if (kind === 'network_attached' || kind === 'network_detached' || kind === 'channels_changed') {
+    // Three frames with one instruction in the contract: re-read the surfaces
+    // that own the answer. `network_attached`/`network_detached` carry a
+    // `network_slug` but explicitly **no state** (a detach is not a transition),
+    // and `channels_changed` carries nothing at all — the attached set and the
+    // channel set are facts only `/boot` and `/networks` have.
+    return { ...untouched(windows), networksChanged: true };
+  }
+  if (kind === 'keep_nick_changed') {
+    // One boolean, and it belongs to the credential rather than to a window: the
+    // settings pane holds the same value in a checkbox, and a change made from
+    // another client must not leave that box lying.
+    const slug = typeof payload.network_slug === 'string' ? payload.network_slug : '';
+    if (slug === '' || typeof payload.keep_nick !== 'boolean') return untouched(windows);
+    return { ...untouched(windows), keepNick: { slug, keepNick: payload.keep_nick } };
   }
   if (kind === 'isupport_changed') {
     // The network's own facts, and they are the network's: the frame names it by

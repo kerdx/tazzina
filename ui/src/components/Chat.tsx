@@ -63,6 +63,8 @@ interface Props {
   totals: Record<string, number>;
   /** Peer avatars the server has, as data URLs keyed by the route the wire named. */
   avatars: Record<string, string>;
+  /** The live state of each network, keyed by slug: what the socket last said. */
+  states: Record<string, string>;
   onSend: (window: GrappaWindow, body: string) => void;
   /** Upload a file and post its link in the window. */
   onUploadFile: (window: GrappaWindow, file: File) => void;
@@ -138,6 +140,7 @@ export function Chat({
   noOlder,
   totals,
   avatars,
+  states,
   onSend,
   onUploadFile,
   watch,
@@ -363,6 +366,7 @@ export function Chat({
           order={display.order}
           layout={display.layout}
           onCommand={(window, command) => onSend(window, command)}
+          states={states}
           onDirectory={onDirectory}
           onArchive={onArchive}
         />

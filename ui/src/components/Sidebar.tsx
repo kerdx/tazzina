@@ -19,6 +19,19 @@ import {
   SearchIcon,
 } from './Icons';
 
+/**
+ * The four states a dot may claim, and the words for them.
+ *
+ * A map rather than a template literal: the key type is checked at the lookup,
+ * so a state with no sentence cannot reach the screen as `list.netState.undefined`.
+ */
+const NET_STATE_KEY = {
+  connected: 'list.netState.connected',
+  connecting: 'list.netState.connecting',
+  parked: 'list.netState.parked',
+  failed: 'list.netState.failed',
+} as const;
+
 interface Props {
   windows: GrappaWindow[];
   activeId: string;
@@ -36,6 +49,15 @@ interface Props {
   onDirectory?: (network: string) => void;
   /** Opens the archive of the network in view: what is kept and not shown. */
   onArchive?: () => void;
+  /**
+   * The live state of each network as the socket reports it (`parked`,
+   * `connected`, `connecting`), keyed by slug: a dot beside the network tab.
+   *
+   * Not from `/boot`: that row is a snapshot, and a network parked from another
+   * client keeps saying `connected` there until the page reloads. The socket is
+   * what makes the dot live.
+   */
+  states?: Record<string, string>;
 }
 
 export function Sidebar({
@@ -52,12 +74,30 @@ export function Sidebar({
   onCommand,
   onDirectory,
   onArchive,
+  states = {},
 }: Props) {
   const tr = useT();
   const [menu, setMenu] = useState<{ window: GrappaWindow; at: { x: number; y: number } } | null>(
     null,
   );
   const list = useRef<HTMLDivElement | null>(null);
+  /**
+   * The dot's state for a network tab, or nothing.
+   *
+   * `'*'` is a filter, not a network, and a slug nobody reported on gets no dot
+   * rather than an invented `connected`: the only states a dot may claim are the
+   * four the socket and `/networks` actually name.
+   */
+  const stateOf = (name: string): 'connected' | 'connecting' | 'parked' | 'failed' | null => {
+    if (name === '*') return null;
+    const state = states[name];
+    return state === 'connected' ||
+      state === 'connecting' ||
+      state === 'parked' ||
+      state === 'failed'
+      ? state
+      : null;
+  };
   const needle = query.trim().toLowerCase();
   // Everything below is derived from a list the parent already holds, and the
   // sidebar re-renders for every row that lands in any window. Sorting,
@@ -269,7 +309,9 @@ export function Sidebar({
         {layout === 'tabs' && (
           <div className="folders-row">
             <div className="folders" role="tablist" aria-label={tr('list.networks')}>
-              {networks.map((name) => (
+              {networks.map((name) => {
+                const state = stateOf(name);
+                return (
                 <button
                   key={name}
                   role="tab"
@@ -277,10 +319,18 @@ export function Sidebar({
                   className={network === name ? 'is-on' : ''}
                   onClick={() => onNetwork(name)}
                 >
+                  {state !== null && (
+                    <span
+                      className={`net-dot net-${state}`}
+                      title={tr(NET_STATE_KEY[state])}
+                      aria-label={tr(NET_STATE_KEY[state])}
+                    />
+                  )}
                   {name === '*' ? tr('list.allNetworks') : name}
                   {unread(name) > 0 && <span className="folder-count">{unread(name)}</span>}
                 </button>
-              ))}
+                );
+              })}
             </div>
             {/* The tab row is the network row of this layout: the button belongs to
                 the tab that is on, not to the sidebar as a whole. With «tutte»

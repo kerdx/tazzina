@@ -217,6 +217,17 @@ export function App() {
    */
   const [peerAvatars, setPeerAvatars] = useState<Record<string, string>>({});
   /**
+   * The live state of each network, keyed by slug — what the socket last said.
+   *
+   * `connection_state_changed` carries the row `/networks` would answer with, so
+   * the badge moves on the event instead of on a round trip; `connection_progress`
+   * adds the transient `connecting` that no state event has. `/boot` is a
+   * snapshot, so this map is the only place a park taken on another device shows
+   * without a reload.
+   */
+  const [netStates, setNetStates] = useState<Record<string, string>>({});
+  /** A credential's `keep_nick`, as the socket last reported it. */
+  /**
    * The watch lists and their presence, pushed on the user topic
    * (`notify_list`, `presence_snapshot`, `presence_changed`) and keyed by
    * network id: the socket is the live truth, the REST list is only the
@@ -545,6 +556,25 @@ export function App() {
             setRoom((current) => ({ ...current, nick: applied.ownNick?.nick ?? null }));
           }
           if (applied.badge !== undefined) setBadge(applied.badge);
+          if (applied.networkState) {
+            const { slug, state } = applied.networkState;
+            setNetStates((current) => ({ ...current, [slug]: state }));
+          }
+          if (applied.progress) {
+            // `connecting` is the only value worth drawing: `connected` arrives on
+            // its own state event, and a progress frame that outlived it would
+            // pulse a network that is already up.
+            const { slug, state } = applied.progress;
+            setNetStates((current) => ({ ...current, [slug]: state }));
+          }
+          if (applied.networksChanged) {
+            // Three frames with one instruction: re-read the surfaces that own the
+            // answer (`network_attached`/`network_detached` carry no state, and
+            // `channels_changed` carries nothing at all). The same two requests a
+            // dropped socket is healed with, so a channel joined elsewhere lands
+            // as a window instead of never appearing.
+            resync();
+          }
           if (applied.watch) setWatch((current) => foldWatch(current, applied.watch ?? {}));
           if (applied.dcc) setOffers((current) => foldDcc(current, applied.dcc ?? {}));
           // A topic the wire just named is the only moment it is known: this is
@@ -1486,6 +1516,7 @@ export function App() {
       offers={offers}
       totals={totals}
       avatars={peerAvatars}
+      states={netStates}
       onWatchToggle={onWatchToggle}
       onWatchSet={onWatchSet}
       highlights={highlights}
