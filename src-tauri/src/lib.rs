@@ -20,7 +20,7 @@ use tauri::State;
 // the name and icon from the app itself; Linux sets both explicitly.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 use tauri_plugin_notification::NotificationExt;
-use tazzina_core::rest::{Login, LoginStep, Rest};
+use tazzina_core::rest::{Cursor, Login, LoginStep, Rest};
 use tazzina_core::wire::Subject;
 use tazzina_core::{command, event, phoenix::Frame, watchlist, ws};
 use tokio::sync::mpsc;
@@ -751,6 +751,7 @@ async fn me(server: String, token: String) -> Result<Value, String> {
 
 /// One page of scrollback, newest first. At most one cursor, like the server.
 #[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
 async fn history(
     server: String,
     token: String,
@@ -758,22 +759,60 @@ async fn history(
     channel: String,
     before: Option<i64>,
     after: Option<i64>,
+    around: Option<i64>,
+    before_time: Option<i64>,
+    after_time: Option<i64>,
+    around_time: Option<i64>,
     limit: Option<u32>,
 ) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
+    let named = [
+        before.map(Cursor::Before),
+        after.map(Cursor::After),
+        around.map(Cursor::Around),
+        before_time.map(Cursor::BeforeTime),
+        after_time.map(Cursor::AfterTime),
+        around_time.map(Cursor::AroundTime),
+    ];
+    let mut chosen = named.iter().flatten().copied();
+    let cursor = match (chosen.next(), chosen.next()) {
+        (None, _) => None,
+        (Some(cursor), None) => Some(cursor),
+        // The server treats the six as one exclusion and answers 400; refusing
+        // here keeps the mistake at the caller's door instead of a round trip.
+        (Some(_), Some(_)) => {
+            return Err("one cursor at a time (before, after, around, before_time, \
+                 after_time, around_time)"
+                .into())
+        }
+    };
     let rows = rest
         .history(
             &network,
             &channel,
-            tazzina_core::rest::Page {
-                before,
-                after,
-                limit,
-            },
+            tazzina_core::rest::Page { cursor, limit },
         )
         .await
         .map_err(|error| error.detail())?;
     Ok(json!(rows))
+}
+
+/// `GET …/messages/count` (§5e): the gap probe, with or without a cap.
+#[tauri::command(rename_all = "snake_case")]
+async fn message_count(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    after: i64,
+    cap: Option<u32>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let counted = rest
+        .message_count(&network, &channel, after, cap)
+        .await
+        .map_err(|error| error.detail())?;
+    Ok(json!(counted))
 }
 
 /// `POST …/read-cursor`.
@@ -1408,6 +1447,7 @@ pub fn run() {
             featured,
             me,
             history,
+            message_count,
             join,
             part,
             invite_decline,

@@ -6,6 +6,7 @@ import { ArchiveDialog } from './components/ArchiveDialog';
 import {
   boot as fetchBoot,
   history as fetchHistory,
+  messageCount as fetchMessageCount,
   notice as sendNotice,
   notify as raiseNotification,
   setLocale as tellShell,
@@ -155,6 +156,14 @@ export function App() {
   const [loadingOlder, setLoadingOlder] = useState<string | null>(null);
   /** Windows whose scrollback has run out: no more «carica i precedenti». */
   const [noOlder, setNoOlder] = useState<Record<string, boolean>>({});
+  /**
+   * How many rows each window holds, as `GET …/messages/count?after=0` counts
+   * them (§5e). The count goes through the same filter the pages do, so the
+   * remainder after subtracting what the thread holds is the number of rows
+   * «Carica i precedenti» would still bring — a fact where a short page was a
+   * guess. Read per window and refreshed with each page back.
+   */
+  const [totals, setTotals] = useState<Record<string, number>>({});
   /** The channel directory pane is open. */
   const [directoryOpen, setDirectoryOpen] = useState(false);
   /** Which network it was opened from: the row that asked, not a guess. */
@@ -806,6 +815,27 @@ export function App() {
   );
 
   /**
+   * Ask the server how many rows a window holds (`?after=0`), so the thread can
+   * say how much is left instead of guessing from a short page. One request per
+   * answered page: a count is a fact with a moment, not a live figure, and the
+   * label it feeds is a number of rows, not a subscription.
+   */
+  const readTotal = useCallback(
+    (window: GrappaWindow) => {
+      if (stage.at !== 'chat' || !stage.token) return;
+      void fetchMessageCount(stage.identity.server, stage.token, window.network, window.name, 0)
+        .then((counted) =>
+          setTotals((current) => ({ ...current, [window.id]: counted.count })),
+        )
+        .catch(() => {
+          // A window whose count cannot be read keeps the plain label: paging
+          // back still works, it just cannot say how much is left.
+        });
+    },
+    [stage],
+  );
+
+  /**
    * A window was opened: clear the badge, and remember it as the one being read.
    *
    * The cursor itself is not written here. At the instant a window opens its
@@ -850,13 +880,14 @@ export function App() {
             ...current,
             messages: [...current.messages, ...threadPage(rows, window.id, selfNick(), current.messages)],
           }));
+          readTotal(window);
         })
         .catch(() => {
           // The question stays open: the reader can ask again from the button.
           historyAsked.current.delete(window.id);
         });
     },
-    [loadMembers, noOlder, stage, writeCursor],
+    [loadMembers, noOlder, readTotal, stage, writeCursor],
   );
   // Every row that arrives in the window being read moves its cursor: a window
   // opened empty gets its write when history lands, and a channel that keeps
@@ -902,6 +933,7 @@ export function App() {
               ...current.messages,
             ],
           }));
+          readTotal(window);
         })
         .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
@@ -909,7 +941,7 @@ export function App() {
         })
         .finally(() => setLoadingOlder(null));
     },
-    [room.messages, say, stage],
+    [readTotal, room.messages, say, stage],
   );
 
 
@@ -1374,6 +1406,7 @@ export function App() {
       onUploadFile={onUploadFile}
       watch={watch}
       offers={offers}
+      totals={totals}
       onWatchToggle={onWatchToggle}
       onWatchSet={onWatchSet}
       highlights={highlights}

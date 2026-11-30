@@ -15,7 +15,7 @@ use serde_json::json;
 use tazzina_core::command::{self, Command as Irc, Grant};
 use tazzina_core::event::{self, Event};
 use tazzina_core::phoenix::{Frame, Reply};
-use tazzina_core::rest::{Rest, RestError};
+use tazzina_core::rest::{Cursor, Rest, RestError};
 use tazzina_core::wire::{Network, Subject};
 use tazzina_core::ws::{self, Connect};
 use url::Url;
@@ -95,14 +95,38 @@ enum Command {
         /// Channel, with its `#`: `#tazzina`.
         channel: String,
         /// Rows older than this id. One cursor at a time, like the server.
-        #[arg(long, conflicts_with = "after")]
+        #[arg(long, conflicts_with_all = ["after", "around", "before_time", "after_time", "around_time"])]
         before: Option<i64>,
         /// Rows newer than this id — resuming a gap.
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["around", "before_time", "after_time", "around_time"])]
         after: Option<i64>,
+        /// Rows straddling this id, half either side.
+        #[arg(long, conflicts_with_all = ["before_time", "after_time", "around_time"])]
+        around: Option<i64>,
+        /// Rows strictly older than this `server_time`, in epoch **milliseconds**
+        /// (the number a row carries, unconverted).
+        #[arg(long, conflicts_with_all = ["after_time", "around_time"])]
+        before_time: Option<i64>,
+        /// Rows strictly newer than this epoch-ms `server_time`.
+        #[arg(long, conflicts_with = "around_time")]
+        after_time: Option<i64>,
+        /// Rows straddling this epoch-ms `server_time`.
+        #[arg(long)]
+        around_time: Option<i64>,
         /// The page size. The server caps it at 200.
         #[arg(long, default_value_t = 30)]
         limit: u32,
+    },
+    /// How many rows sit after an id — `GET …/messages/count` (§5e).
+    Count {
+        /// Channel, with its `#`: `#tazzina`.
+        channel: String,
+        /// The anchor id; `0` means from the beginning.
+        #[arg(long, default_value_t = 0)]
+        after: i64,
+        /// Saturate at this many. A capped answer carries no display split.
+        #[arg(long)]
+        cap: Option<u32>,
     },
     /// Send a PRIVMSG through the REST send door and print the echo row.
     Send {
@@ -243,18 +267,41 @@ async fn run() -> Result<()> {
             channel,
             before,
             after,
+            around,
+            before_time,
+            after_time,
+            around_time,
             limit,
         } => {
             let rest = authed(&cli, &rest).await?;
             let boot = rest.boot().await.map_err(hint)?;
             let network = pick_network(&boot, cli.network.as_deref())?;
+            let cursor = [
+                *before,
+                *after,
+                *around,
+                *before_time,
+                *after_time,
+                *around_time,
+            ];
+            let cursor = match cursor {
+                [Some(id), None, None, None, None, None] => Some(Cursor::Before(id)),
+                [None, Some(id), None, None, None, None] => Some(Cursor::After(id)),
+                [None, None, Some(id), None, None, None] => Some(Cursor::Around(id)),
+                [None, None, None, Some(t), None, None] => Some(Cursor::BeforeTime(t)),
+                [None, None, None, None, Some(t), None] => Some(Cursor::AfterTime(t)),
+                [None, None, None, None, None, Some(t)] => Some(Cursor::AroundTime(t)),
+                [None, None, None, None, None, None] => None,
+                // clap refuses the combinations above; this arm is the compiler's
+                // proof that a seventh case cannot be reached by accident.
+                _ => unreachable!("one cursor at a time, refused by clap"),
+            };
             let rows = rest
                 .history(
                     &network.slug,
                     channel,
                     tazzina_core::rest::Page {
-                        before: *before,
-                        after: *after,
+                        cursor,
                         limit: Some(*limit),
                     },
                 )
@@ -269,6 +316,29 @@ async fn run() -> Result<()> {
                     row.sender,
                     row.body.clone().unwrap_or_default()
                 );
+            }
+        }
+
+        Command::Count {
+            channel,
+            after,
+            cap,
+        } => {
+            let rest = authed(&cli, &rest).await?;
+            let boot = rest.boot().await.map_err(hint)?;
+            let network = pick_network(&boot, cli.network.as_deref())?;
+            let counted = rest
+                .message_count(&network.slug, channel, *after, *cap)
+                .await
+                .map_err(hint)?;
+            match (counted.messages, counted.events) {
+                (Some(messages), Some(events)) => println!(
+                    "{} rows after {}: {messages} messages, {events} events",
+                    counted.count, after
+                ),
+                // A capped answer is the threshold alone: no split was asked, so
+                // there is none to print and none to invent as a zero.
+                _ => println!("{} rows after {} (capped)", counted.count, after),
             }
         }
 

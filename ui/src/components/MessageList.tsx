@@ -10,6 +10,7 @@ import { RichText } from './RichText';
 import { MessageMenu } from './MessageMenu';
 import { ExternalLink } from './ExternalLink';
 import { attachmentOf, uploadLinksOf } from '../upload';
+import { olderRemaining } from '../older';
 
 interface Props {
   messages: Message[];
@@ -26,6 +27,13 @@ interface Props {
   loadingOlder?: boolean;
   /** False when the scrollback has run out: the button goes away. */
   hasOlder?: boolean;
+  /**
+   * How many rows the window holds, as the server counted them (`?after=0`).
+   *
+   * A count is a fact where a short page was a guess, so this is what decides
+   * whether the button is drawn at all — and how much it says is left.
+   */
+  total?: number;
   onLoadOlder?: () => void;
   onReply: (message: Message) => void;
   /** A `#channel` in the body was right-clicked: where to open the menu. */
@@ -57,12 +65,17 @@ export function MessageList({
   theme,
   loadingOlder = false,
   hasOlder = true,
+  total,
   onLoadOlder,
   onReply,
   strip = false,
   onChannel,
 }: Props) {
   const tr = useT();
+  // What is left behind the oldest row, from the server's count rather than
+  // from a short page: `null` until the count has been read, `0` when there is
+  // nothing and the button goes away.
+  const older = olderRemaining(total, messages.length);
   const scroller = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   /**
@@ -157,7 +170,11 @@ export function MessageList({
           {onLoadOlder && hasOlder && (
             <div className="load-older">
               <button type="button" onClick={onLoadOlder} disabled={loadingOlder}>
-                {loadingOlder ? tr('list.loadingOlder') : tr('list.loadOlder')}
+                {loadingOlder
+                  ? tr('list.loadingOlder')
+                  : older === null || older === 0
+                    ? tr('list.loadOlder')
+                    : tr('list.loadOlderCount', { count: String(older) })}
               </button>
             </div>
           )}

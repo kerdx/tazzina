@@ -608,15 +608,27 @@ export interface Me {
 export const me = (server: string, token: string) => call<Me>('me', { server, token });
 
 /**
- * One page of scrollback, **newest first**. One cursor at a time: the server
- * answers 400 to two of `before`/`after` together, so the caller picks one.
+ * One page of scrollback, **newest first**. One cursor at a time: the six of
+ * `before`/`after`/`around`/`before_time`/`after_time`/`around_time` are a
+ * single mutually exclusive set on the server, which answers 400 to two.
+ *
+ * Three are row ids and three are epoch **milliseconds** — the number a row's
+ * own `server_time` carries, sent back unconverted.
  */
 export const history = (
   server: string,
   token: string,
   network: string,
   channel: string,
-  page: { before?: number; after?: number; limit?: number },
+  page: {
+    before?: number;
+    after?: number;
+    around?: number;
+    before_time?: number;
+    after_time?: number;
+    around_time?: number;
+    limit?: number;
+  },
 ) =>
   call<WireRow[]>('history', {
     server,
@@ -624,6 +636,39 @@ export const history = (
     network,
     channel,
     ...page,
+  });
+
+/**
+ * `GET …/messages/count` — how many rows sit **after** an id (§5e).
+ *
+ * `count` is the raw number of rows a `?after=` page would return, own rows and
+ * events included: it answers «is contiguous paging achievable», not «how much
+ * is there to read». The display split (`messages` + `events`) is the same
+ * partition `/me` seeds the unread pills with, and it is **absent** when a `cap`
+ * was sent — a missing key is not a zero, so the caller reads `count === cap`
+ * as «at least cap».
+ */
+export interface MessageCount {
+  count: number;
+  messages?: number;
+  events?: number;
+}
+
+export const messageCount = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  after: number,
+  cap?: number,
+) =>
+  call<MessageCount>('message_count', {
+    server,
+    token,
+    network,
+    channel,
+    after,
+    ...(cap === undefined ? {} : { cap }),
   });
 
 /** `POST …/read-cursor`: the only write paging back needs. */

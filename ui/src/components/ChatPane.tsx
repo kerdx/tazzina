@@ -49,6 +49,8 @@ interface Props {
   loadingOlder?: boolean;
   /** False once the server answered with a short page. */
   hasOlder?: boolean;
+  /** How many rows the window holds, as the server counted them (`?after=0`). */
+  total?: number;
   onLoadOlder?: () => void;
   infoOpen: boolean;
   onToggleInfo: () => void;
@@ -80,6 +82,7 @@ export function ChatPane({
   onUploadFile,
   loadingOlder = false,
   hasOlder = true,
+  total,
   onLoadOlder,
   infoOpen,
   onToggleInfo,
@@ -429,6 +432,7 @@ export function ChatPane({
         strip={strip}
         loadingOlder={loadingOlder}
         hasOlder={hasOlder && search === null}
+        total={total}
         onLoadOlder={onLoadOlder}
         onReply={quoteReply}
         onChannel={onChannel}

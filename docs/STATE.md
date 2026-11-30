@@ -1,4 +1,4 @@
-# State and handover
+ test " etc. # State and handover
 
 > Read this before touching anything. It is the project's memory: what is true, how it was
 > learned, what it cost, and what is left. Written 2026-11-28, at 12 commits and 66 tracked
@@ -11,7 +11,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/irc` |
 | toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
-| tests | **83 Rust** test functions (77 core + 6 CLI; the twenty-two live tests are `#[ignore]`d, `cargo test` runs 83), **495 UI** cases in 49 files — both are what §9's two commands print |
+| tests | **85 Rust** test functions run by `cargo test` (79 core + 6 CLI; the twenty-three live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 108), **501 UI** cases in 50 files — all three are what §9's commands print |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -85,6 +85,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
 | the four read-only server queries are `info` and `version` with `{network_id}` and nothing else, and `motd`/`admin` with the same plus an **optional** `{target}` server (a blank one is dropped here, not sent to earn a 402). Each answer is ONE ephemeral `server_reply` on the user topic — `{network, source, lines}` — where `source` is the verb that asked and `lines` are the server's own text in wire order, **blank lines included** (INFO art and MOTDs are made of them). This is the one event of the family that names the network by **slug**, and it fires only for an explicit query: the connect-time MOTD stays on `$server` | `tests/live_server_reply.rs`: `info` answered 50 lines of Ergo's banner (with the empty ones), `version` one line, each with `source` matching the verb | `command.rs::Info`/`Version`/`Motd`/`Admin`, `slash.ts` (`/info`, `/version`, `/motd [server]`, `/admin [server]`), `live.ts` (the burst becomes a block in `$server`) | `live_server_reply.rs`, `slash.test.ts`, `live.test.ts`, `command::tests` |
 | `/boot` carries **no `$server` key**: `heads` lists the channels with history and nothing else. The network's own scrollback is behind `GET /networks/:slug/channels/%24server/messages`, and the connect-time MOTD is *stored there*, one row per line, as `kind: "server_event"`, `sender` = the server's host and **the line in `body`** — alongside bare `server_event` markers with no body. `rowToMessage` therefore reads a `server_event` with a body as the server's own text (a system line, no bubble) instead of composing a sentence from the sender, which put the host's name on screen once per MOTD line and threw the words away | `cargo run -p tazzina -- --server http://localhost:4000 history '$server' --limit 12` on the harness: 36 rows of Ergo's banner (`ergo.test`), then the markers; `/boot` on the same instance answers `heads: {azzurra: {"#tazzina": …}}` and no `$server` | `boot.ts::SERVER_WINDOW`/`readableRow`/`rowToMessage`, `thread.ts::threadPage`, `App.tsx` (the newest page is asked for when the window opens) | `boot.test.ts` (the MOTD's text is kept, the bare marker is dropped), `live.test.ts` |
+| paging back is two questions with two different answers: `GET …/messages` takes **one** of six cursors — `before`/`after`/`around` are row **ids**, `before_time`/`after_time`/`around_time` are epoch **milliseconds** (decimal, non-negative, int64-bounded) — and any two together is a `400`, while `GET …/messages/count?after=<id>[&cap=<n>]` answers `{count, messages, events}` (no `cap`) or `{count}` alone (with one: absent keys, not zeros). Measured: `after=0` on `#tazzina` answered `22` exactly as the whole page did, `cap=1` answered `{count: 1}` with no split, `after=-1` was a `400`, and from a pivot row in the middle `before_time` took the 10 rows strictly older while `after_time` took the 11 strictly newer — the bound is **strict**, so the row the cursor names is never in its own page. The split is **not** the count: own-authored rows count for the threshold and not for the pills (#576/#532 A) — on a channel this account writes in, `count: 22` came back with a split of `0/0` | `tests/live_count.rs` against the local grappa (§2) | `rest::Cursor` (one variant per cursor, so two at once is unspellable), `rest::Page`, `rest::MessageCount`/`message_count`; both shells refuse a second cursor before the request leaves; the CLI reaches all six and a `count` verb; `older.ts::olderRemaining` turns the count into «quante righe mancano» for the «Carica i precedenti» label | `rest::tests` (the six query names, the capped shape), `older.test.ts`, `live_count.rs` |
 | a DCC offer is answered on its own three routes, and only one of them is a 202: `GET /networks/:slug/dcc_offers` answers `{offers: [...]}` in the **same shape the live `dcc_offer` event carries** (`offer_id`, `from`, `filename`, `size`, `network`, `channel`) and is a `503 no_session` — not an empty list — when the network is down; `POST …/:offer_id/accept` is **202** with the admission already applied and the transfer detached; `DELETE …/:offer_id` is **200**, and nothing is sent to the peer even though IRC has `DCC REJECT`. `accepted` means *admitted*, never *arrived*: the bytes land later as an ordinary scrollback row (`CLIENT_PROTOCOL.md` §4b) | read from the protocol document and `dcc_offers_controller.ex`; not measured on a socket — no peer here to send one | `rest::DccOffers`/`DccOffer` with `dcc_offers`/`dcc_accept`/`dcc_refuse`, the `dcc` door in both shells, `api.ts::dccOffers`/`dccAccept`/`dccRefuse`; the banner (`DccBanner.tsx`) is drawn in the window the payload names and never in one of its own, and the cold read that recovers a held offer is made **once per network** and cached, because `503 no_session` means the network is down and asking again on every render would ask a dead socket | `upload.test.ts` (the arrival half), `dcc.test.ts` (the fold, the window, the dedupe) |
 | the three per-identity switches of `/me/settings/*` are one value each and all three answer the **stored** value, never an echo of the request: `upload-ttl-seconds` → `{upload_ttl_seconds}` where `null` is the sentinel «the host's default» (a value, not an absence) and a positive integer up to a year is the other legal answer; `show-peer-profiles` → `{show_peer_profiles}`, applied at the session's next respawn; `upload-confirm-enabled` → `{upload_confirm_enabled}`, read at upload time. A zero TTL is **not** «no limit»: it is a `422 validation_failed` whose body names `upload_ttl_seconds` | `tests/live_prefs.rs`: the three reads answered `null`/`false`/`false` on a fresh account, writing back what was read landed on the same values, and `PUT 0` was refused without changing the stored one | `rest::UploadTtl`/`ShowPeerProfiles`/`UploadConfirm` with their getters and setters, the `prefs` door in both shells, `api.ts::uploadTtl`/`peerProfiles`/`uploadConfirm`, `PrefsPane.tsx` (a ladder, not a number box) | `live_prefs.rs`, `prefs.test.ts` |
 | `POST /session/networks` accretes an **additional** network onto the subject: body `{"network": "<slug>"}`, answer **204 with no body** (`session_controller.ex`, #481 — a user accretes exactly as a visitor does, because the gate is the network's). Measured refusals on the local instance: a network the subject already holds answers `403 network_not_visitor_enabled` (the operator's allowlist resolves *before* the duplicate check, so `409 already_attached` only appears for a self-serve network), and a slug the deployment does not carry answers `503 network_unconfigured` — not a 404, which would say «non è tua» about a network that does not exist here. The new network appears only at the next `/boot` | `tests/live_attach.rs` (the two refusals, measured; nothing is accreted on purpose) | `rest::session_attach`, the `session_attach` door in both shells, `api.ts::sessionAttach`, `NetworkPane.tsx` («Aggiungi una rete») with `onAttached` → `App.tsx::resync` | `live_attach.rs`, `attach.test.ts` |
@@ -781,7 +782,8 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    menu stuck in one language beside a window that changed is a menu that looks bolted on.
 4. ~~**`/me`.**~~ **Done in both shells**: the badge is `/me`'s `badge_count`, the per-window
    counters land on their windows, opening a window POSTs the cursor for its newest row, and
-   the thread pages back with `?before=` until a short page ends it. *Left*: the live
+   the thread pages back with `?before=` — the button now says how many rows are left, because
+   the count (`?after=0`, §3) is a fact and a short page was a guess. *Left*: the live
    `window_counts` / `read_cursor_set` pushes are not folded in yet, so a badge that moves
    while the socket is open still needs a reload.
 5. ~~**Window state, join and part.**~~ **Done**: `window_pending`, `joined`, `join_failed`,
@@ -827,7 +829,11 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
   the channels that have history. `$server` is not there at all, so a network's window asks
   `history` for its newest page when it opens.
 - What exactly do `window_counts.severity` values mean, and how do DMs count versus channels?
-- Pagination: `?before=` / `?after=` shapes, and `/messages/count` thresholds — contract §5i/§5e.
+- ~~Pagination: `?before=` / `?after=` shapes, and `/messages/count` thresholds — contract §5i/§5e.~~
+  **Answered** (§3): the six cursors are one mutually exclusive set, the id ones are row ids and
+  the time ones epoch **milliseconds**; `count` is the raw threshold *own rows included*, while
+  the display split (`messages` + `events`) excludes them — so the split is never the count with
+  another name, and a `cap` answers `{count}` alone.
 - ~~The upload door~~ **Answered**: multipart field `file` + optional `expire` (seconds, default
   ~24 h); 201 `{url, slug, expires_at}`, 413 `file_too_large {max_bytes: 10485760}`, 415
   `unsupported_media_type`. `/uploads/:slug` answers inline with the inferred content-type,
@@ -862,7 +868,7 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the twenty-two live tests (§2 must be up; the password is the one the script prints)
+# the twenty-three live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
@@ -885,6 +891,7 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_nick           -- -
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_share          -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_attach         -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_prefs          -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_count          -- --ignored --nocapture
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)

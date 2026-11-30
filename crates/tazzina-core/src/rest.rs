@@ -780,6 +780,32 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `GET …/messages/count?after=<id>&cap=<n>` — the gap probe (§5e).
+    ///
+    /// The anchor is required by the server and non-negative (`0` means «from
+    /// the beginning»); the cap is optional and strictly positive, and a `cap=0`
+    /// is a `400` rather than an agreement with «count everything». A capped
+    /// answer is `{count}` alone — no split — so the caller must read
+    /// `count == cap` as «at least cap», which is what the threshold asks.
+    pub async fn message_count(
+        &self,
+        network: &str,
+        channel: &str,
+        after: i64,
+        cap: Option<u32>,
+    ) -> Result<MessageCount, RestError> {
+        let mut path = format!(
+            "networks/{}/channels/{}/messages/count?after={after}",
+            escape_path(network),
+            escape_path(channel)
+        );
+        if let Some(cap) = cap {
+            path.push_str(&format!("&cap={cap}"));
+        }
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// Networks + channels + the newest page of each, in one request.
     pub async fn boot(&self) -> Result<Boot, RestError> {
         let value = self.get_value("/boot").await?;
@@ -1486,29 +1512,59 @@ impl Rest {
     }
 }
 
+/// The one cursor a page may name (§5i).
+///
+/// The six are **one** mutually exclusive set on the wire — two together is a
+/// `400` — so the exclusion is a type here rather than a rule to remember at
+/// every call site. Three are row ids, three are epoch milliseconds: ids because
+/// a same-millisecond tie straddling a page boundary would skip a row
+/// (`?before=<id>` was milliseconds before CP29 R-2), and times because a
+/// caller coming from a timestamp (a date, an archive line) has no id to name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cursor {
+    /// Rows older than this id — paging back.
+    Before(i64),
+    /// Rows newer than this id — resuming a gap after a reconnect.
+    After(i64),
+    /// Rows straddling this id, half either side.
+    Around(i64),
+    /// Rows strictly older than this epoch-ms `server_time`.
+    BeforeTime(i64),
+    /// Rows strictly newer than this epoch-ms `server_time`.
+    AfterTime(i64),
+    /// Rows straddling this epoch-ms `server_time`.
+    AroundTime(i64),
+}
+
+impl Cursor {
+    /// The parameter name the controller reads, and the value it gets.
+    fn named(self) -> (&'static str, i64) {
+        match self {
+            Cursor::Before(id) => ("before", id),
+            Cursor::After(id) => ("after", id),
+            Cursor::Around(id) => ("around", id),
+            Cursor::BeforeTime(t) => ("before_time", t),
+            Cursor::AfterTime(t) => ("after_time", t),
+            Cursor::AroundTime(t) => ("around_time", t),
+        }
+    }
+}
+
 /// One page of scrollback. At most one cursor is set; `limit` is capped by the
 /// server at 200, and a new client asks for less than that.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Page {
-    /// Rows older than this id — paging back.
-    pub before: Option<i64>,
-    /// Rows newer than this id — resuming a gap after a reconnect.
-    pub after: Option<i64>,
+    pub cursor: Option<Cursor>,
     pub limit: Option<u32>,
 }
 
 impl Page {
     /// The query string, leading `?` included, or an empty string.
-    ///
-    /// Only the id cursors are built: the time ones (§5i) are for a client that
-    /// speaks IRCv3 `draft/chathistory`, which this one does not yet.
     pub fn query(self) -> String {
         let mut parts: Vec<String> = Vec::new();
-        if let Some(before) = self.before {
-            parts.push(format!("before={before}"));
-        }
-        if let Some(after) = self.after {
-            parts.push(format!("after={after}"));
+        if let Some(cursor) = self.cursor {
+            let (name, value) = cursor.named();
+            parts.push(format!("{name}={value}"));
         }
         if let Some(limit) = self.limit {
             parts.push(format!("limit={limit}"));
@@ -1519,6 +1575,23 @@ impl Page {
             format!("?{}", parts.join("&"))
         }
     }
+}
+
+/// `GET …/messages/count?after=<id>&cap=<n>` — the gap probe (§5e).
+///
+/// `count` is the raw number of rows after the anchor, own-authored included:
+/// it answers «is contiguous paging achievable», not «how much is there to
+/// read». The display split (`messages` + `events`) is the same partition `/me`
+/// seeds the unread pills with, and it is **absent** when the caller sent a
+/// `cap` — the capped mode is the threshold alone, and a missing key is not a
+/// zero to paper over.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct MessageCount {
+    pub count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<u64>,
 }
 
 /// One path segment, percent-encoded. A channel starts with `#`, which is a
@@ -1905,16 +1978,56 @@ mod tests {
         assert!(login_step_of(serde_json::json!({"error": "invalid_credentials"})).is_err());
     }
 
+    /// The query a `Page` builds, so each case reads as the cursor it names.
+    fn page(cursor: Cursor, limit: Option<u32>) -> String {
+        Page {
+            cursor: Some(cursor),
+            limit,
+        }
+        .query()
+    }
+
     #[test]
     fn a_page_names_one_cursor_and_a_limit() {
         // Paging back is `before`, resuming is `after`; both at once is the
         // 400 the contract documents, so `Page` can only build one by choice.
-        assert_eq!(Page { before: Some(41), ..Page::default() }.query(), "?before=41");
-        assert_eq!(
-            Page { after: Some(7), limit: Some(50), ..Page::default() }.query(),
-            "?after=7&limit=50"
-        );
+        assert_eq!(page(Cursor::Before(41), None), "?before=41");
+        assert_eq!(page(Cursor::After(7), Some(50)), "?after=7&limit=50");
         assert_eq!(Page::default().query(), "");
+    }
+
+    /// The three time cursors are the other arm of the same six-way exclusion,
+    /// and each keeps its own name: a caller coming from a date sends the
+    /// epoch-ms number a row's own `server_time` already carries.
+    #[test]
+    fn a_time_cursor_keeps_its_own_name_and_value() {
+        assert_eq!(
+            page(Cursor::BeforeTime(1795864159495), None),
+            "?before_time=1795864159495"
+        );
+        assert_eq!(page(Cursor::AfterTime(1), None), "?after_time=1");
+        assert_eq!(
+            page(Cursor::AroundTime(42), Some(20)),
+            "?around_time=42&limit=20"
+        );
+        assert_eq!(page(Cursor::Around(9), None), "?around=9");
+    }
+
+    /// The count's two shapes: without a `cap` the display split rides along,
+    /// with one the server omits it, and an absent key is not a zero.
+    #[test]
+    fn the_count_keeps_the_split_optional() {
+        let split: MessageCount =
+            serde_json::from_value(serde_json::json!({"count": 37, "messages": 30, "events": 7}))
+                .unwrap();
+        assert_eq!(split.count, 37);
+        assert_eq!(split.messages, Some(30));
+        assert_eq!(split.events, Some(7));
+
+        let capped: MessageCount =
+            serde_json::from_value(serde_json::json!({"count": 200})).unwrap();
+        assert_eq!(capped.count, 200);
+        assert_eq!(capped.messages, None);
     }
 
     /// The pair, as a URL: the mask is a segment (it carries `!`, `*`, `@`) and

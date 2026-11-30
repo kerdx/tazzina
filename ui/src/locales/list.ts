@@ -97,6 +97,7 @@ export const it = {
   'list.send': 'Invia',
   'list.loadingOlder': 'Sto leggendo…',
   'list.loadOlder': 'Carica i precedenti',
+  'list.loadOlderCount': 'Carica i precedenti ({count})',
   'list.today': 'Oggi',
   'list.emptyThread':
     'Lo scrollback di questa finestra non è ancora mappato: la forma delle righe è del server, e questo client non la inventa.',
@@ -215,6 +216,7 @@ export const en: Record<keyof typeof it, string> = {
 
   'list.loadingOlder': 'Reading…',
   'list.loadOlder': 'Load earlier',
+  'list.loadOlderCount': 'Load earlier ({count})',
   'list.today': 'Today',
   'list.emptyThread':
     'The scrollback of this window is not mapped yet: the shape of the rows comes from the server, and this client does not invent it.',

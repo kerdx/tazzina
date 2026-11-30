@@ -59,6 +59,8 @@ interface Props {
   loadingOlder: string | null;
   /** Windows whose scrollback has run out. */
   noOlder: Record<string, boolean>;
+  /** Rows each window holds, as the server counted them (`?after=0`). */
+  totals: Record<string, number>;
   onSend: (window: GrappaWindow, body: string) => void;
   /** Upload a file and post its link in the window. */
   onUploadFile: (window: GrappaWindow, file: File) => void;
@@ -132,6 +134,7 @@ export function Chat({
   onLocale,
   loadingOlder,
   noOlder,
+  totals,
   onSend,
   onUploadFile,
   watch,
@@ -373,6 +376,7 @@ export function Chat({
             onUploadFile={(file) => onUploadFile(active, file)}
             loadingOlder={loadingOlder === active.id}
             hasOlder={!noOlder[active.id]}
+            total={totals[active.id]}
             onLoadOlder={() => onLoadOlder(active)}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}

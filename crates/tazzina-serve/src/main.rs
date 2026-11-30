@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use tazzina_core::command as verb;
 use tazzina_core::phoenix::Frame;
 use tazzina_core::rest::{
+    Cursor,
     ConnectionState, IdentityChange, Login, LoginStep, ProfileChange, Rest, RestError,
 };
 use tazzina_core::wire::{Boot, Subject};
@@ -112,10 +113,59 @@ struct HistoryArgs {
     token: String,
     network: String,
     channel: String,
-    /// Id cursors, exactly as `Page` spells them: one at a time.
+    /// The six cursors, exactly as `Page` spells them: one at a time, and two
+    /// together is a 400 here rather than a reply the server would refuse.
     before: Option<i64>,
     after: Option<i64>,
+    around: Option<i64>,
+    before_time: Option<i64>,
+    after_time: Option<i64>,
+    around_time: Option<i64>,
     limit: Option<u32>,
+}
+
+/// `GET …/messages/count` (§5e): the anchor is required, the cap optional.
+#[derive(Deserialize)]
+struct MessageCountArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    after: i64,
+    cap: Option<u32>,
+}
+
+/// The one cursor six optional arguments name, or a 400 when they name two.
+///
+/// The server treats the six as a single mutually exclusive set, so this is the
+/// boundary where that rule is enforced — for the same reason the controller
+/// refuses an unparseable `limit`: a client bug answered with a page would be
+/// indistinguishable from a client intent.
+fn cursor_of(
+    before: Option<i64>,
+    after: Option<i64>,
+    around: Option<i64>,
+    before_time: Option<i64>,
+    after_time: Option<i64>,
+    around_time: Option<i64>,
+) -> Result<Option<Cursor>, Failure> {
+    let named = [
+        before.map(Cursor::Before),
+        after.map(Cursor::After),
+        around.map(Cursor::Around),
+        before_time.map(Cursor::BeforeTime),
+        after_time.map(Cursor::AfterTime),
+        around_time.map(Cursor::AroundTime),
+    ];
+    let mut chosen = named.iter().flatten().copied();
+    match (chosen.next(), chosen.next()) {
+        (None, _) => Ok(None),
+        (Some(cursor), None) => Ok(Some(cursor)),
+        (Some(_), Some(_)) => Err(Failure::blunt(
+            "one cursor at a time: before, after, around, before_time, after_time, around_time"
+                .into(),
+        )),
+    }
 }
 
 #[derive(Deserialize)]
@@ -613,6 +663,7 @@ async fn main() -> Result<()> {
         .route("/dev/archive_purge", post(archive_purge))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
+        .route("/dev/message_count", post(message_count))
         .route("/dev/read_cursor", post(read_cursor))
         .route("/dev/join", post(join))
         .route("/dev/part", post(part))
@@ -798,19 +849,37 @@ async fn me(Json(args): Json<MeArgs>) -> Result<Json<Value>, Failure> {
 /// One page of scrollback, newest first.
 async fn history(Json(args): Json<HistoryArgs>) -> Result<Json<Value>, Failure> {
     let rest = client(&args.server)?.with_token(args.token);
+    let cursor = cursor_of(
+        args.before,
+        args.after,
+        args.around,
+        args.before_time,
+        args.after_time,
+        args.around_time,
+    )?;
     let rows = rest
         .history(
             &args.network,
             &args.channel,
             tazzina_core::rest::Page {
-                before: args.before,
-                after: args.after,
+                cursor,
                 limit: args.limit,
             },
         )
         .await
         .map_err(Failure::rest)?;
     Ok(Json(json!(rows)))
+}
+
+/// `GET …/messages/count` (§5e): how many rows sit after an id. Without a `cap`
+/// the answer carries the display split too; with one it is the threshold alone.
+async fn message_count(Json(args): Json<MessageCountArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let counted = rest
+        .message_count(&args.network, &args.channel, args.after, args.cap)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(json!(counted)))
 }
 
 /// `POST …/channels`: ask the bouncer to join. The answer is an acceptance; the
