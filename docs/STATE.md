@@ -1,16 +1,17 @@
 # State and handover
 
 > Read this before touching anything. It is the project's memory: what is true, how it was
-> learned, what it cost, and what is left. Written 2026-11-28, at 12 commits and 66 tracked files.
+> learned, what it cost, and what is left. Written 2026-11-28, at 12 commits and 66 tracked
+> files; updated 2026-11-30, at `9b653b5` (97 commits, 206 tracked files).
 
 ## 1. Snapshot
 
 | | |
 |---|---|
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
-| local | `/home/kerd/Progetti/tazzina` |
-| toolchain | rustc 1.100.1 (rustup, `~/.cargo/bin` is not on PATH), node 24.19, npm 11.16, no bun |
-| tests | **58 Rust** (`cargo test`: 52 core + 6 CLI), **200 UI** in 20 files (`npm --prefix ui test`) |
+| local | `/home/kerd/Progetti/irc` |
+| toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
+| tests | **73 Rust** test functions (67 core + 6 CLI; the two live tests are `#[ignore]`d, `cargo test` runs 71), **307 UI** cases in 30 files — counted at `9b653b5`, 2026-11-30, with the `git grep` lines in §9 |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -713,6 +714,10 @@ cargo test                                   # 71 tests: 65 core + 6 CLI; the tw
 cargo clippy --all-targets                   # no warnings, keep it that way
 npm --prefix ui test                         # 307 UI tests, 30 files
 npm --prefix ui run build                    # tsc --noEmit + vite
+
+# the counts §1 quotes, reproduced at any commit
+git grep -c -E '#\[(tokio::)?test\]' HEAD -- crates | awk -F: '{s+=$NF} END {print s " Rust test fns"}'
+git grep -c -E '(^|[^.a-zA-Z])(it|test)\(' HEAD -- 'ui/src/*.test.ts' | awk -F: '{s+=$NF} END {print s " UI test cases"}'
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173

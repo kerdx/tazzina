@@ -25,6 +25,16 @@ Read `docs/STATE.md` (measured wire facts, decisions, bugs already paid for) and
 the project's memory; a claim in either is reproducible with a command in
 `docs/STATE.md` §9.
 
+## The memory is written, not only read
+
+Reading the docs before a change is half the duty: the other half is updating them in
+the same commit. A wire fact measured on a live server goes into `docs/STATE.md` §3 with
+how it was learned; a roadmap item closed gets its strikethrough and its *Proven* line in
+§7; a parity row that changed gets its `tazzina today` and `gap` cells rewritten in
+`docs/PARITY.md`. Numbers that a command prints — test counts, command counts, build
+facts — are that command's output: point at the command (`docs/STATE.md` §9) or at the
+source list, never copy the number into prose.
+
 ## House rules
 
 - Code and comments in English, UI copy in Italian.

@@ -19,11 +19,11 @@ client that shows a bouncer's windows as conversations.
 
 | piece | state |
 |---|---|
-| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **50 tests, verified end-to-end against a local grappa** |
+| `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **verified end-to-end against a local grappa** |
 | `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
-| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — `/dev/boot`, `/dev/send`, `/dev/members`, `/dev/me`, `/dev/history`, `/dev/read_cursor`, `/dev/join`, `/dev/part`, and `/dev/socket`, a relay that joins the user topic and every window the session draws, and takes an `open` control line for a window it did not know at connect time |
+| `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — one `/dev/*` door per UI call, the list being the router in `crates/tazzina-serve/src/main.rs` rather than a copy here, among them `/dev/socket`, a relay that joins the user topic and every window the session draws, and takes an `open` control line for a window it did not know at connect time |
 | `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark) and **two languages** (Italian and English, every string in `ui/src/locales/`), no CSS framework — live socket, member list with a right-click member menu (op, voice, kick, ban by nick or host, kickban, WHOIS), a composer that sends text **and `/op`-style commands**, the badge and the read cursors from `/me`, window state from the user topic (`/join`, `/part`, kick, invite), paging back through the scrollback, and a **Watchlist** page in the settings: per-network `notify` lists with presence dots, and the **highlight words** grappa keeps for the account (a `watchlist` push that answers in place) |
-| `src-tauri/` | Tauri 2 shell, **it builds, launches and draws** (on Linux it turns off WebKit's DMABUF renderer, which paints a black window on several drivers — see `docs/STATE.md` §5.24): fourteen commands (`probe`, `login`, `boot`, `send`, `members`, `me`, `history`, `join`, `part`, `open`, `read_cursor`, `socket_start`, `verb`, `socket_stop`) and a socket task that streams frames into a `tauri::ipc::Channel` |
+| `src-tauri/` | Tauri 2 shell, **it builds, launches and draws** (on Linux it turns off WebKit's DMABUF renderer, which paints a black window on several drivers — see `docs/STATE.md` §5.24): a Rust command per UI call, the list being `invoke_handler` in `src-tauri/src/lib.rs` where it cannot drift, and a socket task that streams frames into a `tauri::ipc::Channel` |
 
 ## Where the wire shapes come from
 
@@ -204,8 +204,9 @@ window state and not one line of traffic.
 
 - **No `/me`.** grappa's `POST …/messages` takes a body and nothing else, so an action would be
   posted as the literal text `/me …`. The client says so instead of pretending.
-- **No `/raw` from the browser.** The relay executes eleven named verbs; anything else is the CLI's
-  job, and the composer answers with the command that would do it.
+- **No `/raw` from the browser.** The relay executes the verbs `command::from_json` allows
+  and nothing else; the rest is the CLI's job, and the composer answers with the command
+  that would do it.
 - **`/me`'s counters are only live for the window you are in.** `window_counts` and
   `read_cursor_set` move the counters, but the badge is recomputed from the last frame rather
   than from `/me` after a burst.
@@ -213,8 +214,9 @@ window state and not one line of traffic.
   the list; there is no `/names` refresh on demand.
 - **An invite opens a row you can only join by typing `/join`.** There is no button on the banner.
 - **No keyring**: the token lives in `localStorage` for now.
-- **No media**: uploads, `infer`-based type detection, thumbnails and a `media://` cache are
-  planned, not written.
+- **No media cache**: uploads work — paperclip and paste post the link, and the body's
+  `/uploads/<slug>` link draws the card (STATE §7.6) — but thumbnails and a local
+  `media://` preview are not written: the card opens the file in a new tab.
 - **No end-to-end encryption**: `docs/E2E_PROTOCOL.md` and vodozemac come later.
 - **The desktop app has been launched but not yet driven.** `cargo tauri dev` opens the window
   and the shell compiles against the real WebKit; the IPC paths (`send`, `members`, the channel)
@@ -226,9 +228,9 @@ window state and not one line of traffic.
 ```
 crates/tazzina-core/   the wire: phoenix.rs, wire.rs, event.rs, rest.rs, ws.rs, proto.rs
 crates/tazzina/        the inspection binary
-crates/tazzina-serve/  dev shell: static UI, four REST calls and the ws relay, loopback only
+crates/tazzina-serve/  dev shell: static UI, the /dev/* doors and the ws relay, loopback only
 ui/                    React app: tokens.css (the six palettes), styles.css, theme.css (three skins), theme.ts, components/
-src-tauri/             Tauri 2 shell (own workspace): eight commands, the socket task, icons/
+src-tauri/             Tauri 2 shell (own workspace): the commands, the socket task, icons/
 docs/screenshots/      rendered from the real build, not mockups
 scripts/               local-grappa.sh
 ```
