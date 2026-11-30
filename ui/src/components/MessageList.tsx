@@ -7,6 +7,7 @@ import { WhoisCard } from './WhoisCard';
 import { Avatar, authorColor } from './Avatar';
 import { ArrowDownIcon, CopyIcon, FileIcon, LockIcon, ReplyIcon } from './Icons';
 import { RichText } from './RichText';
+import { MessageMenu } from './MessageMenu';
 import { ExternalLink } from './ExternalLink';
 import { attachmentOf, uploadLinksOf } from '../upload';
 
@@ -54,6 +55,13 @@ export function MessageList({
   const tr = useT();
   const scroller = useRef<HTMLDivElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
+  /**
+   * The row whose menu is open, and where the pointer was.
+   *
+   * One menu for the whole thread, not one per row: a portal per row would be
+   * four hundred closed portals in a long channel, and only one can be open.
+   */
+  const [menu, setMenu] = useState<{ message: Message; at: { x: number; y: number }; row: HTMLElement | null } | null>(null);
   /** The same fact as `atBottom`, readable from an effect without re-running it. */
   const following = useRef(true);
   /**
@@ -180,6 +188,7 @@ export function MessageList({
                     grouped={Boolean(grouped)}
                     onReply={onReply}
                     onChannel={onChannel}
+                    onMenu={setMenu}
                   />
                 )}
               </div>
@@ -187,6 +196,15 @@ export function MessageList({
           })}
         </div>
       </div>
+
+      {menu && (
+        <MessageMenu
+          message={menu.message}
+          at={menu.at}
+          row={menu.row}
+          onClose={() => setMenu(null)}
+        />
+      )}
 
       {!atBottom && (
         <button className="jump-latest" onClick={jump} aria-label={tr('list.jumpLatest')}>
@@ -210,11 +228,14 @@ const Row = memo(function Row({
   grouped,
   onReply,
   onChannel,
+  onMenu,
 }: {
   message: Message;
   grouped: boolean;
   onReply: (message: Message) => void;
   onChannel?: (name: string, at: { x: number; y: number }) => void;
+  /** Right-clicking a row asks the thread for its menu, with the row's own node. */
+  onMenu: (pick: { message: Message; at: { x: number; y: number }; row: HTMLElement | null }) => void;
 }) {
   const tr = useT();
   // This build's wire rows carry no `attachment`: an upload is a link in the
@@ -227,6 +248,16 @@ const Row = memo(function Row({
       className={`row-line ${message.own ? 'is-own' : ''} ${grouped ? 'is-grouped' : ''} ${
         message.mention ? 'is-mention' : ''
       }`}
+      onContextMenu={(event) => {
+        // The window's own menu is refused globally (`main.tsx`), so this does
+        // not fight it: the row says what it wants and the thread draws it.
+        event.preventDefault();
+        onMenu({
+          message,
+          at: { x: event.clientX, y: event.clientY },
+          row: event.currentTarget,
+        });
+      }}
     >
       {!message.own && (
         <span className="row-gutter">{!grouped && <Avatar name={message.author} size={34} />}</span>

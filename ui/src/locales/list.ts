@@ -82,8 +82,7 @@ export const it = {
   'list.menu.rejoinHint': 'Esce e rientra: prima il PART, poi il JOIN.',
   'list.menu.part': 'Esci dal canale',
   'list.menu.partHint': 'Risulti fuori: lo chiede lo stesso al server.',
-  'list.menu.close': 'Chiudi la conversazione',
-  'list.menu.closeHint': 'Toglie la finestra anche agli altri client: la riga è del server.',
+  'list.menu.close': 'Chiudi la conversazione',  'list.menu.closeHint': 'Toglie la finestra anche agli altri client: la riga è del server.',
   'list.menu.reopen': 'Riapri la conversazione',
   'list.send': 'Invia',
   'list.loadingOlder': 'Sto leggendo…',
@@ -97,6 +96,10 @@ export const it = {
   'list.reply': 'Rispondi',
   'list.copyText': 'Copia il testo',
   'list.copy': 'Copia',
+  'list.rowMenu': 'Questa riga',
+  'list.rowCopy': 'Copia la riga',
+  'list.rowSelect': 'Seleziona il testo',
+  'list.rowCopied': 'copiata',
 } as const;
 
 export const en: Record<keyof typeof it, string> = {
@@ -198,6 +201,10 @@ export const en: Record<keyof typeof it, string> = {
   'list.reply': 'Reply',
   'list.copyText': 'Copy text',
   'list.copy': 'Copy',
+  'list.rowMenu': 'This row',
+  'list.rowCopy': 'Copy the row',
+  'list.rowSelect': 'Select the text',
+  'list.rowCopied': 'copied',
 };
 
 export const list = { it, en };
