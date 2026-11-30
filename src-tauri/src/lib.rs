@@ -392,6 +392,7 @@ async fn network(
     languages: Option<String>,
     custom: Option<String>,
     keep_nick: Option<bool>,
+    password: Option<String>,
 ) -> Result<Value, String> {
     use tazzina_core::rest::{ConnectionState, IdentityChange, ProfileChange};
     let rest = client(&server)?.with_token(token);
@@ -426,11 +427,41 @@ async fn network(
                 .ok_or_else(|| "keep_nick is required: silence is not «off»".to_string())?;
             rest.network_keep_nick(&network, keep).await
         }
+        "password" => {
+            let password = password
+                .filter(|password| !password.is_empty())
+                .ok_or_else(|| {
+                    "password is required: a blank one is not «clear it»".to_string()
+                })?;
+            rest.password_set(&network, &password).await
+        }
         other => {
             return Err(format!(
-                "unknown network write `{other}`: state, identity, profile or keep_nick"
+                "unknown network write `{other}`: state, identity, profile, keep_nick or password"
             ))
         }
+    }
+    .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
+/// `GET /networks/:slug/server_pass` and the `PUT` beside it: the registration
+/// secret, as the wire reports it — **set-ness only**, never the value.
+///
+/// Absent `server_pass` is the read; `""` clears it; a value sets it. It is not
+/// on the `network` door because that door answers a credential and this one
+/// answers a boolean.
+#[tauri::command]
+async fn server_pass(
+    server: String,
+    token: String,
+    network: String,
+    server_pass: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = match server_pass {
+        Some(secret) => rest.server_pass_set(&network, &secret).await,
+        None => rest.server_pass(&network).await,
     }
     .map_err(|error| error.detail())?;
     serde_json::to_value(reply).map_err(|error| error.to_string())
@@ -1180,6 +1211,7 @@ pub fn run() {
             network,
             networks,
             avatar,
+            server_pass,
             open,
             read_cursor,
             socket_start,

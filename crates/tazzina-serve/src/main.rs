@@ -214,6 +214,35 @@ struct NetworksArgs {
     token: String,
 }
 
+/// `GET /networks/:slug/server_pass` and the `PUT` beside it: the registration
+/// secret, as the wire reports it — **set-ness only**, never the value.
+///
+/// Absent `server_pass` is the read; `""` clears it; a value sets it. It is not
+/// on the `network` door because that door answers a credential and this one
+/// answers a boolean, and one door with two answer shapes is a door a caller has
+/// to guess about.
+async fn server_pass(Json(args): Json<ServerPassArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = match args.server_pass {
+        Some(secret) => rest.server_pass_set(&args.network, &secret).await,
+        None => rest.server_pass(&args.network).await,
+    }
+    .map_err(Failure::rest)?;
+    Ok(Json(
+        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct ServerPassArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// Absent reads the set-ness; `""` clears; a value sets.
+    #[serde(default)]
+    server_pass: Option<String>,
+}
+
 /// `PUT /networks/:slug/avatar` (multipart `file`) and the `DELETE` beside it.
 ///
 /// The bytes travel as base64 so both shells share one shape: the browser reads
@@ -301,9 +330,21 @@ async fn network(Json(args): Json<NetworkArgs>) -> Result<Json<Value>, Failure> 
             })?;
             rest.network_keep_nick(&args.network, keep).await
         }
+        "password" => {
+            // A blank password is a 400 upstream and never «clear it»: the field
+            // is write-only with no way back, so an empty one is not a request
+            // this door will make.
+            let password = args
+                .password
+                .filter(|password| !password.is_empty())
+                .ok_or_else(|| {
+                    Failure::blunt("password is required: a blank one is not «clear it»".into())
+                })?;
+            rest.password_set(&args.network, &password).await
+        }
         other => {
             return Err(Failure::blunt(format!(
-                "unknown network write `{other}`: state, identity, profile or keep_nick"
+                "unknown network write `{other}`: state, identity, profile, keep_nick or password"
             )))
         }
     }
@@ -342,6 +383,10 @@ struct NetworkArgs {
     custom: Option<String>,
     #[serde(default)]
     keep_nick: Option<bool>,
+    /// The services password: required when `kind` is `password`, because a blank
+    /// one is a 400 upstream and not a way to clear it.
+    #[serde(default)]
+    password: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -488,6 +533,7 @@ async fn main() -> Result<()> {
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))
+        .route("/dev/server_pass", post(server_pass))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());

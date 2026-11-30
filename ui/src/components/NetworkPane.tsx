@@ -5,9 +5,11 @@ import {
   avatarPut,
   networkIdentity,
   networkKeepNick,
+  networkPassword,
   networkProfile,
   networkState,
   networks as fetchNetworks,
+  serverPass,
 } from '../api';
 import type { Credential, NetworkRow } from '../api';
 import { avatarFilename, fromDataUrl, IMAGE_MIMES } from '../avatar';
@@ -52,6 +54,11 @@ export function NetworkPane({ server, token, networks }: Props) {
   const [rows, setRows] = useState<NetworkRow[] | null>(null);
   const [draft, setDraft] = useState<NetworkDraft>(BLANK_DRAFT);
   const [parkReason, setParkReason] = useState('');
+  /** The two secrets: write-only fields, never filled from a read. */
+  const [password, setPassword] = useState('');
+  const [secret, setSecret] = useState('');
+  /** Whether a server password exists — the only thing the server tells about it. */
+  const [secretSet, setSecretSet] = useState(false);
   const [saved, setSaved] = useState<Key | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** The avatar picker: opened by the button, filled by the OS. */
@@ -61,10 +68,11 @@ export function NetworkPane({ server, token, networks }: Props) {
 
   const load = useCallback(() => {
     if (slug === '') return;
-    void fetchNetworks(server, token)
-      .then((answer) => {
+    void Promise.all([fetchNetworks(server, token), serverPass(server, token, slug)])
+      .then(([answer, pass]) => {
         setRows(answer);
         setDraft(draftOf(answer.find((entry) => entry.slug === slug) ?? null));
+        setSecretSet(pass.server_pass_set);
       })
       .catch((why: unknown) => setError(String(why)));
   }, [server, token, slug]);
@@ -73,6 +81,8 @@ export function NetworkPane({ server, token, networks }: Props) {
     setError(null);
     setSaved(null);
     setDraft(BLANK_DRAFT);
+    setPassword('');
+    setSecret('');
     load();
   }, [load]);
 
@@ -101,6 +111,29 @@ export function NetworkPane({ server, token, networks }: Props) {
     const change = profileChange(row, draft);
     if (Object.keys(change).length === 0) return;
     write('shell.network.saved', networkProfile(server, token, slug, change));
+  };
+
+  /**
+   * `PUT …/password` — and an empty box is not a request: upstream, a blank
+   * password is a 400 and never «clear it», and there is no read to clear to.
+   */
+  const savePassword = () => {
+    if (password === '') return;
+    setPassword('');
+    write('shell.network.password.saved', networkPassword(server, token, slug, password));
+  };
+
+  /** `PUT …/server_pass`: a value sets, `""` clears, and the answer is set-ness. */
+  const writeSecret = (value: string, label: Key) => {
+    setError(null);
+    setSaved(null);
+    setSecret('');
+    void serverPass(server, token, slug, value)
+      .then((answer) => {
+        setSecretSet(answer.server_pass_set);
+        setSaved(label);
+      })
+      .catch((why: unknown) => setError(String(why)));
   };
 
   const stateWord =
@@ -286,6 +319,81 @@ export function NetworkPane({ server, token, networks }: Props) {
             )}
           </div>
           <p className="settings-note">{tr('shell.network.avatar.note')}</p>
+
+          <h4 className="network-title">{tr('shell.network.password.title')}</h4>
+          <div className="network-fields">
+            <label className="network-field">
+              <span>{tr('shell.network.password.field')}</span>
+              <input
+                type="password"
+                value={password}
+                spellCheck={false}
+                autoComplete="new-password"
+                placeholder={tr('shell.network.password.placeholder')}
+                aria-label={tr('shell.network.password.field')}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="settings-note">{tr('shell.network.password.note')}</p>
+          <div className="perform-actions">
+            <button
+              type="button"
+              className="perform-save"
+              disabled={password === ''}
+              onClick={savePassword}
+            >
+              {tr('shell.network.password.save')}
+            </button>
+            {saved === 'shell.network.password.saved' && (
+              <span className="perform-saved">{tr('shell.network.password.saved')}</span>
+            )}
+          </div>
+
+          <h4 className="network-title">{tr('shell.network.server_pass.title')}</h4>
+          <p className="settings-note">
+            {tr(
+              secretSet ? 'shell.network.server_pass.present' : 'shell.network.server_pass.absent',
+            )}
+          </p>
+          <div className="network-fields">
+            <label className="network-field">
+              <span>{tr('shell.network.server_pass.field')}</span>
+              <input
+                type="password"
+                value={secret}
+                spellCheck={false}
+                autoComplete="new-password"
+                placeholder={tr('shell.network.server_pass.placeholder')}
+                aria-label={tr('shell.network.server_pass.field')}
+                onChange={(event) => setSecret(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="settings-note">{tr('shell.network.server_pass.note')}</p>
+          <div className="perform-actions">
+            <button
+              type="button"
+              className="perform-save"
+              disabled={secret === ''}
+              onClick={() => writeSecret(secret, 'shell.network.server_pass.saved')}
+            >
+              {tr('shell.network.server_pass.set')}
+            </button>
+            {secretSet && (
+              <button
+                type="button"
+                className="perform-save"
+                onClick={() => writeSecret('', 'shell.network.server_pass.cleared')}
+              >
+                {tr('shell.network.server_pass.clear')}
+              </button>
+            )}
+            {(saved === 'shell.network.server_pass.saved' ||
+              saved === 'shell.network.server_pass.cleared') && (
+              <span className="perform-saved">{tr(saved)}</span>
+            )}
+          </div>
         </>
       )}
 

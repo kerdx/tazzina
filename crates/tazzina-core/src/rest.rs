@@ -376,6 +376,14 @@ pub struct Perform {
     pub oper_pass_set: bool,
 }
 
+/// `GET/PUT /networks/:slug/server_pass` — the registration secret, as the wire
+/// reports it: **set-ness only**, never the value.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ServerPass {
+    #[serde(default)]
+    pub server_pass_set: bool,
+}
+
 /// The two fields `PUT …/perform` accepts. Separate from [`Perform`] because a
 /// secret is write-only: `oper_pass` goes out and never comes back, and `None`
 /// means "leave the stored one alone" while `Some("")` means "clear it".
@@ -1088,6 +1096,52 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `PUT /networks/:slug/password` — the services password the session
+    /// identifies with.
+    ///
+    /// A password is **required** and a blank one is a 400, not «clear it»:
+    /// leave-blank-to-keep lives in the client, which simply does not call this
+    /// when the box is empty. Sending an empty string here would ask the server
+    /// to erase the secret an account identifies with, and no form should be able
+    /// to do that by accident.
+    pub async fn password_set(
+        &self,
+        network: &str,
+        password: &str,
+    ) -> Result<Credential, RestError> {
+        let path = format!("/networks/{}/password", escape_path(network));
+        let value = self
+            .put_value(&path, serde_json::json!({ "password": password }))
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /networks/:slug/server_pass` — whether a registration secret is
+    /// stored. The value itself never crosses: it is write-only.
+    pub async fn server_pass(&self, network: &str) -> Result<ServerPass, RestError> {
+        let path = format!("/networks/{}/server_pass", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /networks/:slug/server_pass` — `Some("")` clears, `Some(value)` sets,
+    /// and the caller never gets to see what it wrote.
+    ///
+    /// This secret is spent during **registration**, so it persists only: a live
+    /// session picks it up on its next (re)connect, and nothing here bounces a
+    /// working connection.
+    pub async fn server_pass_set(
+        &self,
+        network: &str,
+        secret: &str,
+    ) -> Result<ServerPass, RestError> {
+        let path = format!("/networks/{}/server_pass", escape_path(network));
+        let value = self
+            .put_value(&path, serde_json::json!({ "server_pass": secret }))
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// `GET /me/settings/vhost` — the addresses this subject may bind, and the
     /// selection already stored.
     ///
@@ -1358,6 +1412,25 @@ mod tests {
         assert!(credential.gender.is_none());
         assert!(credential.keep_nick);
         assert_eq!(credential.autojoin_channels, vec!["#tazzina".to_string()]);
+    }
+
+    #[test]
+    fn a_server_pass_answer_carries_set_ness_and_never_the_secret() {
+        // `GET /networks/:slug/server_pass` is `{server_pass_set: bool}`: the
+        // registration secret is write-only, so a client that drew a value here
+        // would be drawing something the server never sent.
+        let set: ServerPass =
+            serde_json::from_value(serde_json::json!({ "server_pass_set": true })).unwrap();
+        assert!(set.server_pass_set);
+
+        let absent: ServerPass =
+            serde_json::from_value(serde_json::json!({ "server_pass_set": false })).unwrap();
+        assert!(!absent.server_pass_set);
+
+        // A body that forgot the key reads as «none» instead of panicking: the
+        // column is a boolean with a default, and silence about it is not a secret.
+        let blank: ServerPass = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(!blank.server_pass_set);
     }
 
     #[test]

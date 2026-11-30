@@ -343,6 +343,43 @@ export const networkProfile = (
 export const networkKeepNick = (server: string, token: string, network: string, keep: boolean) =>
   call<Credential>('network', { server, token, network, kind: 'keep_nick', keep_nick: keep });
 
+/**
+ * `PUT …/password` — the services password, write-only.
+ *
+ * A blank password is a 400 upstream and never «clear it»: there is no read
+ * beside this write, so the field can only be set, never shown back.
+ */
+export const networkPassword = (
+  server: string,
+  token: string,
+  network: string,
+  password: string,
+) => call<Credential>('network', { server, token, network, kind: 'password', password });
+
+/** What `GET …/server_pass` answers: whether there is one, never which. */
+export interface ServerPass {
+  server_pass_set: boolean;
+}
+
+/**
+ * `GET …/server_pass` / `PUT …/server_pass` — the registration secret.
+ *
+ * The read answers set-ness only. On the write, an absent `secret` *reads* and
+ * `""` clears: the direct call `serverPass(s, t, n, '')` is the erase.
+ */
+export const serverPass = (
+  server: string,
+  token: string,
+  network: string,
+  secret?: string,
+) =>
+  call<ServerPass>('server_pass', {
+    server,
+    token,
+    network,
+    ...(secret === undefined ? {} : { server_pass: secret }),
+  });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 
