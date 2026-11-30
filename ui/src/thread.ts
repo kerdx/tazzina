@@ -229,3 +229,49 @@ export function appendRow(messages: Message[], row: Message | null): Message[] {
   );
   return seen ? messages : [...messages, row];
 }
+
+/**
+ * How many rows a window keeps in memory.
+ *
+ * A scrollback is a cache of what the reader may scroll back to, not the archive:
+ * the server holds the archive, and `list.loadOlder` asks it for the page before
+ * the oldest row we still have. Without a ceiling a session that stays open for
+ * days pays for every page it ever loaded — and the measured bill was a web
+ * process that grew by roughly 100 MB over a login with a handful of windows.
+ */
+export const THREAD_LIMIT = 400;
+
+/**
+ * Drop the oldest rows of every window past `limit`.
+ *
+ * The same array comes back when nothing goes, so a caller may run this on every
+ * commit without a re-render loop. The room interleaves windows, so the cap is
+ * counted per window and the rows that stay keep the order they had.
+ *
+ * What goes was scrolled past hundreds of rows ago, and paging back re-asks the
+ * server for it: nothing is lost that `?before=` cannot answer again.
+ */
+export function trimThread(messages: Message[], limit = THREAD_LIMIT): Message[] {
+  const counts = new Map<string, number>();
+  for (const message of messages) {
+    counts.set(message.windowId, (counts.get(message.windowId) ?? 0) + 1);
+  }
+  const doomed = new Map<string, number>();
+  let excess = 0;
+  for (const [windowId, count] of counts) {
+    if (count <= limit) continue;
+    doomed.set(windowId, count - limit);
+    excess += count - limit;
+  }
+  if (excess === 0) return messages;
+  const kept: Message[] = [];
+  for (const message of messages) {
+    const left = doomed.get(message.windowId) ?? 0;
+    if (left > 0) {
+      doomed.set(message.windowId, left - 1);
+      continue;
+    }
+    kept.push(message);
+  }
+  return kept;
+}

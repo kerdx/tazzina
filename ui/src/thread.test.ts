@@ -11,6 +11,7 @@ import {
   realId,
   settle,
   threadPage,
+  trimThread,
   withUnread,
 } from './thread';
 import type { GrappaWindow, Message } from './types';
@@ -212,5 +213,43 @@ describe('the read cursor', () => {
 
   it('says nothing about a window with no server row', () => {
     expect(nextCursor(new Map(), 'azzurra/#tazzina', null)).toBe(null);
+  });
+});
+
+describe('the ceiling on a thread', () => {
+  const rows = (count: number, windowId = 'azzurra/#tazzina') =>
+    Array.from({ length: count }, (_, index) => said(String(index + 1), windowId));
+
+  it('leaves a thread under the ceiling alone, same array', () => {
+    const messages = rows(3);
+    expect(trimThread(messages, 3)).toBe(messages);
+  });
+
+  it('drops the oldest rows past the ceiling and keeps the order', () => {
+    const kept = trimThread(rows(5), 3);
+    expect(kept.map((message) => message.id)).toEqual(['3', '4', '5']);
+  });
+
+  it('counts the ceiling per window, not over the whole room', () => {
+    const messages = [
+      said('1'),
+      said('1', 'azzurra/#altro'),
+      said('2'),
+      said('2', 'azzurra/#altro'),
+      said('3'),
+      said('3', 'azzurra/#altro'),
+    ];
+    const kept = trimThread(messages, 2);
+    expect(kept.map((message) => `${message.windowId}:${message.id}`)).toEqual([
+      'azzurra/#tazzina:2',
+      'azzurra/#altro:2',
+      'azzurra/#tazzina:3',
+      'azzurra/#altro:3',
+    ]);
+  });
+
+  it('trims nothing when no single window is over the ceiling', () => {
+    const messages = [said('1'), said('1', 'azzurra/#altro'), said('2'), said('2', 'azzurra/#altro')];
+    expect(trimThread(messages, 2)).toBe(messages);
   });
 });
