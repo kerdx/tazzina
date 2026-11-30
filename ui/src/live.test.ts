@@ -881,6 +881,37 @@ describe('the consent table, pushed', () => {
   });
 });
 
+describe('a tracking list that is full', () => {
+  // `presence_error` = `{kind, network_id, reason: "list_full", detail}` (§5e).
+  // `reason` is a closed set with one member, and the frame is a state about a
+  // network, not a row: the REST add already answered where the click was, so
+  // this is the word for a list filled somewhere else.
+  const user = 'grappa:user:tazzina';
+  const frame = (payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic: user, payload }) as unknown as LiveLine;
+
+  it('carries the network id and the server’s own detail', () => {
+    const applied = applyLive(
+      frame({ kind: 'presence_error', network_id: 1, reason: 'list_full', detail: 'monitor list full' }),
+      [],
+      'tazzina',
+    );
+    expect(applied.presenceError).toEqual({ networkId: 1, detail: 'monitor list full' });
+    expect(applied.row).toBeNull();
+    expect(applied.changed).toBe(false);
+  });
+
+  it('drops a reason this build does not know, and a frame with no detail', () => {
+    for (const payload of [
+      { kind: 'presence_error', network_id: 1, reason: 'other', detail: 'x' },
+      { kind: 'presence_error', network_id: 1, reason: 'list_full' },
+      { kind: 'presence_error', reason: 'list_full', detail: 'x' },
+    ]) {
+      expect(applyLive(frame(payload), [], 'tazzina').presenceError).toBeUndefined();
+    }
+  });
+});
+
 describe('what the server says about itself', () => {
   // Two frames on the user topic, both facts about the server and neither about a
   // window: `bundle_hash` at the join (measured on the local grappa: `{hash:

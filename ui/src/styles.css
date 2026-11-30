@@ -1186,6 +1186,10 @@ kbd {
   color: var(--text-secondary);
 }
 
+.watch-full {
+  color: var(--warning);
+}
+
 .watch-rows {
   list-style: none;
   margin: 0;

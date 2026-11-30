@@ -12,6 +12,12 @@ interface Props {
   networks: NetworkRef[];
   /** Add (watching=false) or remove (watching=true) a nick, by network slug. */
   onSet: (network: string, nick: string, watching: boolean) => void;
+  /**
+   * `presence_error` per network id: the server's own word that its tracking
+   * list is full. Without it a nick added from another device is a row whose dot
+   * never lights and nobody is told why.
+   */
+  errors?: Record<string, string>;
 }
 
 /**
@@ -23,7 +29,7 @@ interface Props {
  * changes about how the client behaves — so it is drawn on the settings screen,
  * with the same state and the same callbacks.
  */
-export function Watchlist({ watch, networks, onSet }: Props) {
+export function Watchlist({ watch, networks, onSet, errors = {} }: Props) {
   const tr = useT();
   /** The nick being added to a network's list, per network slug. */
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -36,6 +42,11 @@ export function Watchlist({ watch, networks, onSet }: Props) {
         return (
           <div className="watch-net" key={ref.slug}>
             <div className="watch-net-head">{ref.slug}</div>
+            {errors[String(ref.id)] !== undefined && (
+              <p className="settings-note watch-full">
+                {tr('list.watchFull', { detail: errors[String(ref.id)] })}
+              </p>
+            )}
             {nicks.length > 0 && (
               <ul className="watch-rows">
                 {nicks.map((watched) => {

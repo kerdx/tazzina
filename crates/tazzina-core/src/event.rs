@@ -109,6 +109,9 @@ pub const HANDLED: &[&str] = &[
     // operator's own block when it moves (§8b/§8e). Facts to draw, never written
     "bundle_hash",
     "server_settings_changed",
+    // the network's tracking list is full (§5e): a closed set of one reason, and
+    // a state about a network rather than a row
+    "presence_error",
     // a `/LIST` scan reporting on itself: a tally, a total, or the reason it gave
     // up. Three frames, one job, no rows — the snapshot is `GET …/directory`
     "directory_progress",

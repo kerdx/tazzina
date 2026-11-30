@@ -116,6 +116,15 @@ export interface Applied {
    */
   e2eRequest?: { network: string; id: number; gone: boolean };
   /**
+   * `presence_error`: the network's watch list is at its cap (`{network_id,
+   * reason: "list_full", detail}`, §5e). The REST add answers the same fact with
+   * a `422 list_full` where the click was, so this is the word for the case the
+   * click was not here — a list filled from another device — and it is folded as
+   * a per-network **state**, not a row: the dot for a nick nobody tracks would
+   * otherwise stay grey for ever with no explanation.
+   */
+  presenceError?: { networkId: number; detail: string };
+  /**
    * The operator's own block moved (`server_settings_changed`, §8b/§8e): the
    * auto-away default, the upload caps, the host aliases. A native client writes
    * none of it — every key has a door of its own — so the frame is a fact to
@@ -744,6 +753,16 @@ function applyEvent(
       : [];
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
+  }
+  if (kind === 'presence_error') {
+    // `reason` is a closed set with one member (`session_wire.ex` guards it), so
+    // anything else is a server this build does not know and is dropped.
+    const id = typeof payload.network_id === 'number' ? payload.network_id : null;
+    const detail = typeof payload.detail === 'string' ? payload.detail : '';
+    if (id === null || detail === '' || payload.reason !== 'list_full') {
+      return untouched(windows);
+    }
+    return { ...untouched(windows), presenceError: { networkId: id, detail } };
   }
   if (kind === 'bundle_hash') {
     // The bundle the server serves its own webview — not this shell's version,

@@ -217,6 +217,19 @@ describe('parseSlash', () => {
     });
   });
 
+  it('sends a mode to the window — and in a conversation the window is the nick', () => {
+    // `/mode` never takes a target of its own: it targets the window it is typed
+    // in (`slash.ts`). In a conversation that window is the peer's **nick**, which
+    // is the form the wire takes for a nick target; what upstream then honours is
+    // another matter (only your own nick carries your modes), and the app's own
+    // path for those is `/umode`.
+    expect(parseSlash('/mode +i', { ...at, channel: 'pippo' })).toEqual({
+      kind: 'verb',
+      event: 'mode',
+      payload: { target: 'pippo', modes: '+i', params: [] },
+    });
+  });
+
   it('sends a mode to the window, with its parameters', () => {
     expect(parseSlash('/mode +o pippo', at)).toEqual({
       kind: 'verb',

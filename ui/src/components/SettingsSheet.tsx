@@ -42,6 +42,8 @@ interface Props {
   consentPing?: number;
   /** A setting another device changed (§4d): the pane draws the value it pushed. */
   settingsPush?: SettingsPush | null;
+  /** `presence_error` per network id: the server's tracking list is full. */
+  watchErrors?: Record<string, string>;
   /** The operator's block, as `server_settings_changed` pushed it. */
   serverFacts?: ServerFacts | null;
   /** `bundle_hash`: the front-end bundle the server serves. */
@@ -78,6 +80,7 @@ export function SettingsSheet({
   keepNick,
   consentPing,
   settingsPush,
+  watchErrors = {},
   serverFacts = null,
   bundle = null,
   onStrip,
@@ -124,6 +127,7 @@ export function SettingsSheet({
       keepNick={keepNick}
       consentPing={consentPing}
       settingsPush={settingsPush}
+      watchErrors={watchErrors}
       serverFacts={serverFacts}
       bundle={bundle}
       onStrip={onStrip}

@@ -72,6 +72,12 @@ interface Props {
   consentPing?: number;
   /** A setting another device changed (§4d): the pane draws the value it pushed. */
   settingsPush?: SettingsPush | null;
+  /**
+   * `presence_error` per network id: the server's own word that its tracking list
+   * is full. Keyed by the numeric id the frame carries, because that is what the
+   * frame names.
+   */
+  watchErrors?: Record<string, string>;
   /** The operator's block, as `server_settings_changed` pushed it. */
   serverFacts?: ServerFacts | null;
   /** `bundle_hash`: the front-end bundle the server serves. */
@@ -112,6 +118,7 @@ export function SettingsDialog({
   keepNick,
   consentPing,
   settingsPush,
+  watchErrors = {},
   serverFacts = null,
   bundle = null,
   onStrip,
@@ -373,7 +380,12 @@ export function SettingsDialog({
                   // server remembers about nicks, so it needs a live session
                   // and is the one row that can be absent.
                   watch && onWatchSet ? (
-                    <Watchlist watch={watch} networks={watchNetworks ?? []} onSet={onWatchSet} />
+                    <Watchlist
+                      watch={watch}
+                      networks={watchNetworks ?? []}
+                      onSet={onWatchSet}
+                      errors={watchErrors}
+                    />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.watchlist.away')}</p>
                   )

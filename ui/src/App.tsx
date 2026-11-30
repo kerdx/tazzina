@@ -298,6 +298,12 @@ export function App() {
    * pane draws, and the pane keeps its own read for the case no push has landed.
    */
   const [serverFacts, setServerFacts] = useState<ServerFacts | null>(null);
+  /**
+   * `presence_error` by network id: the server's own word that its tracking list
+   * is full. A state, not a row — the watchlist pane draws it beside the network
+   * it concerns, because the nick whose dot never lights is the row that needs it.
+   */
+  const [watchErrors, setWatchErrors] = useState<Record<string, string>>({});
   const [bundle, setBundle] = useState<Bundle | null>(null);
   const [keepNick, setKeepNick] = useState<{ slug: string; keepNick: boolean } | undefined>(
     undefined,
@@ -785,6 +791,10 @@ export function App() {
           if (applied.keepNick) setKeepNick(applied.keepNick);
           if (applied.e2eRequest) setConsentPing((count) => count + 1);
           if (applied.settingsPush) setSettingsPush(applied.settingsPush);
+          if (applied.presenceError) {
+            const { networkId, detail } = applied.presenceError;
+            setWatchErrors((current) => ({ ...current, [String(networkId)]: detail }));
+          }
           if (applied.serverFacts) setServerFacts(applied.serverFacts);
           if (applied.bundle) setBundle(applied.bundle);
           if (applied.progress) {
@@ -1883,6 +1893,7 @@ export function App() {
       keepNick={keepNick}
       consentPing={consentPing}
       settingsPush={settingsPush}
+      watchErrors={watchErrors}
       serverFacts={serverFacts}
       bundle={bundle}
       onStrip={(strip) =>

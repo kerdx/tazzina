@@ -687,6 +687,15 @@ fn summary(event: &Event) -> String {
         };
     }
 
+    // §5e: the tracking list's own refusal — one reason, and the server's detail.
+    if event.kind == "presence_error" {
+        return format!(
+            "network {} {}",
+            event.i64("network_id").unwrap_or(0),
+            event.str("detail").unwrap_or("-")
+        );
+    }
+
     // §4j: the 401 for a nick nobody holds, pushed for the conversations the
     // server cannot write into. The nick is the whole news.
     if event.kind == "no_such_nick" {
@@ -1125,6 +1134,18 @@ mod tests {
             line.contains("tazzina [+%]"),
             "the resulting prefixes: {line}"
         );
+    }
+
+    #[test]
+    fn a_full_tracking_list_says_so() {
+        let event = Event::decode(&json!({
+            "kind": "presence_error",
+            "network_id": 1,
+            "reason": "list_full",
+            "detail": "monitor list full"
+        }))
+        .expect("a presence_error event decodes");
+        assert_eq!(summary(&event), "network 1 monitor list full");
     }
 
     #[test]
