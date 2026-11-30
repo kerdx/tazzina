@@ -24,6 +24,8 @@ import {
 import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
 import type { WatchState } from './watch';
+import { NO_OFFERS, foldDcc } from './dcc';
+import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
@@ -213,6 +215,16 @@ export function App() {
    */
   const [ownNick, setOwnNick] = useState<string | null>(null);
   const ownNickRef = useRef<string | null>(null);
+  /**
+   * The DCC offers the session is holding, keyed by window id.
+   *
+   * An offer is not window state (`CLIENT_PROTOCOL.md` §4b): it is filed under
+   * the window the payload names and it never mints one. The socket pushes it
+   * once and the resolution once, so this map is fed by `dcc.ts::foldDcc` and by
+   * nothing else — a banner that stayed up after a decision taken on another
+   * device would be a button whose answer is `404 not_held`.
+   */
+  const [offers, setOffers] = useState<DccState>(NO_OFFERS);
   /**
    * The nick we are, for the callbacks that build a row.
    *
@@ -511,6 +523,7 @@ export function App() {
           }
           if (applied.badge !== undefined) setBadge(applied.badge);
           if (applied.watch) setWatch((current) => foldWatch(current, applied.watch ?? {}));
+          if (applied.dcc) setOffers((current) => foldDcc(current, applied.dcc ?? {}));
           // A topic the wire just named is the only moment it is known: this is
           // where it gets kept for the next reload.
           rememberTopics(sessionServer, applied.windows);
@@ -1335,6 +1348,7 @@ export function App() {
       onSend={onSend}
       onUploadFile={onUploadFile}
       watch={watch}
+      offers={offers}
       onWatchToggle={onWatchToggle}
       onWatchSet={onWatchSet}
       highlights={highlights}

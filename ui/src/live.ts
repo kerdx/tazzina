@@ -112,6 +112,12 @@ export interface Applied {
    * socket the way a new `stage` identity would.
    */
   ownNick?: { networkId: number; nick: string };
+  /**
+   * A DCC offer that arrived, or one that resolved, raw: the caller folds it with
+   * `dcc.ts::foldDcc`, because where a banner goes is a window (§4b) and this
+   * reducer does not mint windows.
+   */
+  dcc?: Record<string, unknown>;
 }
 
 const untouched = (windows: GrappaWindow[]): Applied => ({ windows, row: null, changed: false });
@@ -422,6 +428,14 @@ function applyEvent(
     // hand the payload up raw and let the app fold it (it holds the
     // network-id → slug pairs the REST calls need).
     return { ...untouched(windows), watch: payload };
+  }
+  if (kind === 'dcc_offer' || kind === 'dcc_offer_resolved') {
+    // A consent prompt, on the user topic, held by the session until somebody
+    // answers or the hold runs out (§4b). It is NOT window state: the caller
+    // files it under the window the payload names (`dcc.ts`), and the banner has
+    // to come down on the resolution whatever this client clicked, because the
+    // decision may have been taken on another device.
+    return { ...untouched(windows), dcc: payload };
   }
   if (kind === 'own_nick_changed') {
     // Our own nick moved — a `/nick`, a `POST …/nick`, or NickServ regaining it

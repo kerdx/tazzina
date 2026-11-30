@@ -5,6 +5,7 @@ import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
 import type { Bounds } from '../layout';
 import type { NetworkRef } from '../boot';
 import type { WatchState } from '../watch';
+import type { DccOffer } from '../api';
 import { ChatPane } from './ChatPane';
 import { ChannelMenu } from './ChannelMenu';
 import { ProfileRail } from './ProfileRail';
@@ -108,6 +109,11 @@ interface Props {
    * the attached network only exists from the next read.
    */
   onAttached: () => void;
+  /**
+   * The DCC offers the server is holding, keyed by the window they belong to:
+   * an offer sits *in* a window and never makes one (§4b).
+   */
+  offers: Record<string, DccOffer[]>;
 }
 
 export function Chat({
@@ -150,6 +156,7 @@ export function Chat({
   focus,
   onAskTopic,
   onAttached,
+  offers,
 }: Props) {
   const tr = useT();
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -376,6 +383,8 @@ export function Chat({
               nicks: active.members.map((member) => member.nick),
               channels: windows.filter((w) => w.kind === 'channel').map((w) => w.name),
             }}
+            session={token ? { server: identity.server, token } : undefined}
+            offers={offers[active.id] ?? []}
           />
         ) : (
           <section className="chat-pane chat-pane-empty">

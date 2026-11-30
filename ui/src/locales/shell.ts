@@ -129,6 +129,14 @@ export const it = {
   'shell.network.keep.note':
     'Se il nick è occupato, il server lo riprende appena si libera invece di ripiegare sull’alternativa.',
   'shell.network.refused': 'il server ha rifiutato: {reason}',
+  'shell.dcc.region': 'File offerti',
+  'shell.dcc.ask': '{from} ti offre {file}',
+  'shell.dcc.someone': 'Qualcuno',
+  'shell.dcc.aFile': 'un file',
+  'shell.dcc.note':
+    'Accettare vuol dire ammesso, non arrivato: il file compare qui come riga quando i byte sono davvero sul server. Rifiutare non manda niente al peer e non crea una finestra: la richiesta sta dove è arrivata.',
+  'shell.dcc.accept': 'Accetta',
+  'shell.dcc.refuse': 'Rifiuta',
   'shell.network.nick.now': 'Rinomina ora',
   'shell.network.nick.saved': 'rinominato',
   'shell.network.nick.note':
@@ -380,6 +388,14 @@ export const en: Record<keyof typeof it, string> = {
   'shell.network.keep.note':
     'When the nick is taken, the server takes it back as soon as it frees instead of settling for the fallback.',
   'shell.network.refused': 'the server refused: {reason}',
+  'shell.dcc.region': 'Offered files',
+  'shell.dcc.ask': '{from} offers you {file}',
+  'shell.dcc.someone': 'Somebody',
+  'shell.dcc.aFile': 'a file',
+  'shell.dcc.note':
+    'Accepting means admitted, not arrived: the file shows up here as a row when the bytes really are on the server. Refusing sends nothing to the peer and creates no window: the request stays where it arrived.',
+  'shell.dcc.accept': 'Accept',
+  'shell.dcc.refuse': 'Refuse',
   'shell.network.nick.now': 'Rename now',
   'shell.network.nick.saved': 'renamed',
   'shell.network.nick.note':

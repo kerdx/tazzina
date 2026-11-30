@@ -21,6 +21,8 @@ import { complete } from '../complete';
 import { historyOf, recall, remember } from '../drafts';
 import { appendQuote, quoteOf } from '../quote';
 import { NamesDialog } from './NamesDialog';
+import { DccBanner } from './DccBanner';
+import type { DccOffer } from '../api';
 import { ModeDialog } from './ModeDialog';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
@@ -58,6 +60,14 @@ interface Props {
   onChannel?: (name: string, at: { x: number; y: number }) => void;
   /** What Tab can finish: the people here and the channels the session knows. */
   completeWith: { nicks: string[]; channels: string[] };
+  /**
+   * Address and bearer, for the strip that answers a DCC offer: the cold read
+   * (`GET …/dcc_offers`) and the two answers need them, and the pane is the first
+   * place that knows *which* window is on screen.
+   */
+  session?: { server: string; token: string };
+  /** The offers held for this window, filed by the app from the socket. */
+  offers?: DccOffer[];
 }
 
 export function ChatPane({
@@ -76,6 +86,8 @@ export function ChatPane({
   onRefreshMembers,
   onChannel,
   completeWith,
+  session,
+  offers = [],
 }: Props) {
   const tr = useT();
   const [draft, setDraft] = useState('');
@@ -350,6 +362,19 @@ export function ChatPane({
           window={window}
           onClose={() => setModeOpen(false)}
           onApply={({ modes, params }) => onSend(`/mode ${[modes, ...params].join(' ')}`)}
+        />
+      )}
+
+      {/* A stranger's file, waiting: drawn where the payload named the window
+          and never in one of its own (§4b). Above the thread because the answer
+          is a decision, not a line of conversation. */}
+      {session !== undefined && (
+        <DccBanner
+          server={session.server}
+          token={session.token}
+          network={window.network}
+          channel={window.name}
+          offers={offers}
         />
       )}
 
