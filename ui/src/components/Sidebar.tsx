@@ -150,7 +150,7 @@ export function Sidebar({
         aria-selected={window.id === activeId}
         className={`chat-row ${window.id === activeId ? 'is-active' : ''}${
           window.unread > 0 ? ' has-unread' : ''
-        }`}
+        }${actions.length > 0 ? ' has-menu' : ''}`}
         data-state={window.state ?? undefined}
         onClick={() => onSelect(window.id)}
         onKeyDown={(event) => {

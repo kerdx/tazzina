@@ -1072,12 +1072,19 @@ kbd {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  /* The gutter the menu button rides in, reserved whether or not it is showing:
-     that is what keeps the right edge — and the name's truncation — still. */
-  padding-right: 20px;
   /* Tall enough for the count, so a row keeps its two-line rhythm whether its
      right edge holds a badge, a state or a time. */
   min-height: 18px;
+}
+
+/* The gutter the menu button rides in, reserved whether or not it is showing:
+   that is what keeps the right edge — and the name's truncation — still. Only a
+   window that has a menu pays for it: a direct message has no PART and no
+   actions, and its own 20px of dead space would put its time further from the
+   edge than its neighbours'. */
+.chat-row.has-menu .chat-row-head,
+.chat-row.has-menu .chat-row-sub {
+  padding-right: 20px;
 }
 
 /* The way into a channel's menu without a right-click. It is drawn on the hover
@@ -1171,9 +1178,6 @@ kbd {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  /* Same gutter as the head: the two lines end on one right edge, and the menu
-     button has the column to itself. */
-  padding-right: 20px;
 }
 
 .chat-row-preview {
