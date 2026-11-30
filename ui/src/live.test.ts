@@ -990,3 +990,65 @@ describe('the network topology', () => {
     ]);
   });
 });
+
+describe('the channel mode set', () => {
+  it('replaces the snapshot on the window it names, by slug', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: {
+          kind: 'channel_modes_changed',
+          network: 'azzurra',
+          channel: '#tazzina',
+          modes: { modes: ['n', 't', 'k'], params: { k: 'segreta' } },
+        },
+      },
+      [room()],
+      'kerd',
+    );
+    expect(applied.changed).toBe(true);
+    expect(applied.windows[0].channelModes).toEqual({
+      letters: ['n', 't', 'k'],
+      params: { k: 'segreta' },
+    });
+  });
+
+  it('reads an empty list as a modeless channel, not as unknown', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: {
+          kind: 'channel_modes_changed',
+          network: 'azzurra',
+          channel: '#tazzina',
+          modes: { modes: [], params: {} },
+        },
+      },
+      [room()],
+      'kerd',
+    );
+    expect(applied.changed).toBe(true);
+    expect(applied.windows[0].channelModes).toEqual({ letters: [], params: {} });
+  });
+
+  it('leaves a window on another network alone', () => {
+    const other = room({ id: 'blu/#tazzina', network: 'blu', networkId: 2 });
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: {
+          kind: 'channel_modes_changed',
+          network: 'azzurra',
+          channel: '#tazzina',
+          modes: { modes: ['n'], params: {} },
+        },
+      },
+      [room(), other],
+      'kerd',
+    );
+    expect(applied.windows[1].channelModes).toBeUndefined();
+  });
+});

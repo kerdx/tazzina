@@ -21,6 +21,7 @@ import { complete } from '../complete';
 import { historyOf, recall, remember } from '../drafts';
 import { appendQuote, quoteOf } from '../quote';
 import { NamesDialog } from './NamesDialog';
+import { ModeDialog } from './ModeDialog';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
 
@@ -109,6 +110,8 @@ export function ChatPane({
   const [moreOpen, setMoreOpen] = useState(false);
   /** The roster asked as a question: the NAMES dialog, which is the client's own list. */
   const [namesOpen, setNamesOpen] = useState(false);
+  /** The channel's mode dialog: letters from the network, state from the server. */
+  const [modeOpen, setModeOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const searchField = useRef<HTMLInputElement | null>(null);
   /** The picker behind the paperclip: opened by the button, filled by the OS. */
@@ -297,6 +300,17 @@ export function ChatPane({
               <button
                 type="button"
                 role="menuitem"
+                disabled={!isChannel}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setModeOpen(true);
+                }}
+              >
+                {tr('shell.modeMenu')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
                   onRefreshMembers();
@@ -321,6 +335,16 @@ export function ChatPane({
       </header>
 
       {namesOpen && <NamesDialog window={window} onClose={() => setNamesOpen(false)} />}
+
+      {modeOpen && (
+        // The dialog computes the line (`mode.ts`), the composer sends it: a
+        // MODE is a verb, and the verb already has one door.
+        <ModeDialog
+          window={window}
+          onClose={() => setModeOpen(false)}
+          onApply={({ modes, params }) => onSend(`/mode ${[modes, ...params].join(' ')}`)}
+        />
+      )}
 
       {search !== null && (
         <div className="thread-search">

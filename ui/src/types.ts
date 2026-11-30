@@ -45,6 +45,13 @@ export interface GrappaWindow {
    * reader falls back to the wide default instead of answering nothing.
    */
   isupport?: Isupport;
+  /**
+   * The channel's own mode set, as `channel_modes_changed` reports it: the
+   * letters that are ON and the value each one carries (`k` a key, `l` a limit).
+   * Absent until the 324 snapshot after JOIN, and `[]` is a real answer — a
+   * modeless channel — which is why this is not the same thing as undefined.
+   */
+  channelModes?: { letters: string[]; params: Record<string, string | null> };
   members: Member[];
 }
 
@@ -84,6 +91,12 @@ export interface Message {
   replyTo?: { author: string; body: string };
   /** Present on a system row that came from the wire, never on a local notice. */
   event?: MessageEvent;
+  /**
+   * The kind the server spelled, when it is not a `privmsg`: `notice` for the
+   * server's own words or a client's answer, `action` for a `/me`. Absent on a
+   * plain line and on anything this client drew itself.
+   */
+  wire?: string;
   attachment?: Attachment;
 }
 

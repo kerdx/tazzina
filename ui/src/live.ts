@@ -545,6 +545,33 @@ function applyEvent(
     }
     return { ...untouched(windows), rows };
   }
+  if (kind === 'channel_modes_changed') {
+    // The channel's own mode set, on the **channel** topic and named by slug —
+    // the two exceptions in one event. It replaces the previous snapshot (the
+    // 324 after a JOIN and every later change come through here), and an empty
+    // list is a real answer: a modeless channel, not «unknown».
+    const channel = typeof payload.channel === 'string' ? payload.channel : '';
+    const raw = payload.modes;
+    if (channel === '' || raw === null || typeof raw !== 'object') return untouched(windows);
+    const modes = raw as { modes?: unknown; params?: unknown };
+    if (!Array.isArray(modes.modes)) return untouched(windows);
+    const letters = modes.modes.filter((letter): letter is string => typeof letter === 'string');
+    const params: Record<string, string | null> = {};
+    if (modes.params !== null && typeof modes.params === 'object') {
+      for (const [letter, value] of Object.entries(modes.params as Record<string, unknown>)) {
+        params[letter] = typeof value === 'string' ? value : null;
+      }
+    }
+    const folded = channel.toLowerCase();
+    let changed = false;
+    const next = windows.map((window) => {
+      if (window.network !== network || window.name.toLowerCase() !== folded) return window;
+      changed = true;
+      return { ...window, channelModes: { letters, params } };
+    });
+    if (!changed) return untouched(windows);
+    return { windows: next, row: null, changed: true };
+  }
   if (kind === 'links_bundle') {
     // The network's mesh, ephemeral on the user topic and keyed by the slug: a
     // topology is a set of nodes, so it is one row per server, in the order the
