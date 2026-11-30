@@ -2048,6 +2048,16 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `POST /networks/:slug/directory/refresh` — ask the bouncer for a fresh
+    /// `LIST` scan. Measured on the local grappa: `202 {}`, and the scan is a
+    /// background job — the answer says it started, never that it finished. The
+    /// three `directory_*` pushes and `GET …/directory`'s own `captured_at` are
+    /// what say how it went, which is why nothing here reads the reply.
+    pub async fn directory_refresh(&self, network: &str) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/directory/refresh", escape_path(network));
+        self.post_value(&path, serde_json::json!({})).await
+    }
+
     /// `GET /networks/:slug/featured` — the recommended channels of one network.
     pub async fn featured(&self, network: &str) -> Result<Featured, RestError> {
         let path = format!("/networks/{}/featured", escape_path(network));

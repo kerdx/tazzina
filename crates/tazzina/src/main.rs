@@ -666,6 +666,19 @@ fn summary(event: &Event) -> String {
         };
     }
 
+    // A `/LIST` scan reports a number and a network, and no row at all.
+    if matches!(
+        event.kind.as_str(),
+        "directory_progress" | "directory_complete" | "directory_failed"
+    ) {
+        let what = match event.kind.as_str() {
+            "directory_progress" => format!("{} so far", event.i64("count").unwrap_or(0)),
+            "directory_complete" => format!("{} rows", event.i64("total").unwrap_or(0)),
+            _ => event.str("reason").unwrap_or("-").to_string(),
+        };
+        return format!("{} {what}", event.str("network").unwrap_or("-"));
+    }
+
     // The ack behind an `INVITE` names a channel and a peer and carries no row,
     // so there is no body to print: the pair is the whole line.
     if event.kind == "invite_ack" {
@@ -1080,6 +1093,25 @@ mod tests {
         assert!(
             line.contains("tazzina [+%]"),
             "the resulting prefixes: {line}"
+        );
+    }
+
+    #[test]
+    fn a_scan_reports_its_tally_its_total_or_its_reason() {
+        // §9: three frames, one job, no rows. The readable one-liner is the
+        // network and the number the frame carries.
+        let read = |payload: serde_json::Value| summary(&Event::decode(&payload).unwrap());
+        assert_eq!(
+            read(json!({"kind": "directory_progress", "network": "azzurra", "count": 42})),
+            "azzurra 42 so far"
+        );
+        assert_eq!(
+            read(json!({"kind": "directory_complete", "network": "azzurra", "total": 42})),
+            "azzurra 42 rows"
+        );
+        assert_eq!(
+            read(json!({"kind": "directory_failed", "network": "azzurra", "reason": "timeout"})),
+            "azzurra timeout"
         );
     }
 

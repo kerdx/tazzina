@@ -882,6 +882,52 @@ describe('the consent table, pushed', () => {
   });
 });
 
+describe('a LIST scan, reported on the user topic', () => {
+  // `CLIENT_PROTOCOL.md` §9: `directory_progress`/`directory_complete`/
+  // `directory_failed`, all named by slug, none carrying a row. The snapshot is
+  // `GET …/directory`, so what the fold owes the pane is the state of the scan
+  // and nothing about the windows.
+  const user = 'grappa:user:tazzina';
+  const frame = (payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic: user, payload }) as unknown as LiveLine;
+
+  it('carries the tally, the total and the reason, with the network', () => {
+    expect(
+      applyLive(frame({ kind: 'directory_progress', network: 'azzurra', count: 7 }), [], 'tazzina')
+        .directory,
+    ).toEqual({ network: 'azzurra', scan: { status: 'running', count: 7 } });
+    expect(
+      applyLive(frame({ kind: 'directory_complete', network: 'azzurra', total: 7 }), [], 'tazzina')
+        .directory,
+    ).toEqual({ network: 'azzurra', scan: { status: 'done', total: 7 } });
+    expect(
+      applyLive(
+        frame({ kind: 'directory_failed', network: 'azzurra', reason: 'timeout' }),
+        [],
+        'tazzina',
+      ).directory,
+    ).toEqual({ network: 'azzurra', scan: { status: 'failed', reason: 'timeout' } });
+  });
+
+  it('never touches a window: a scan is a job, not a channel', () => {
+    const window = room({ id: 'azzurra/#tazzina', name: '#tazzina', network: 'azzurra' });
+    const applied = applyLive(
+      frame({ kind: 'directory_complete', network: 'azzurra', total: 3 }),
+      [window],
+      'tazzina',
+    );
+    expect(applied.row).toBeNull();
+    expect(applied.changed).toBe(false);
+    expect(applied.windows).toEqual([window]);
+  });
+
+  it('drops a frame with no tally in it', () => {
+    expect(
+      applyLive(frame({ kind: 'directory_progress', network: 'azzurra' }), [], 'tazzina').directory,
+    ).toBeUndefined();
+  });
+});
+
 describe('the invite ack', () => {
   // `CLIENT_PROTOCOL.md` §9 lists `invite_ack` on the **user** topic: the 341
   // behind an `INVITE` this client sent, named by slug. It is a notification and

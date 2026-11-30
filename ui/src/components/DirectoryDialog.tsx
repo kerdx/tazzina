@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { directory as fetchDirectory, featured as fetchFeatured } from '../api';
+import {
+  directory as fetchDirectory,
+  directoryRefresh,
+  featured as fetchFeatured,
+} from '../api';
 import type { DirectoryEntry } from '../api';
+import { canRefresh } from '../directoryScan';
+import type { Scan } from '../directoryScan';
 import { useT } from '../i18n';
 import type { GrappaWindow } from '../types';
 import { CloseIcon, GlobeIcon, StarIcon, UsersIcon } from './Icons';
@@ -13,6 +19,10 @@ interface Props {
   windows: GrappaWindow[];
   /** Join a channel from the list: the same door `/join` uses. */
   onJoin: (network: string, channel: string) => void;
+  /** The `/LIST` scan of this network, as the three pushes report it. */
+  scan: Scan;
+  /** Bumped when a scan ends: the snapshot it fed has to be read again. */
+  signal: number;
   onClose: () => void;
 }
 
@@ -26,7 +36,16 @@ const PAGE = 50;
  * the door to it. Rows already drawn as windows say so instead of offering a
  * second join.
  */
-export function DirectoryDialog({ server, token, network, windows, onJoin, onClose }: Props) {
+export function DirectoryDialog({
+  server,
+  token,
+  network,
+  windows,
+  onJoin,
+  scan,
+  signal,
+  onClose,
+}: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
@@ -36,6 +55,9 @@ export function DirectoryDialog({ server, token, network, windows, onJoin, onClo
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The `POST …/refresh` is in flight: the answer says only that it was taken. */
+  const [asking, setAsking] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
 
   // One network for the whole pane: it is the one whose heading was pressed, so
   // there is nothing to switch and `network` is a constant of this mount.
@@ -65,6 +87,26 @@ export function DirectoryDialog({ server, token, network, windows, onJoin, onClo
       .then((reply) => setFeatured(reply.channels ?? []))
       .catch(() => setFeatured([]));
   }, [load, server, token, network]);
+
+  // A scan ends, the snapshot behind it is fresh: the pane reads page one again.
+  // The frames carry no rows, so this read is the only way the list can change.
+  useEffect(() => {
+    if (signal > 0) load(null, false);
+  }, [signal, load]);
+
+  const refresh = useCallback(() => {
+    setAsking(true);
+    setAskError(null);
+    void directoryRefresh(server, token, network)
+      .then(() => {
+        // `202 {}`: asked, not done. The `directory_progress` frames are the
+        // answer, and they arrive on the socket whether or not this pane asked.
+      })
+      .catch((problem: unknown) => {
+        setAskError(problem instanceof Error ? problem.message : String(problem));
+      })
+      .finally(() => setAsking(false));
+  }, [server, token, network]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -114,12 +156,12 @@ export function DirectoryDialog({ server, token, network, windows, onJoin, onClo
    */
   const row = (entry: DirectoryEntry, recommended = false) => {
     const open = known(entry);
-    const scan = scanned.get(entry.name);
-    const users = entry.user_count || scan?.user_count || 0;
-    const topic = entry.topic || scan?.topic || '';
+    const listed = scanned.get(entry.name);
+    const users = entry.user_count || listed?.user_count || 0;
+    const topic = entry.topic || listed?.topic || '';
     // Featuring is the server's opinion, and it travels with the row: a star says
     // it on the list below too, not only under the heading that already says it.
-    const featured = recommended || entry.featured || scan?.featured || false;
+    const featured = recommended || entry.featured || listed?.featured || false;
     return (
       <li key={entry.name} className="dir-row">
         <div className="dir-row-main">
@@ -201,6 +243,27 @@ export function DirectoryDialog({ server, token, network, windows, onJoin, onClo
 
         <footer className="settings-foot dir-foot">
           <span>{total !== null ? tr('list.directoryTotal', { n: total }) : ''}</span>
+          {/* The scan's own line: a tally while it streams, the total when it
+              lands, and the server's reason when it gives up. Nothing here
+              invents a progress bar — the frames are counts, not a denominator. */}
+          <span className="dir-scan">
+            {scan.status === 'running'
+              ? tr('list.directoryScanRunning', { n: scan.count })
+              : scan.status === 'done'
+                ? tr('list.directoryScanDone', { n: scan.total })
+                : scan.status === 'failed'
+                  ? tr('list.directoryScanFailed', { reason: scan.reason })
+                  : ''}
+          </span>
+          {askError !== null && <span className="dir-error">{tr('list.directoryScanError', { text: askError })}</span>}
+          <button
+            type="button"
+            className="btn-quiet"
+            disabled={asking || !canRefresh(scan)}
+            onClick={refresh}
+          >
+            {tr('list.directoryRefresh')}
+          </button>
           {cursor !== null && (
             <button
               type="button"

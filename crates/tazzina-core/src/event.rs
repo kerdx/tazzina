@@ -101,6 +101,11 @@ pub const HANDLED: &[&str] = &[
     // notification, not state — it names the channel and the peer and is not
     // replayed (§9)
     "invite_ack",
+    // a `/LIST` scan reporting on itself: a tally, a total, or the reason it gave
+    // up. Three frames, one job, no rows — the snapshot is `GET …/directory`
+    "directory_progress",
+    "directory_complete",
+    "directory_failed",
     // §9: the push is `read_cursor_set`; `read_cursor` is the REST write's name.
     "read_cursor_set",
     // membership and identity

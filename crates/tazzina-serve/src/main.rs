@@ -769,6 +769,7 @@ async fn main() -> Result<()> {
         .route("/dev/set_locale", post(set_locale))
         .route("/dev/members", post(members))
         .route("/dev/directory", post(directory))
+        .route("/dev/directory_refresh", post(directory_refresh))
         .route("/dev/featured", post(featured))
         .route("/dev/archive", post(archive))
         .route("/dev/archive_purge", post(archive_purge))
@@ -1805,6 +1806,26 @@ async fn directory(Json(args): Json<DirectoryArgs>) -> Result<Json<Value>, Failu
         .await
         .map_err(Failure::rest)?;
     Ok(Json(serde_json::to_value(reply).expect("wire types serialize")))
+}
+
+/// `POST …/directory/refresh`: ask for a fresh LIST scan. `202 {}` is the whole
+/// answer — the scan is a background job and the `directory_*` pushes report it.
+#[derive(Deserialize)]
+struct DirectoryRefreshArgs {
+    server: String,
+    token: String,
+    network: String,
+}
+
+async fn directory_refresh(
+    Json(args): Json<DirectoryRefreshArgs>,
+) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .directory_refresh(&args.network)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
 }
 
 #[derive(Deserialize)]

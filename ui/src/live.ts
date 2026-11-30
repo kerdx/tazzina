@@ -13,6 +13,8 @@ import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
 import { nickOf } from './topics';
 import { DEFAULT_RANKS, foldIsupport, ranksOf } from './isupport';
+import { scanOf } from './directoryScan';
+import type { Scan } from './directoryScan';
 import { pushOf } from './settingsPush';
 import type { SettingsPush } from './settingsPush';
 import { severityOf } from './severity';
@@ -111,6 +113,13 @@ export interface Applied {
    * pushed row can honestly say to a client that did not ask is «re-read it».
    */
   e2eRequest?: { network: string; id: number; gone: boolean };
+  /**
+   * A `/LIST` scan of one network reported on itself: `directory_progress`,
+   * `directory_complete` or `directory_failed`, all on the **user** topic and
+   * named by slug. None of them carries rows — the snapshot is `GET …/directory`
+   * — so the pane that asked for a scan is where this lands.
+   */
+  directory?: { network: string; scan: Scan };
   /**
    * `invite_ack`: the 341 behind an `INVITE` this client sent (`CLIENT_PROTOCOL.md`
    * §9, `session_wire.ex::invite_ack/3`). Not persisted and not replayed: the
@@ -716,6 +725,20 @@ function applyEvent(
       : [];
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
+  }
+  if (
+    kind === 'directory_progress' ||
+    kind === 'directory_complete' ||
+    kind === 'directory_failed'
+  ) {
+    // A scan is a background job the server reports on, three times, on the user
+    // topic. The frames carry no rows and no page: the pane keeps its own list
+    // and re-reads `GET …/directory` when the scan says it is over, which is why
+    // nothing here touches `windows`.
+    const scan = scanOf(payload);
+    if (scan === null) return untouched(windows);
+    const slug = typeof payload.network === 'string' ? payload.network : (network ?? '');
+    return { ...untouched(windows), directory: { network: slug, scan } };
   }
   if (kind === 'invite_ack') {
     // The 341 is not on the wire at all: grappa's channel answers an `INVITE`

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
 import { DirectoryDialog } from './components/DirectoryDialog';
+import type { Scan } from './directoryScan';
 import { Onboarding } from './components/Onboarding';
 import { ArchiveDialog } from './components/ArchiveDialog';
 import {
@@ -188,6 +189,24 @@ export function App() {
   const [directoryOpen, setDirectoryOpen] = useState(false);
   /** Which network it was opened from: the row that asked, not a guess. */
   const [directoryNetwork, setDirectoryNetwork] = useState<string | null>(null);
+  /**
+   * The `/LIST` scan of that network, as the three pushes report it.
+   *
+   * A scan is a background job whose only word is those frames — `POST …/refresh`
+   * answers `202` and nothing else — so the pane reads its progress from here,
+   * and the counter below is what makes it re-read the snapshot when the scan is
+   * over.
+   */
+  const [directoryScan, setDirectoryScan] = useState<Scan>({ status: 'idle' });
+  const [directorySignal, setDirectorySignal] = useState(0);
+  /**
+   * The network the pane is on, for the socket handler.
+   *
+   * The handler is bound once per session, so it cannot read the state above: it
+   * compares the push's slug against this ref and drops the news of a scan the
+   * pane is not showing.
+   */
+  const directoryNetworkRef = useRef<string | null>(null);
   /** The archive pane is open: what a network keeps and no longer shows. */
   const [archiveOpen, setArchiveOpen] = useState(false);
   /**
@@ -810,6 +829,19 @@ export function App() {
                 window.name.toLowerCase() === channel.toLowerCase(),
             );
             if (at) say(at, t('app.inviteAck', { peer, channel: at.name }));
+          }
+          if (applied.directory) {
+            // The push names its network, and the pane shows one: a scan of
+            // another network is not this pane's news. When it is this one, the
+            // line follows the frames, and the end of a scan is a read of the
+            // snapshot — the frames carry no rows at all.
+            const { network, scan } = applied.directory;
+            setDirectoryScan((current) =>
+              network === (directoryNetworkRef.current ?? '') ? scan : current,
+            );
+            if (scan.status === 'done' && network === (directoryNetworkRef.current ?? '')) {
+              setDirectorySignal((tick) => tick + 1);
+            }
           }
           if (applied.archiveChanged) {
             // Only the pane reads the archive, and it reads it when it is open:
@@ -1808,6 +1840,10 @@ export function App() {
       onLoadOlder={onLoadOlder}
       onDirectory={(network) => {
         setDirectoryNetwork(network);
+        directoryNetworkRef.current = network;
+        // A different network is a different scan: the line starts from nothing
+        // rather than from the last network's tally.
+        setDirectoryScan({ status: 'idle' });
         setDirectoryOpen(true);
       }}
       onArchive={() => setArchiveOpen(true)}
@@ -1835,6 +1871,8 @@ export function App() {
         }
         windows={room.windows}
         onJoin={onDirectoryJoin}
+        scan={directoryScan}
+        signal={directorySignal}
         onClose={() => setDirectoryOpen(false)}
       />
     )}

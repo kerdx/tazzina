@@ -307,6 +307,16 @@ async fn directory(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
+/// `POST …/directory/refresh` — ask for a fresh LIST scan. `202` means asked:
+/// the scan is a background job and the `directory_*` pushes are its report.
+#[tauri::command(rename_all = "snake_case")]
+async fn directory_refresh(server: String, token: String, network: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.directory_refresh(&network)
+        .await
+        .map_err(|error| error.detail())
+}
+
 /// `GET …/featured` — the channels the server recommends on one network.
 #[tauri::command(rename_all = "snake_case")]
 async fn featured(server: String, token: String, network: String) -> Result<Value, String> {
@@ -1974,6 +1984,7 @@ pub fn run() {
             set_locale,
             members,
             directory,
+            directory_refresh,
             featured,
             me,
             history,

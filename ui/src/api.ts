@@ -1123,6 +1123,17 @@ export const directory = (
     cursor: page.cursor,
   });
 
+/**
+ * `POST …/directory/refresh` — ask the bouncer for a fresh `LIST` scan.
+ *
+ * Measured on the local grappa: `202 {}`. The scan is a background job, so the
+ * reply says «asked» and nothing else; `directory_progress`/`directory_complete`/
+ * `directory_failed` are its report, and `GET …/directory`'s `captured_at` is
+ * the snapshot's own word on when it was taken.
+ */
+export const directoryRefresh = (server: string, token: string, network: string) =>
+  call<Record<string, unknown>>('directory_refresh', { server, token, network });
+
 /** `GET …/featured` — the channels the server recommends on one network. */
 export const featured = (server: string, token: string, network: string) =>
   call<Featured>('featured', { server, token, network });
