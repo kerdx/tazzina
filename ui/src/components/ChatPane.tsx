@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { GrappaWindow, Message } from '../types';
 import { useT } from '../i18n';
+import { stripOf, valuedLetters } from '../modeStrip';
 import { Avatar } from './Avatar';
 import {
   BackIcon,
@@ -205,6 +206,11 @@ export function ChatPane({
 
   const shown = search === null ? messages : searchThread(messages, search);
   const isChannel = window.kind === 'channel';
+  // The channel's mode set, if the server has sent one: `live.ts` folds
+  // `channel_modes_changed` onto the window, and an empty list is a real answer
+  // (a modeless channel) rather than «not asked».
+  const modeSet = stripOf(window);
+  const valued = valuedLetters(window.channelModes);
   const isServer = window.kind === 'server';
   // A network's window is named `$server` on the wire — that is the key its
   // history is filed under, not something to read. What a reader sees is the
@@ -253,6 +259,21 @@ export function ChatPane({
         <div className="chat-head-title">
           <h2>
             <span className="truncate">{title}</span>
+            {/* The channel's own set, when it has one: letters only, because
+                `+k`'s value is the channel key and a key on screen is a key in
+                every screenshot. The dialog is where the values are read. */}
+            {modeSet !== '' && (
+              <span
+                className="mode-strip"
+                title={
+                  valued.length === 0
+                    ? tr('list.modes.title')
+                    : tr('list.modes.titleValued', { letters: valued.join(' ') })
+                }
+              >
+                {modeSet}
+              </span>
+            )}
             {window.e2e && <LockIcon size={14} className="title-icon" />}
             {window.muted && <BellOffIcon size={14} className="title-icon" />}
           </h2>

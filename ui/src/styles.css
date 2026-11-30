@@ -4138,6 +4138,17 @@ kbd {
 
 /* One mask of a /banlist, as a row with its removal: the mask in the wire's own
    spelling, then who set it, then the one action a text row could not offer. */
+.mode-strip {
+  flex: none;
+  margin-left: var(--space-2);
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  font-size: var(--font-11);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
 .banlist-row {
   display: flex;
   align-items: baseline;
