@@ -10,6 +10,7 @@ import {
   displayPrefs as fetchDisplayPrefs,
   messageCount as fetchMessageCount,
   notice as sendNotice,
+  probe,
   notify as raiseNotification,
   setLocale as tellShell,
   join as joinChannel,
@@ -183,6 +184,15 @@ export function App() {
    * apart from a listing that grew.
    */
   const [archiveSignal, setArchiveSignal] = useState(0);
+  /**
+   * The protocol the server speaks, or null while the probe is in flight.
+   *
+   * Read once per session from the public `/api/config`: a feature whose event
+   * only exists above a floor must not be drawn on a server below it, or the
+   * shell offers a button that can never be answered. `null` keeps every gate
+   * open — an unknown protocol is not an old one (`protocol.ts`).
+   */
+  const [protocol, setProtocol] = useState<number | null>(null);
   /** Windows whose first page of scrollback has been asked for already. */
   const historyAsked = useRef(new Set<string>());
   /** Routes whose avatar has been asked for already, so a rerender asks once. */
@@ -522,6 +532,11 @@ export function App() {
   // defaults — the thread draws as it did before the read, and nothing invented.
   useEffect(() => {
     if (sessionServer === null || sessionToken === null) return;
+    void probe(sessionServer)
+      .then((info) => setProtocol(info.protocol))
+      .catch(() => {
+        /* an unknown protocol is not an old one: the gates stay open */
+      });
     void fetchDisplayPrefs(sessionServer, sessionToken)
       .then((answer) => applyDisplayPrefs(document.documentElement, answer.display_prefs))
       .catch(() => {
@@ -1547,6 +1562,7 @@ export function App() {
       totals={totals}
       avatars={peerAvatars}
       states={netStates}
+      protocol={protocol}
       onWatchToggle={onWatchToggle}
       onWatchSet={onWatchSet}
       highlights={highlights}

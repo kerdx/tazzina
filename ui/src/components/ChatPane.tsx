@@ -22,6 +22,7 @@ import { historyOf, recall, remember } from '../drafts';
 import { appendQuote, quoteOf } from '../quote';
 import { NamesDialog } from './NamesDialog';
 import { DccBanner } from './DccBanner';
+import { FLOORS, speaks } from '../protocol';
 import type { DccOffer } from '../api';
 import { ModeDialog } from './ModeDialog';
 import { EMOJI, insertAt } from '../emoji';
@@ -53,6 +54,8 @@ interface Props {
   total?: number;
   /** Peer avatars, as data URLs keyed by the route the wire named. */
   avatars?: Record<string, string>;
+  /** The server's protocol version, for the gates (`protocol.ts`). */
+  protocol?: number | null;
   onLoadOlder?: () => void;
   infoOpen: boolean;
   onToggleInfo: () => void;
@@ -86,6 +89,7 @@ export function ChatPane({
   hasOlder = true,
   total,
   avatars = {},
+  protocol = null,
   onLoadOlder,
   infoOpen,
   onToggleInfo,
@@ -374,7 +378,10 @@ export function ChatPane({
       {/* A stranger's file, waiting: drawn where the payload named the window
           and never in one of its own (§4b). Above the thread because the answer
           is a decision, not a line of conversation. */}
-      {session !== undefined && (
+      {/* The banner asks the server for the offers it is holding, and the
+          *event* that would announce a new one only exists above a floor: on an
+          older server the strip would be a question nobody ever answers. */}
+      {session !== undefined && speaks(protocol, FLOORS.dccOffers) && (
         <DccBanner
           server={session.server}
           token={session.token}

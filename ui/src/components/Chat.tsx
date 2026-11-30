@@ -65,6 +65,8 @@ interface Props {
   avatars: Record<string, string>;
   /** The live state of each network, keyed by slug: what the socket last said. */
   states: Record<string, string>;
+  /** The server's protocol version, or null while the probe is in flight. */
+  protocol: number | null;
   onSend: (window: GrappaWindow, body: string) => void;
   /** Upload a file and post its link in the window. */
   onUploadFile: (window: GrappaWindow, file: File) => void;
@@ -141,6 +143,7 @@ export function Chat({
   totals,
   avatars,
   states,
+  protocol,
   onSend,
   onUploadFile,
   watch,
@@ -385,6 +388,7 @@ export function Chat({
             hasOlder={!noOlder[active.id]}
             total={totals[active.id]}
             avatars={avatars}
+            protocol={protocol}
             onLoadOlder={() => onLoadOlder(active)}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}

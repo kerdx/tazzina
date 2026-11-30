@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useT } from '../i18n';
-import { displayPrefs, peerProfiles, uploadConfirm, uploadTtl } from '../api';
+import { displayPrefs, peerProfiles, probe, uploadConfirm, uploadTtl } from '../api';
 import type { Key } from '../i18n';
+import type { Probe } from '../api';
+import { missingAt } from '../protocol';
+import type { FeatureName } from '../protocol';
 import { applyDisplayPrefs } from '../displayPrefs';
 import type { DisplayPrefs } from '../displayPrefs';
 import './network.css';
@@ -40,6 +43,7 @@ export function PrefsPane({ server, token }: Props) {
   const [profiles, setProfiles] = useState(false);
   const [look, setLook] = useState<DisplayPrefs | null>(null);
   const [persisted, setPersisted] = useState(false);
+  const [info, setInfo] = useState<Probe | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState<Key | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,13 +57,18 @@ export function PrefsPane({ server, token }: Props) {
       uploadConfirm(server, token),
       peerProfiles(server, token),
       displayPrefs(server, token),
+      // The public config, which is what the gates compare against. Asked here
+      // because this is the pane that says out loud what an older server cannot
+      // do; a failure leaves the line out rather than inventing a version.
+      probe(server).catch(() => null),
     ])
-      .then(([ttlAnswer, confirmAnswer, profileAnswer, lookAnswer]) => {
+      .then(([ttlAnswer, confirmAnswer, profileAnswer, lookAnswer, probed]) => {
         setTtl(ttlAnswer.upload_ttl_seconds);
         setConfirm(confirmAnswer.upload_confirm_enabled);
         setProfiles(profileAnswer.show_peer_profiles);
         setLook(lookAnswer.display_prefs);
         setPersisted(lookAnswer.persisted);
+        setInfo(probed);
         setLoaded(true);
       })
       .catch((why: unknown) => setError(String(why)));
@@ -83,6 +92,25 @@ export function PrefsPane({ server, token }: Props) {
 
   return (
     <div className="prefs-pane">
+      {info !== null && (
+        <p className="settings-note">
+          {tr('shell.prefs.server', {
+            version: info.version,
+            protocol: String(info.protocol),
+            floor: String(info.floor),
+          })}
+          {missingAt(info.protocol).length > 0 && (
+            <>
+              {' '}
+              {tr('shell.prefs.server.old', {
+                features: missingAt(info.protocol)
+                  .map((name: FeatureName) => tr(`shell.prefs.feature.${name}` as Key))
+                  .join(', '),
+              })}
+            </>
+          )}
+        </p>
+      )}
       <label className="network-field">
         <span>{tr('shell.prefs.ttl')}</span>
         <select

@@ -66,6 +66,12 @@ export const it = {
   'shell.prefs.peer.note':
     'Il server interroga il CTCP USERINFO dei peer per riempire la scheda che si apre con /whois. Vale dalla prossima connessione della sessione.',
   'shell.prefs.peer.saved': 'scelta salvata',
+  'shell.prefs.server': 'Server: {version}, protocollo {protocol} (il minimo è {floor}).',
+  'shell.prefs.server.old': 'Questo server è più vecchio del client: mancano {features}.',
+  'shell.prefs.feature.presenceMuting': 'il silenziamento della presenza',
+  'shell.prefs.feature.dccOffers': 'le offerte DCC in arrivo',
+  'shell.prefs.feature.dmWith': 'il nome del peer sulle righe in query',
+  'shell.prefs.feature.e2e': 'i messaggi cifrati end-to-end',
   'shell.prefs.look.note':
     'Aspetto tenuto dal server: le stesse preferenze valgono su ogni dispositivo, e si scrivono tutte insieme — quello che questo guscio non disegna viaggia comunque, perché una mappa parziale cancellerebbe le scelte fatte altrove.',
   'shell.prefs.look.bold': 'Menzioni in evidenza',
@@ -336,6 +342,12 @@ export const en: Record<keyof typeof it, string> = {
   'shell.prefs.peer.note':
     'The server queries peers’ CTCP USERINFO to fill the card /whois opens. It applies from the session’s next connect.',
   'shell.prefs.peer.saved': 'choice saved',
+  'shell.prefs.server': 'Server: {version}, protocol {protocol} (the floor is {floor}).',
+  'shell.prefs.server.old': 'This server is older than the client: {features} are missing.',
+  'shell.prefs.feature.presenceMuting': 'presence muting',
+  'shell.prefs.feature.dccOffers': 'inbound DCC offers',
+  'shell.prefs.feature.dmWith': 'the peer name on query rows',
+  'shell.prefs.feature.e2e': 'end-to-end encrypted messages',
   'shell.prefs.look.note':
     'Looks kept by the server: the same preferences hold on every device, and they are written all at once — what this shell does not draw still travels, because a partial map would erase the choices made elsewhere.',
   'shell.prefs.look.bold': 'Highlight mentions',
