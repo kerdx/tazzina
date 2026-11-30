@@ -3998,3 +3998,30 @@ kbd {
   font-size: var(--font-13);
   font-weight: 600;
 }
+
+/* The author's half of the gallery: a row is a theme you own, with the two verbs
+   that act on it beside the name — the same shape as a gallery row plus a button,
+   because they are the same list viewed from the other side. */
+.theme-row.is-owned {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.theme-copy {
+  flex: none;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--fg-muted, var(--muted));
+  font: inherit;
+  font-size: 0.85em;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.theme-copy:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}

@@ -666,6 +666,7 @@ async fn theme(
     kind: String,
     light: Option<i64>,
     dark: Option<i64>,
+    id: Option<i64>,
 ) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
     match kind.as_str() {
@@ -682,8 +683,44 @@ async fn theme(
             )
             .map_err(|error| error.to_string())
         }
+        "mine" => {
+            let answer = rest.my_themes().await.map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "copy" => {
+            let wanted = id.ok_or("copying a theme needs an `id`")?;
+            let answer = rest
+                .theme_copy(wanted)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "publish" => {
+            let wanted = id.ok_or("publishing a theme needs an `id`")?;
+            let answer = rest
+                .theme_publish(wanted)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "unpublish" => {
+            let wanted = id.ok_or("unpublishing a theme needs an `id`")?;
+            let answer = rest
+                .theme_unpublish(wanted)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "delete" => {
+            let wanted = id.ok_or("deleting a theme needs an `id`")?;
+            let reply = rest
+                .theme_delete(wanted)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(reply).map_err(|error| error.to_string())
+        }
         other => Err(format!(
-            "unknown theme kind `{other}`: list, active or apply"
+            "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish or delete"
         )),
     }
 }

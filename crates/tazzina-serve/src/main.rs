@@ -222,6 +222,9 @@ struct UploadEncryptedArgs {
 
 #[derive(Deserialize)]
 struct ThemeArgs {
+    /// The theme a `copy`, `publish`, `unpublish` or `delete` acts on.
+    #[serde(default)]
+    id: Option<i64>,
     server: String,
     token: String,
     /// `list`, `active` or `apply`.
@@ -1423,9 +1426,41 @@ async fn theme(Json(args): Json<ThemeArgs>) -> Result<Json<Value>, Failure> {
                 .map_err(Failure::rest)?;
             serde_json::to_value(answer)
         }
+        "mine" => {
+            let answer = rest.my_themes().await.map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "copy" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("copying a theme needs an `id`".into()))?;
+            let answer = rest.theme_copy(id).await.map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "publish" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("publishing a theme needs an `id`".into()))?;
+            let answer = rest.theme_publish(id).await.map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "unpublish" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("unpublishing a theme needs an `id`".into()))?;
+            let answer = rest.theme_unpublish(id).await.map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "delete" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("deleting a theme needs an `id`".into()))?;
+            let reply = rest.theme_delete(id).await.map_err(Failure::rest)?;
+            serde_json::to_value(reply)
+        }
         other => {
             return Err(Failure::blunt(format!(
-                "unknown theme kind `{other}`: list, active or apply"
+                "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish or delete"
             )))
         }
     }

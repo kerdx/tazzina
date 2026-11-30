@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
-import { meTheme, meThemeSet, themes } from '../api';
+import {
+  meTheme,
+  meThemeSet,
+  myThemes,
+  themeCopy,
+  themeDelete,
+  themePublish,
+  themeUnpublish,
+  themes,
+} from '../api';
 import type { ActiveTheme, ThemeSlot } from '../api';
 import { applyServerTheme, setThemeColors } from '../serverTheme';
 import type { Key } from '../i18n';
@@ -29,6 +38,8 @@ interface Props {
 export function ThemeGallery({ server, token, scheme }: Props) {
   const tr = useT();
   const [list, setList] = useState<ThemeSlot[] | null>(null);
+  /** The themes this account owns — a different list from the gallery. */
+  const [owned, setOwned] = useState<ThemeSlot[]>([]);
   const [active, setActive] = useState<ActiveTheme>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +56,15 @@ export function ThemeGallery({ server, token, scheme }: Props) {
     applyServerTheme(document.documentElement, colors);
   }, []);
 
+  // The gallery and the account's own library are two reads, and the second is
+  // allowed to fail on its own: a server that does not have `/me/themes` still
+  // shows the gallery.
+  const reloadOwned = useCallback(() => {
+    void myThemes(server, token)
+      .then((answer) => setOwned(answer.themes))
+      .catch(() => setOwned([]));
+  }, [server, token]);
+
   useEffect(() => {
     void Promise.all([themes(server, token), meTheme(server, token)])
       .then(([gallery, pair]) => {
@@ -54,7 +74,8 @@ export function ThemeGallery({ server, token, scheme }: Props) {
         paint(slot);
       })
       .catch((cause: unknown) => setError(String(cause)));
-  }, [server, token, scheme, paint]);
+    reloadOwned();
+  }, [server, token, scheme, paint, reloadOwned]);
 
   if (error !== null) return <p className="settings-note">{error}</p>;
   if (list === null) return null;
@@ -72,6 +93,27 @@ export function ThemeGallery({ server, token, scheme }: Props) {
         setActive(pair);
         paint((scheme === 'dark' ? (pair.dark ?? pair.light) : (pair.light ?? pair.dark)) ?? null);
       })
+      .catch((cause: unknown) => setError(String(cause)));
+  };
+
+  const copy = (id: number) => {
+    setError(null);
+    void themeCopy(server, token, id)
+      .then(() => reloadOwned())
+      .catch((cause: unknown) => setError(String(cause)));
+  };
+
+  const flip = (theme: ThemeSlot) => {
+    setError(null);
+    void (theme.published ? themeUnpublish : themePublish)(server, token, theme.id)
+      .then(() => reloadOwned())
+      .catch((cause: unknown) => setError(String(cause)));
+  };
+
+  const remove = (theme: ThemeSlot) => {
+    setError(null);
+    void themeDelete(server, token, theme.id)
+      .then(() => reloadOwned())
       .catch((cause: unknown) => setError(String(cause)));
   };
 
@@ -107,9 +149,49 @@ export function ThemeGallery({ server, token, scheme }: Props) {
                 {tr('shell.theme.server.inUse' as Key)}
               </span>
             </button>
+            <button
+              type="button"
+              className="theme-copy"
+              title={tr('shell.theme.copy')}
+              aria-label={tr('shell.theme.copyNamed', { name: theme.name })}
+              onClick={() => copy(theme.id)}
+            >
+              {tr('shell.theme.copyShort')}
+            </button>
           </li>
         ))}
       </ul>
+
+      {/* The account's own library: what this reader may publish, take back or
+          delete. Copying is the way in — a copy is a theme of yours — and the
+          original is never touched by anything here. */}
+      {owned.length > 0 && (
+        <>
+          <p className="settings-note">{tr('shell.theme.mine.note')}</p>
+          <ul className="theme-list">
+            {owned.map((theme) => (
+              <li key={theme.id} className="theme-row is-owned">
+                <span className="theme-name">
+                  {theme.name}
+                  <span className="settings-note">
+                    {theme.published
+                      ? tr('shell.theme.mine.published')
+                      : tr('shell.theme.mine.draft')}
+                  </span>
+                </span>
+                <button type="button" className="theme-copy" onClick={() => flip(theme)}>
+                  {theme.published
+                    ? tr('shell.theme.mine.unpublish')
+                    : tr('shell.theme.mine.publish')}
+                </button>
+                <button type="button" className="theme-copy" onClick={() => remove(theme)}>
+                  {tr('shell.theme.mine.delete')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

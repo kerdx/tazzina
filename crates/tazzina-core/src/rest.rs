@@ -1982,6 +1982,51 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `GET /me/themes` — the themes **this account owns**, published or not.
+    ///
+    /// Not the gallery: the gallery is what everybody may wear, this is what this
+    /// account may edit, publish and delete. `mine` is `true` on every row here, which
+    /// is what makes the two lists impossible to confuse.
+    pub async fn my_themes(&self) -> Result<ThemesView, RestError> {
+        let value = self.get_value("/me/themes").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /themes/:id/copy` — take a copy of a gallery theme into this account,
+    /// answered `201` with the new theme.
+    ///
+    /// The way to author without painting: a copy is a theme of yours, editable,
+    /// and the original is untouched. Rate-limited and capped by account
+    /// (`theme_cap_reached`), because a gallery that anyone may fork has to charge
+    /// something for it.
+    pub async fn theme_copy(&self, id: i64) -> Result<ThemeSlot, RestError> {
+        let path = format!("/themes/{}/copy", id);
+        let value = self.post_value(&path, serde_json::json!({})).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /themes/:id/publish` — make one of ours visible in the gallery.
+    pub async fn theme_publish(&self, id: i64) -> Result<ThemeSlot, RestError> {
+        let path = format!("/themes/{}/publish", id);
+        let value = self.post_value(&path, serde_json::json!({})).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /themes/:id/unpublish` — take it out again. Somebody already wearing it
+    /// keeps wearing it: the choice is stored by id, and an unpublished theme is
+    /// still readable by the person who chose it.
+    pub async fn theme_unpublish(&self, id: i64) -> Result<ThemeSlot, RestError> {
+        let path = format!("/themes/{}/unpublish", id);
+        let value = self.post_value(&path, serde_json::json!({})).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `DELETE /themes/:id` — 204, owner or admin only.
+    pub async fn theme_delete(&self, id: i64) -> Result<Value, RestError> {
+        let path = format!("/themes/{}", id);
+        self.delete_value(&path).await
+    }
+
     /// `PUT /me/theme` — choose the pair by id.
     ///
     /// `light` is required by the controller (`%{"light" => light}`), `dark` is

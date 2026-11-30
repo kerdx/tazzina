@@ -351,6 +351,16 @@ export const it = {
   'shell.dcc.enabled': 'Accetta i file di chi conosco',
   'shell.dcc.enabled.note':
     'Vale per questa rete. Non è «accetta tutto»: il server decide chi qualifica, e ogni offerta presa da sola arriva lo stesso come riga nella finestra.',
+  'shell.theme.copy': 'Copia nella tua raccolta',
+  'shell.theme.copyNamed': 'Copia «{name}» nella tua raccolta',
+  'shell.theme.copyShort': 'Copia',
+  'shell.theme.mine.note':
+    'Le tue: puoi pubblicarle, toglierle dalla galleria o cancellarle. Chi le sta già indossando se le tiene anche dopo.',
+  'shell.theme.mine.published': 'pubblicato',
+  'shell.theme.mine.draft': 'non pubblicato',
+  'shell.theme.mine.publish': 'Pubblica',
+  'shell.theme.mine.unpublish': 'Togli dalla galleria',
+  'shell.theme.mine.delete': 'Cancella',
   'shell.settings.search': 'Cerca nelle impostazioni',
   'shell.settings.empty': 'Nessuna impostazione per «{query}».',
   'shell.settings.count': '{n} impostazioni',
@@ -753,6 +763,16 @@ export const en: Record<keyof typeof it, string> = {
   'shell.dcc.enabled': 'Take files from peers I know',
   'shell.dcc.enabled.note':
     'This network only. It is not «accept everything»: the server decides who qualifies, and every auto-taken offer still arrives as a row in the window.',
+  'shell.theme.copy': 'Copy into your library',
+  'shell.theme.copyNamed': 'Copy «{name}» into your library',
+  'shell.theme.copyShort': 'Copy',
+  'shell.theme.mine.note':
+    'Yours: publish them, take them out of the gallery, or delete them. Whoever is already wearing one keeps it either way.',
+  'shell.theme.mine.published': 'published',
+  'shell.theme.mine.draft': 'not published',
+  'shell.theme.mine.publish': 'Publish',
+  'shell.theme.mine.unpublish': 'Take out of the gallery',
+  'shell.theme.mine.delete': 'Delete',
   'shell.settings.search': 'Search settings',
   'shell.settings.empty': 'No setting matches «{query}».',
   'shell.settings.count': '{n} settings',

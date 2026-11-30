@@ -145,3 +145,85 @@ async fn the_gallery_answers_and_the_pair_can_be_chosen() {
         .collect();
     assert_eq!(names.len(), gallery.themes.len(), "ids are unique");
 }
+
+/// The **author's** half: a gallery theme copied into the account, published, taken
+/// back and deleted.
+///
+/// `GET /me/themes` is not the gallery — it is what this account owns, published or
+/// not — and copying is how a theme becomes yours without painting 27 tokens by hand.
+/// What the test measures, and leaves as it found it: the copy is a new row with
+/// `mine: true`, publishing flips `published`, unpublishing flips it back, and the
+/// delete takes the row out of the account's own list.
+#[tokio::test]
+#[ignore = "needs a live grappa: see the file's own header"]
+async fn a_theme_is_copied_published_and_deleted() {
+    let server = setting("GRAPPA_SERVER", "http://localhost:4000");
+    let user = setting("GRAPPA_USER", "tazzina");
+    let password = std::env::var("GRAPPA_PASSWORD")
+        .expect("GRAPPA_PASSWORD: the account's password, from the harness output");
+
+    let base = Url::parse(&server).expect("GRAPPA_SERVER is not a URL");
+    let rest = Rest::new(base).expect("a REST client");
+    let LoginStep::Done(login) = rest
+        .login_step(&user, &password)
+        .await
+        .expect("the login was refused")
+    else {
+        panic!("the account answered a TOTP challenge");
+    };
+    let rest = rest.with_token(login.token);
+
+    let mine_before = rest.my_themes().await.expect("my themes were refused");
+    println!("owned before: {}", mine_before.themes.len());
+
+    let gallery = rest.themes().await.expect("the gallery was refused");
+    let source = gallery
+        .themes
+        .first()
+        .expect("a seeded gallery has themes");
+    let copied = rest
+        .theme_copy(source.id)
+        .await
+        .expect("copying was refused");
+    println!(
+        "copied `{}` (id {}) into the account as id {} (mine: {})",
+        source.name, source.id, copied.id, copied.mine
+    );
+    assert!(copied.mine, "a copy belongs to this account: {copied:?}");
+    assert!(
+        !copied.built_in,
+        "a copy is not a built-in: {copied:?}"
+    );
+    assert_ne!(copied.id, source.id, "a copy is a new theme");
+
+    let mine = rest.my_themes().await.expect("my themes were refused");
+    assert_eq!(
+        mine.themes.len(),
+        mine_before.themes.len() + 1,
+        "the account owns one more theme: {:?}",
+        mine.themes.iter().map(|theme| theme.id).collect::<Vec<_>>()
+    );
+
+    let published = rest
+        .theme_publish(copied.id)
+        .await
+        .expect("publishing was refused");
+    println!("published: {} → published={}", published.id, published.published);
+    assert!(published.published, "publish answers the stored row");
+
+    let taken_back = rest
+        .theme_unpublish(copied.id)
+        .await
+        .expect("unpublishing was refused");
+    assert!(!taken_back.published, "unpublish takes it out again");
+
+    rest.theme_delete(copied.id)
+        .await
+        .expect("deleting was refused");
+    let after = rest.my_themes().await.expect("my themes were refused");
+    assert_eq!(
+        after.themes.len(),
+        mine_before.themes.len(),
+        "the account is back where it was found"
+    );
+}

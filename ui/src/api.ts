@@ -336,6 +336,32 @@ export const meThemeSet = (server: string, token: string, light: number, dark?: 
     ...(dark === undefined ? {} : { dark }),
   });
 
+/** `GET /me/themes` — the themes this account **owns**, published or not. */
+export const myThemes = (server: string, token: string) =>
+  call<{ themes: ThemeSlot[] }>('theme', { server, token, kind: 'mine' });
+
+/**
+ * `POST /themes/:id/copy` — take a gallery theme into this account, `201`.
+ *
+ * The way to author without painting: the copy is yours and editable, the original
+ * untouched. An account has a cap (`theme_cap_reached`), and the copy starts
+ * unpublished.
+ */
+export const themeCopy = (server: string, token: string, id: number) =>
+  call<ThemeSlot>('theme', { server, token, kind: 'copy', id });
+
+/** `POST /themes/:id/publish` — put one of ours in the gallery. */
+export const themePublish = (server: string, token: string, id: number) =>
+  call<ThemeSlot>('theme', { server, token, kind: 'publish', id });
+
+/** `POST /themes/:id/unpublish` — take it out again; whoever wears it keeps it. */
+export const themeUnpublish = (server: string, token: string, id: number) =>
+  call<ThemeSlot>('theme', { server, token, kind: 'unpublish', id });
+
+/** `DELETE /themes/:id` — 204, owner only. */
+export const themeDelete = (server: string, token: string, id: number) =>
+  call<unknown>('theme', { server, token, kind: 'delete', id });
+
 /**
  * One per-key setting of `/me/settings/*`, read or written.
  *
