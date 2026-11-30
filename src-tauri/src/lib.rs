@@ -332,6 +332,36 @@ async fn ignore_set(
     }
 }
 
+/// `PUT /networks/:slug/avatar` (multipart `file`) and the `DELETE` beside it —
+/// the credential's own avatar, answered as the stored credential. Bytes travel
+/// base64 so the two shells share one shape; `mime` is required on a PUT because
+/// grappa accepts only an image there.
+#[tauri::command(rename_all = "snake_case")]
+async fn avatar(
+    server: String,
+    token: String,
+    network: String,
+    data: Option<String>,
+    mime: Option<String>,
+    filename: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = match (data, mime) {
+        (Some(data), Some(mime)) => {
+            let filename = filename.unwrap_or_else(|| "avatar".to_string());
+            rest.avatar_put(&network, &filename, &mime, &data).await
+        }
+        (None, None) => rest.avatar_delete(&network).await,
+        _ => {
+            return Err(
+                "an avatar PUT needs both `data` and `mime`, a DELETE needs neither".to_string(),
+            )
+        }
+    }
+    .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `GET /networks` — the rows the settings screen opens on: identity, profile,
 /// keepnick and connection state of every network this subject holds.
 #[tauri::command]
@@ -1149,6 +1179,7 @@ pub fn run() {
             aliases,
             network,
             networks,
+            avatar,
             open,
             read_cursor,
             socket_start,

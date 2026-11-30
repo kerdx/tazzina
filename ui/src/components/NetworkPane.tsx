@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import {
+  avatarDelete,
+  avatarPut,
   networkIdentity,
   networkKeepNick,
   networkProfile,
@@ -8,6 +10,7 @@ import {
   networks as fetchNetworks,
 } from '../api';
 import type { Credential, NetworkRow } from '../api';
+import { avatarFilename, fromDataUrl, IMAGE_MIMES } from '../avatar';
 import type { NetworkRef } from '../boot';
 import type { Key } from '../i18n';
 import {
@@ -51,6 +54,8 @@ export function NetworkPane({ server, token, networks }: Props) {
   const [parkReason, setParkReason] = useState('');
   const [saved, setSaved] = useState<Key | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The avatar picker: opened by the button, filled by the OS. */
+  const fileInput = useRef<HTMLInputElement | null>(null);
 
   const row = rows?.find((entry) => entry.slug === slug) ?? null;
 
@@ -238,6 +243,49 @@ export function NetworkPane({ server, token, networks }: Props) {
               <span className="settings-note">{tr('shell.network.keep.note')}</span>
             </span>
           </label>
+
+          <h4 className="network-title">{tr('shell.network.avatar.title')}</h4>
+          <div className="network-avatar">
+            {row.avatar_url ? (
+              <img className="network-avatar-image" src={row.avatar_url} alt={tr('shell.network.avatar.alt')} />
+            ) : (
+              <span className="settings-note">{tr('shell.network.avatar.none')}</span>
+            )}
+            <input
+              ref={fileInput}
+              type="file"
+              accept={IMAGE_MIMES.join(',')}
+              className="network-avatar-file"
+              aria-label={tr('shell.network.avatar.pick')}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const upload = fromDataUrl(String(reader.result ?? ''), avatarFilename(file.name));
+                  if (upload === null) {
+                    // The type never left the machine: the server would have
+                    // answered 415, and this says which file and why.
+                    setError(tr('shell.network.avatar.type', { name: file.name }));
+                    return;
+                  }
+                  write('shell.network.avatar.saved', avatarPut(server, token, slug, upload));
+                };
+                reader.onerror = () => setError(tr('shell.network.avatar.read', { name: file.name }));
+                reader.readAsDataURL(file);
+              }}
+            />
+            {row.avatar_url && (
+              <button
+                type="button"
+                className="perform-save"
+                onClick={() => write('shell.network.avatar.removed', avatarDelete(server, token, slug))}
+              >
+                {tr('shell.network.avatar.clear')}
+              </button>
+            )}
+          </div>
+          <p className="settings-note">{tr('shell.network.avatar.note')}</p>
         </>
       )}
 

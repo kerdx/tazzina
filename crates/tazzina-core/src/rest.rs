@@ -772,6 +772,55 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `PUT /networks/:slug/avatar` — the credential's own avatar, multipart
+    /// field `file`, and only an image MIME is accepted.
+    ///
+    /// The answer is the credential, so a client draws the URL the server built
+    /// instead of guessing one. Nothing bounces: an avatar is read when a peer
+    /// asks, so a live session keeps running.
+    pub async fn avatar_put(
+        &self,
+        network: &str,
+        filename: &str,
+        mime: &str,
+        data_b64: &str,
+    ) -> Result<Credential, RestError> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str(mime)
+            .map_err(RestError::Transport)?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let path = format!("/networks/{}/avatar", escape_path(network));
+        let value = self.put_multipart(&path, form).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `DELETE /networks/:slug/avatar` — clear it, and a no-op success when there
+    /// was none: the row that comes back says `avatar_url: null` either way.
+    pub async fn avatar_delete(&self, network: &str) -> Result<Credential, RestError> {
+        let path = format!("/networks/{}/avatar", escape_path(network));
+        let value = self.delete_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    async fn put_multipart(
+        &self,
+        path: &str,
+        form: reqwest::multipart::Form,
+    ) -> Result<Value, RestError> {
+        let mut request = self
+            .http
+            .put(self.url(path)?)
+            .multipart(form)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        self.finish(request).await
+    }
+
     async fn post_multipart(
         &self,
         path: &str,

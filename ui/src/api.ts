@@ -275,6 +275,31 @@ export interface NetworkRow {
 export const networks = (server: string, token: string) =>
   call<NetworkRow[]>('networks', { server, token });
 
+/**
+ * `PUT /networks/:slug/avatar` — multipart `file`, image MIMEs only.
+ *
+ * The answer is the credential, so the screen draws the URL the server built.
+ * Nothing reconnects: an avatar is read when a peer asks for it.
+ */
+export const avatarPut = (
+  server: string,
+  token: string,
+  network: string,
+  upload: { data: string; mime: string; filename?: string },
+) =>
+  call<Credential>('avatar', {
+    server,
+    token,
+    network,
+    data: upload.data,
+    mime: upload.mime,
+    ...(upload.filename === undefined ? {} : { filename: upload.filename }),
+  });
+
+/** `DELETE …/avatar` — a no-op success when there was none: the row says so. */
+export const avatarDelete = (server: string, token: string, network: string) =>
+  call<Credential>('avatar', { server, token, network });
+
 /** `PATCH /networks/:slug` — park (with a QUIT reason) or connect again. */
 export const networkState = (
   server: string,

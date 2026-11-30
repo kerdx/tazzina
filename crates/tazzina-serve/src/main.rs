@@ -214,6 +214,44 @@ struct NetworksArgs {
     token: String,
 }
 
+/// `PUT /networks/:slug/avatar` (multipart `file`) and the `DELETE` beside it.
+///
+/// The bytes travel as base64 so both shells share one shape: the browser reads
+/// the file it picked, the desktop reads the one the OS dialog handed it, and
+/// neither has to build a multipart body in a webview. `mime` is required on a
+/// PUT because grappa accepts only an image there, and an invented one would be a
+/// 415 the reader could not explain.
+async fn avatar(Json(args): Json<AvatarArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = match (args.data, args.mime) {
+        (Some(data), Some(mime)) => {
+            let filename = args.filename.unwrap_or_else(|| "avatar".to_string());
+            rest.avatar_put(&args.network, &filename, &mime, &data).await
+        }
+        (None, None) => rest.avatar_delete(&args.network).await,
+        _ => {
+            return Err(Failure::blunt(
+                "an avatar PUT needs both `data` and `mime`, a DELETE needs neither".into(),
+            ))
+        }
+    }
+    .map_err(Failure::rest)?;
+    Ok(Json(
+        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct AvatarArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// The bytes, base64: `None` means this is the DELETE.
+    data: Option<String>,
+    mime: Option<String>,
+    filename: Option<String>,
+}
+
 /// One door for the network's settings writes, because they are one family:
 /// park/connect (`PATCH /networks/:slug`), identity, profile, keepnick. The
 /// `kind` says which body is meant, and every answer is the credential the
@@ -449,6 +487,7 @@ async fn main() -> Result<()> {
         .route("/dev/aliases", post(aliases))
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
+        .route("/dev/avatar", post(avatar))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());

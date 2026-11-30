@@ -11,7 +11,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/irc` |
 | toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
-| tests | **82 Rust** test functions (76 core + 6 CLI; the sixteen live tests are `#[ignore]`d, `cargo test` runs 82), **446 UI** cases in 41 files — counted with the `git grep` lines in §9 |
+| tests | **82 Rust** test functions (76 core + 6 CLI; the seventeen live tests are `#[ignore]`d, `cargo test` runs 82), **455 UI** cases in 42 files — counted with the `git grep` lines in §9 |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -85,6 +85,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
 | the four read-only server queries are `info` and `version` with `{network_id}` and nothing else, and `motd`/`admin` with the same plus an **optional** `{target}` server (a blank one is dropped here, not sent to earn a 402). Each answer is ONE ephemeral `server_reply` on the user topic — `{network, source, lines}` — where `source` is the verb that asked and `lines` are the server's own text in wire order, **blank lines included** (INFO art and MOTDs are made of them). This is the one event of the family that names the network by **slug**, and it fires only for an explicit query: the connect-time MOTD stays on `$server` | `tests/live_server_reply.rs`: `info` answered 50 lines of Ergo's banner (with the empty ones), `version` one line, each with `source` matching the verb | `command.rs::Info`/`Version`/`Motd`/`Admin`, `slash.ts` (`/info`, `/version`, `/motd [server]`, `/admin [server]`), `live.ts` (the burst becomes a block in `$server`) | `live_server_reply.rs`, `slash.test.ts`, `live.test.ts`, `command::tests` |
 | a network's settings are one family of REST writes: `GET /networks` answers rows carrying `kind`, `id`, `slug`, `services_flavor`, the **live** nick, the identity, `connection_state(_reason/_changed_at)`, the five un-prefixed CTCP USERINFO fields, `keep_nick` and `avatar_url` (the list row — not `credential_to_json/1`); `PATCH /networks/:slug` takes `{connection_state: "connected"|"parked", reason?}` (a park carries the QUIT reason upstream), `…/identity` `{nick?, ident?, realname?}`, `…/profile` `{age?, gender?, location?, languages?, custom?}`, `…/keep_nick` `{keep_nick: bool}` — **required**, because silence is not «off». Identity and profile are omit-versus-blank (`""` erases, an absent key leaves), a new nick **reconnects** the session while the profile rides the settings bridge without one, and every answer is `credential_to_json/1`: the stored row, so a client draws what it wrote and not its guess | `tests/live_network.rs`: the rows carry the state the pane edits, `PATCH` with the state the network is already in is an idempotent 200 answering the credential, and an empty identity patch leaves all three fields alone | `rest::NetworkRow`/`Credential`, `networks`, `network_state`/`network_identity`/`network_profile`/`network_keep_nick`, the `networks`/`network` doors in both shells, `NetworkPane.tsx`, `network.ts` | `live_network.rs`, `network.test.ts`, `rest::tests` |
+| `PUT /networks/:slug/avatar` is multipart field `file` and takes only the `:image` slice of the closed MIME allowlist (png, jpeg, gif, webp, apng); `DELETE …/avatar` clears it and is a no-op **success** when there was none. Both answer the credential (`avatar_url` absolute, `null` after a delete) and neither bounces the session — an avatar is read when a peer asks. Measured the hard way: grappa wipes tags with `exiftool -all=` and copies back only `Orientation`/`ICC_Profile`, so an image with **neither** makes exiftool exit 1 and the request answer `422 metadata_strip_failed` — a metadata-free picture cannot be uploaded at all | `tests/live_avatar.rs`: a 1×1 PNG built byte by byte with a real `eXIf` Orientation (CRCs computed) was stored and answered an absolute URL, the DELETE answered `null`, a second DELETE was still a success | `rest::avatar_put`/`avatar_delete`, the `avatar` door in both shells, `avatar.ts` (data-URL split + the server’s image allowlist), settings ▸ Connessione ▸ Avatar | `live_avatar.rs`, `avatar.test.ts` |
 | `away` is `{action: "set"｜"unset", network: (slug), reason}` — alone among the verbs, the payload names the network the way a REST path does — and `set` needs a `reason` string while `unset` must not carry the key. The confirmation is `away_confirmed {network (slug), state: present｜away}`, an event and not a numeric reply, so a client that says «sei assente» is repeating the server. Errors: `not_explicit` when unsetting a session that is not away, and `network_not_found` for a slug the account does not hold | `tests/live_away.rs`: set with a reason answered `away`, unset answered `present`, both naming the slug | `command.rs::Away`, `slash.ts` (`/away motivo`, `/back`), `live.ts` (row in `$server`), the slug injected by the verb door (`App.tsx::onVerb`) | `live_away.rs`, `slash.test.ts`, `live.test.ts`, `command::tests` |
 | `channel_modes_changed` rides the **channel** topic and names the network by **slug** — the two exceptions in one event — and carries `{network, channel, modes: {modes: [letters], params: {letter: value|null}}}`. The same shape is the `324` snapshot after a JOIN and every later change, so «what the channel is» and «what it became» are one event; an empty letter list is a real answer (a modeless channel) and `params` only holds the letters that carry a value | `tests/live_channel_modes.rs`: `#tazzina` replayed `[t, n, C]` with empty params on the channel-topic join; `tests/live_mode.rs`: `+m` came back as `[m, t, n, C]`, `-m` as `[t, n, C]` | `types.ts::GrappaWindow.channelModes`, `live.ts` (fold, by slug and case-folded name), `mode.ts` (rows + the delta line), `ModeDialog.tsx` | `live_channel_modes.rs`, `live_mode.rs`, `mode.test.ts`, `live.test.ts` |
 | `links` is `{network_id}` plus an **optional** `{mask}` — the RFC spelling, and the mask names a SERVER, not a channel. The answer is ONE ephemeral `links_bundle` — `{network (slug), mask (null when none was asked), entries: [{server, linked_to, hopcount, description}]}` — emitted on `365`, with the entries in the ircd's own order (a topology is a set of nodes). `server` is the only non-nullable field; a null `linked_to`/`hopcount`/`description` is «the 365 row did not carry it», which the client draws as `—`, never as zero | `tests/live_links.rs` on the local Ergo: the verb was **accepted** (`phx_reply status: ok`) and no 364/365 followed, because Ergo answers `LINKS` to operators only — recorded instead of papered over, and the test validates the bundle whenever a deployment's ircd does answer | `command.rs::Links`, `slash.ts` (`/links [mask]`), `live.ts` (one row per node in `$server`) | `live_links.rs`, `slash.test.ts`, `live.test.ts`, `command::tests` |
@@ -173,6 +174,18 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     is one pass of counting per commit. The ceiling is on `Message`s, not on the DOM: the
     `<div>` per row still exists for all 400, which is why virtualising `MessageList` is the
     next step if 400 turns out to be too small to read.
+
+16. **Every network keeps a window of its own, and it is where the server's rows land.** A row
+    announced with no `channel` — the pre-join notices, `server_event` — used to be dropped in
+    `live.ts::applyRow` (`if (!row?.channel) return untouched(…)`), so the one voice that
+    explains why a connection is not working had nowhere to be read. `conversationsFromBoot`
+    now pushes one window per network (`${slug}/$server`, `kind: 'server'`, `name` = the slug),
+    `applyRow` routes the channel-less row into it, and it is *not* a row in the list: the
+    network heading's name is its door (a button), next to the glyph that opens the channel
+    directory — two doors, two jobs. It has no history to fetch, no cursor to write
+    (`writeCursor` returns for it: a read cursor on a network is a 404) and no composer
+    (`ChatPane` leaves it out), because a network is not a channel. In the tabs layout there is
+    no heading, so the window is reachable only from the grouped one — the open end.
 
 ## 5. Bugs already paid for — do not re-introduce them
 
@@ -793,9 +806,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 82 tests: 76 core + 6 CLI; the sixteen live tests are #[ignore]d
+cargo test                                   # 82 tests: 76 core + 6 CLI; the seventeen live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 446 UI tests, 41 files
+npm --prefix ui test                         # 455 UI tests, 42 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
@@ -810,7 +823,7 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the sixteen live tests (§2 must be up; the password is the one the script prints)
+# the seventeen live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
@@ -827,6 +840,7 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_links -- --ignored 
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_channel_modes -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_mode           -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_away           -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_avatar         -- --ignored --nocapture
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)
