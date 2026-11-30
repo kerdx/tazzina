@@ -613,3 +613,58 @@ describe('query_windows_list on a room with several networks', () => {
     expect(committed.windows.some((window) => window.id === 'slackware/pippo')).toBe(true);
   });
 });
+
+describe('the mentions digest', () => {
+  const server = room({ id: 'azzurra/$server', name: '$server', kind: 'dm' });
+
+  const bundle = (over: Record<string, unknown> = {}) => ({
+    type: 'frame' as const,
+    event: 'event',
+    payload: {
+      kind: 'mentions_bundle',
+      network: 'azzurra',
+      away_started_at: '2026-11-30T09:00:00Z',
+      away_ended_at: '2026-11-30T10:30:00Z',
+      away_reason: 'pranzo',
+      messages: [
+        { id: 7, server_time: 1796037000000, channel: '#tazzina', dm_with: null, sender: 'ax', body: 'ehi kerd', kind: 'privmsg' },
+        { id: 8, server_time: 1796037060000, channel: null, dm_with: 'pippo', sender: 'pippo', body: null, kind: 'privmsg' },
+      ],
+      truncated: false,
+      ...over,
+    },
+  });
+
+  it('lands in $server as a heading plus one row per mention', () => {
+    const applied = applyLive(bundle(), [server, room()], 'kerd', [
+      { id: 1, slug: 'azzurra' },
+    ]);
+    expect(applied.rows).toHaveLength(3);
+    expect(applied.rows?.every((line) => line.windowId === 'azzurra/$server')).toBe(true);
+    expect(applied.rows?.[1].body).toContain('#tazzina');
+    expect(applied.rows?.[1].body).toContain('ehi kerd');
+    // No text is said as «(no text)», never as an empty line that looks broken.
+    expect(applied.rows?.[2].body).toContain('pippo');
+    expect(applied.row).toBeNull();
+  });
+
+  it('says when the server hit its cap instead of pretending the list is whole', () => {
+    const applied = applyLive(bundle({ truncated: true }), [server], 'kerd');
+    expect(applied.rows).toHaveLength(4);
+    expect(applied.rows?.[3].body).toContain('limite');
+  });
+
+  it('reaches the room through withLine, which is the path that commits', () => {
+    const committed = withLine({ windows: [server], messages: [] }, bundle(), 'kerd', [
+      { id: 1, slug: 'azzurra' },
+    ]);
+    expect(committed.messages).toHaveLength(3);
+    expect(committed.messages[0].windowId).toBe('azzurra/$server');
+  });
+
+  it('drops nothing it cannot place: no $server window, no digest', () => {
+    const applied = applyLive(bundle(), [room()], 'kerd');
+    expect(applied.rows).toBeUndefined();
+    expect(applied.changed).toBe(false);
+  });
+});

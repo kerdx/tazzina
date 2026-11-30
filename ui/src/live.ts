@@ -44,6 +44,11 @@ export interface Applied {
   windows: GrappaWindow[];
   /** A row to append, when the frame was traffic rather than state. */
   row: Message | null;
+  /**
+   * More than one row at once: a digest is a block, not a line — the heading,
+   * the mentions, and the note that the server's scan hit its cap.
+   */
+  rows?: Message[];
   changed: boolean;
   /** `/me`'s badge, when the server pushed a count instead of a row. */
   badge?: number;
@@ -189,8 +194,12 @@ export function withLine(
   networks?: NetworkRef[],
 ): Room {
   const applied = applyLive(line, room.windows, nick, networks);
-  if (!applied.changed) return room;
-  return { windows: applied.windows, messages: settle(room.messages, applied.row) };
+  const rows = [...(applied.row ? [applied.row] : []), ...(applied.rows ?? [])];
+  if (!applied.changed && rows.length === 0) return room;
+  return {
+    windows: applied.windows,
+    messages: rows.reduce((messages, row) => settle(messages, row), room.messages),
+  };
 }
 
 /** One `message` row → its window. The row's own `kind` is the axis that matters. */
@@ -402,6 +411,66 @@ function applyEvent(
         kind: 'system',
       },
     };
+  }
+  if (kind === 'mentions_bundle') {
+    // What arrived while you were away. The server pushes it when you come
+    // back, per network, as one flat list: each row names its own window
+    // (`dm_with` else `channel`) and muted conversations are already dropped
+    // upstream, so there is nothing to filter here. It lands in `$server`,
+    // which is the window a network's own news already uses.
+    const target = windows.find(
+      (window) => window.network === network && window.name === '$server',
+    );
+    if (!target) return untouched(windows);
+    const stamp = (value: unknown): string => {
+      const when = typeof value === 'string' ? Date.parse(value) : Number.NaN;
+      return Number.isFinite(when) ? clockOf(when) : '';
+    };
+    const list = Array.isArray(payload.messages) ? payload.messages : [];
+    const rows: Message[] = [
+      {
+        id: `mentions-${Date.now()}-head`,
+        windowId: target.id,
+        author: '',
+        time: stamp(payload.away_ended_at),
+        body: t('live.mentionsHeading', {
+          from: stamp(payload.away_started_at),
+          to: stamp(payload.away_ended_at),
+          n: list.length,
+        }),
+        kind: 'system',
+      },
+    ];
+    list.forEach((entry, index) => {
+      const message = (entry ?? {}) as Record<string, unknown>;
+      const where =
+        typeof message.dm_with === 'string' ? message.dm_with : String(message.channel ?? '');
+      const sender = typeof message.sender === 'string' ? message.sender : '';
+      const body =
+        typeof message.body === 'string' ? message.body : t('live.mentionsNoBody');
+      if (where === '' || sender === '') return;
+      rows.push({
+        id: `mentions-${Date.now()}-${String(message.id ?? index)}`,
+        windowId: target.id,
+        author: '',
+        time: typeof message.server_time === 'number' ? clockOf(message.server_time) : '',
+        body: t('live.mentionsRow', { where, sender, body }),
+        kind: 'system',
+      });
+    });
+    if (payload.truncated === true) {
+      // A cap the server hit is a fact the reader needs: "that is all" and "that
+      // is all I looked at" are different sentences.
+      rows.push({
+        id: `mentions-${Date.now()}-more`,
+        windowId: target.id,
+        author: '',
+        time: '',
+        body: t('live.mentionsTruncated'),
+        kind: 'system',
+      });
+    }
+    return { ...untouched(windows), rows };
   }
   if (kind === 'query_windows_list') {
     // The open conversations, pushed at every join and after every open or
