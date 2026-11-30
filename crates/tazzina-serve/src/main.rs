@@ -124,6 +124,14 @@ struct HistoryArgs {
     limit: Option<u32>,
 }
 
+/// `GET …/peer_avatar/:slug`: the one argument is the route the wire carried.
+#[derive(Deserialize)]
+struct PeerAvatarArgs {
+    server: String,
+    token: String,
+    route: String,
+}
+
 /// `GET …/messages/count` (§5e): the anchor is required, the cap optional.
 #[derive(Deserialize)]
 struct MessageCountArgs {
@@ -663,6 +671,7 @@ async fn main() -> Result<()> {
         .route("/dev/archive_purge", post(archive_purge))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
+        .route("/dev/peer_avatar", post(peer_avatar))
         .route("/dev/message_count", post(message_count))
         .route("/dev/read_cursor", post(read_cursor))
         .route("/dev/join", post(join))
@@ -869,6 +878,17 @@ async fn history(Json(args): Json<HistoryArgs>) -> Result<Json<Value>, Failure> 
         .await
         .map_err(Failure::rest)?;
     Ok(Json(json!(rows)))
+}
+
+/// `GET …/peer_avatar/:slug` — a peer's cached avatar, bytes and all.
+///
+/// The route comes from the wire (`avatar_url`), so it is passed through
+/// untouched: it names the network **id**, which is a spelling this shell does
+/// not otherwise use and must not invent.
+async fn peer_avatar(Json(args): Json<PeerAvatarArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let avatar = rest.peer_avatar(&args.route).await.map_err(Failure::rest)?;
+    Ok(Json(json!(avatar)))
 }
 
 /// `GET …/messages/count` (§5e): how many rows sit after an id. Without a `cap`

@@ -187,6 +187,17 @@
   user-select: none;
 }
 
+/* A peer's real avatar, when the server has cached one: the tile becomes a
+   window onto the image rather than a monogram, and the ring stays so a photo
+   reads as the same object as an initial. */
+.avatar-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+
 .presence {
   position: absolute;
   right: -1px;
@@ -2644,7 +2655,17 @@ kbd {
   margin: 0;
   display: flex;
   gap: var(--space-2);
+  align-items: center;
+}
+
+/* The name and its identity string, beside the tile rather than around it: the
+   avatar belongs to the person, not to the line of text. */
+.whois-name {
+  margin: 0;
+  display: flex;
+  gap: var(--space-2);
   align-items: baseline;
+  flex-wrap: wrap;
 }
 
 .whois-identity {

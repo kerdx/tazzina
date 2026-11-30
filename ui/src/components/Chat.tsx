@@ -61,6 +61,8 @@ interface Props {
   noOlder: Record<string, boolean>;
   /** Rows each window holds, as the server counted them (`?after=0`). */
   totals: Record<string, number>;
+  /** Peer avatars the server has, as data URLs keyed by the route the wire named. */
+  avatars: Record<string, string>;
   onSend: (window: GrappaWindow, body: string) => void;
   /** Upload a file and post its link in the window. */
   onUploadFile: (window: GrappaWindow, file: File) => void;
@@ -135,6 +137,7 @@ export function Chat({
   loadingOlder,
   noOlder,
   totals,
+  avatars,
   onSend,
   onUploadFile,
   watch,
@@ -377,6 +380,7 @@ export function Chat({
             loadingOlder={loadingOlder === active.id}
             hasOlder={!noOlder[active.id]}
             total={totals[active.id]}
+            avatars={avatars}
             onLoadOlder={() => onLoadOlder(active)}
             infoOpen={railVisible}
             onToggleInfo={() => setInfoOpen((value) => !value)}

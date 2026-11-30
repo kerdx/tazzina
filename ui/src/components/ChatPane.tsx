@@ -51,6 +51,8 @@ interface Props {
   hasOlder?: boolean;
   /** How many rows the window holds, as the server counted them (`?after=0`). */
   total?: number;
+  /** Peer avatars, as data URLs keyed by the route the wire named. */
+  avatars?: Record<string, string>;
   onLoadOlder?: () => void;
   infoOpen: boolean;
   onToggleInfo: () => void;
@@ -83,6 +85,7 @@ export function ChatPane({
   loadingOlder = false,
   hasOlder = true,
   total,
+  avatars = {},
   onLoadOlder,
   infoOpen,
   onToggleInfo,
@@ -433,6 +436,7 @@ export function ChatPane({
         loadingOlder={loadingOlder}
         hasOlder={hasOlder && search === null}
         total={total}
+        avatars={avatars}
         onLoadOlder={onLoadOlder}
         onReply={quoteReply}
         onChannel={onChannel}

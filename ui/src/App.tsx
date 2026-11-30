@@ -6,6 +6,7 @@ import { ArchiveDialog } from './components/ArchiveDialog';
 import {
   boot as fetchBoot,
   history as fetchHistory,
+  peerAvatar as fetchPeerAvatar,
   messageCount as fetchMessageCount,
   notice as sendNotice,
   notify as raiseNotification,
@@ -26,6 +27,7 @@ import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
 import type { WatchState } from './watch';
 import { NO_OFFERS, foldDcc } from './dcc';
+import { avatarKey, dataUrlOf } from './avatars';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
@@ -172,6 +174,8 @@ export function App() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   /** Windows whose first page of scrollback has been asked for already. */
   const historyAsked = useRef(new Set<string>());
+  /** Routes whose avatar has been asked for already, so a rerender asks once. */
+  const avatarAsked = useRef(new Set<string>());
   /** The socket the composer writes verbs to; null between sessions. */
   const connection = useRef<Connection | null>(null);
   /**
@@ -202,6 +206,16 @@ export function App() {
    * `kickban` are grey until this map knows the machine.
    */
   const [hosts, setHosts] = useState<Record<string, string>>({});
+  /**
+   * Every peer avatar the server has, drawn as a data URL and keyed by the
+   * **route** the wire named (`/networks/:id/peer_avatar/:slug`).
+   *
+   * By route and not by nick: two networks can hold a peer of the same name, and
+   * the route is what the server's own cache is keyed by. Asked once per route —
+   * a `404` is the ordinary answer for a peer that never answered a CTCP AVATAR,
+   * so a miss is forgotten and a later `whois_avatar_ready` may try again.
+   */
+  const [peerAvatars, setPeerAvatars] = useState<Record<string, string>>({});
   /**
    * The watch lists and their presence, pushed on the user topic
    * (`notify_list`, `presence_snapshot`, `presence_changed`) and keyed by
@@ -543,6 +557,13 @@ export function App() {
             if (host !== null && at) {
               setHosts((current) => ({ ...current, [hostKey(at.network, target)]: host }));
             }
+            // The bundle already names the route when the peer's avatar was
+            // cached before the question: ask for it now, and the card draws a
+            // picture instead of a monogram.
+            const route = avatarKey(
+              typeof bundle.avatar_url === 'string' ? bundle.avatar_url : null,
+            );
+            if (route !== null) loadPeerAvatar(route);
             if (at) {
               // The answer lands where the question was asked, as a card the
               // thread scrolls with: a whois is a row you scroll back to.
@@ -557,6 +578,38 @@ export function App() {
               };
               setRoom((current) => ({ ...current, messages: [...current.messages, card] }));
             }
+          }
+          if (applied.peerAvatar) {
+            // The avatar arrived after the card did. Two things happen: the bytes
+            // are fetched (once per route), and every whois card of that person
+            // on that network learns the route it was missing — the card is a row
+            // in a thread, and a row that cannot be patched would stay a monogram
+            // until the next `/whois`.
+            const { network, nick, route } = applied.peerAvatar;
+            loadPeerAvatar(route);
+            setRoom((current) => {
+              const mine = new Set(
+                current.windows
+                  .filter((window) => window.network === network)
+                  .map((window) => window.id),
+              );
+              let touched = false;
+              const messages = current.messages.map((message) => {
+                if (message.event?.kind !== 'whois') return message;
+                if (message.event.sender !== nick || !mine.has(message.windowId)) {
+                  return message;
+                }
+                touched = true;
+                return {
+                  ...message,
+                  event: {
+                    ...message.event,
+                    meta: { ...(message.event.meta ?? {}), avatar_url: route },
+                  },
+                };
+              });
+              return touched ? { ...current, messages } : current;
+            });
           }
           if (applied.whowas) {
             // The answer lands where the question was asked, like a whois: the
@@ -810,6 +863,31 @@ export function App() {
           cursors.current.delete(window.id);
         },
       );
+    },
+    [stage],
+  );
+
+  /**
+   * Fetch a peer's avatar once and keep it as a data URL, keyed by the route.
+   *
+   * The route wants a bearer and an `<img>` cannot send one, so the bytes come
+   * through the shell and land in state as a string: no second authenticated
+   * request, nothing to leak. A miss is forgotten rather than cached — `404` is
+   * what a peer that never answered a CTCP AVATAR gives, and the same peer may
+   * answer later, which is exactly what `whois_avatar_ready` announces.
+   */
+  const loadPeerAvatar = useCallback(
+    (route: string) => {
+      if (stage.at !== 'chat' || !stage.token) return;
+      if (avatarAsked.current.has(route)) return;
+      avatarAsked.current.add(route);
+      void fetchPeerAvatar(stage.identity.server, stage.token, route)
+        .then((avatar) =>
+          setPeerAvatars((current) => ({ ...current, [route]: dataUrlOf(avatar) })),
+        )
+        .catch(() => {
+          avatarAsked.current.delete(route);
+        });
     },
     [stage],
   );
@@ -1407,6 +1485,7 @@ export function App() {
       watch={watch}
       offers={offers}
       totals={totals}
+      avatars={peerAvatars}
       onWatchToggle={onWatchToggle}
       onWatchSet={onWatchSet}
       highlights={highlights}

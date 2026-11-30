@@ -399,6 +399,22 @@ export const avatarPut = (
 export const avatarDelete = (server: string, token: string, network: string) =>
   call<Credential>('avatar', { server, token, network });
 
+/**
+ * A peer's cached avatar, bytes base64 with the mime the server stored.
+ *
+ * `route` is the `avatar_url` the wire carried — a path naming the network
+ * **id** — so it is passed through as it arrived and never rebuilt from a slug.
+ * A `404 not_found` is the ordinary answer: the cache is filled only when a peer
+ * answers a CTCP AVATAR, so most peers have none.
+ */
+export interface PeerAvatar {
+  mime: string;
+  data_b64: string;
+}
+
+export const peerAvatar = (server: string, token: string, route: string) =>
+  call<PeerAvatar>('peer_avatar', { server, token, route });
+
 /** `PATCH /networks/:slug` — park (with a QUIT reason) or connect again. */
 export const networkState = (
   server: string,

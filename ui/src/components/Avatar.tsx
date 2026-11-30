@@ -47,13 +47,22 @@ interface Props {
   /** Draw the small presence dot Telegram puts under a person's avatar. */
   presence?: 'online' | 'offline' | null;
   className?: string;
+  /**
+   * A peer's real avatar, when the server has cached one (`§1`, `/peer_avatar`).
+   *
+   * A data URL, because the route wants a bearer and an `<img src>` cannot send
+   * one. Absent — which is the common case, the cache is best-effort and filled
+   * only when a peer answers a CTCP AVATAR — the monogram stands in, so the tile
+   * never waits on the network to say who somebody is.
+   */
+  src?: string | null;
 }
 
-export function Avatar({ name, size = 54, presence = null, className = '' }: Props) {
+export function Avatar({ name, size = 54, presence = null, className = '', src = null }: Props) {
   const isWindow = /^[#&]/.test(name);
   return (
     <span
-      className={`avatar ${isWindow ? 'avatar-window' : ''} ${className}`}
+      className={`avatar ${isWindow ? 'avatar-window' : ''} ${src ? 'avatar-photo' : ''} ${className}`}
       style={{
         width: size,
         height: size,
@@ -62,7 +71,7 @@ export function Avatar({ name, size = 54, presence = null, className = '' }: Pro
       }}
       aria-hidden="true"
     >
-      {initials(name)}
+      {src ? <img src={src} alt="" /> : initials(name)}
       {presence && <span className={`presence presence-${presence}`} />}
     </span>
   );

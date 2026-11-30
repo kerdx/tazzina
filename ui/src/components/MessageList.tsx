@@ -34,6 +34,8 @@ interface Props {
    * whether the button is drawn at all — and how much it says is left.
    */
   total?: number;
+  /** Peer avatars, as data URLs keyed by the route the wire named. */
+  avatars?: Record<string, string>;
   onLoadOlder?: () => void;
   onReply: (message: Message) => void;
   /** A `#channel` in the body was right-clicked: where to open the menu. */
@@ -66,6 +68,7 @@ export function MessageList({
   loadingOlder = false,
   hasOlder = true,
   total,
+  avatars = {},
   onLoadOlder,
   onReply,
   strip = false,
@@ -204,7 +207,11 @@ export function MessageList({
                   </div>
                 )}
                 {message.event?.kind === 'whois' ? (
-                  <WhoisCard target={message.event.sender} bundle={message.event.meta ?? {}} />
+                  <WhoisCard
+                    target={message.event.sender}
+                    bundle={message.event.meta ?? {}}
+                    avatar={avatars[String(message.event.meta?.avatar_url ?? '')]}
+                  />
                 ) : message.kind === 'system' ? (
                   <div className="system-line">
                     <span>{systemText(message)}</span>

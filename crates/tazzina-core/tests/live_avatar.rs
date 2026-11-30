@@ -171,3 +171,68 @@ async fn an_avatar_can_be_put_and_removed() {
 
     println!("{slug}: put {url}, then cleared");
 }
+
+/// The **peer** half of the avatar surface, against the same live grappa.
+///
+/// `GET /networks/:id/peer_avatar/:slug` is the route `whois_bundle.avatar_url`
+/// carries and `whois_avatar_ready` patches a card with. What can be measured
+/// without a second account answering a CTCP AVATAR is what the *absence* looks
+/// like, and that is the case a client draws most of the time: a `404
+/// not_found`, not an empty image — and a `401` with no bearer, because the
+/// route is not the public `/uploads/:slug` shape.
+#[tokio::test]
+#[ignore = "needs a live grappa: see the file's own header"]
+async fn a_peer_avatar_that_was_never_cached_is_a_404_and_wants_a_bearer() {
+    let server = setting("GRAPPA_SERVER", "http://localhost:4000");
+    let user = setting("GRAPPA_USER", "tazzina");
+    let network = setting("GRAPPA_NETWORK", "azzurra");
+    let password = std::env::var("GRAPPA_PASSWORD")
+        .expect("GRAPPA_PASSWORD: the account's password, from the harness output");
+
+    let base = Url::parse(&server).expect("GRAPPA_SERVER is not a URL");
+    let rest = Rest::new(base).expect("a REST client");
+    let LoginStep::Done(login) = rest
+        .login_step(&user, &password)
+        .await
+        .expect("the login was refused")
+    else {
+        panic!("the account answered a TOTP challenge");
+    };
+
+    // A slug nobody cached. The route is the network **id** on the wire; the
+    // resolver takes the slug here, and the answer is the same 404 either way.
+    let route = format!(
+        "/networks/{network}/peer_avatar/tazzina-live-{}",
+        std::process::id()
+    );
+    let missing = rest
+        .clone()
+        .with_token(login.token.clone())
+        .peer_avatar(&route)
+        .await;
+    match missing {
+        Ok(avatar) => panic!(
+            "nothing was cached, yet the route answered {} bytes",
+            avatar.data_b64.len()
+        ),
+        Err(error) => {
+            let detail = error.detail();
+            println!("{route}: {detail}");
+            assert!(
+                detail.contains("404") && detail.contains("not_found"),
+                "a peer with no cached avatar is a 404 not_found: {detail}"
+            );
+        }
+    }
+
+    // No bearer: the route is behind the account, unlike `/uploads/:slug`.
+    let anonymous = rest.peer_avatar(&route).await;
+    match anonymous {
+        Ok(avatar) => panic!("an anonymous read answered {} bytes", avatar.data_b64.len()),
+        Err(error) => {
+            let detail = error.detail();
+            println!("no bearer: {detail}");
+            assert!(detail.contains("401"), "the route wants a bearer: {detail}");
+        }
+    }
+}

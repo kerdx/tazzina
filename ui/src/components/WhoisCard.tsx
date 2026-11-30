@@ -1,10 +1,20 @@
 import { useT } from '../i18n';
+import { Avatar } from './Avatar';
 import { whoisHasFields, whoisHost, whoisIdentity } from '../whois';
 import type { WhoisBundle } from '../whois';
 
 interface Props {
   target: string;
   bundle: WhoisBundle;
+  /**
+   * The peer's cached avatar as a data URL, when the server had one.
+   *
+   * The bundle's `avatar_url` is a route that wants a bearer, so the picture
+   * arrives here already fetched (`App.tsx::loadPeerAvatar`) — the card never
+   * learns how to speak to the server, and a card without one draws the
+   * monogram the rest of the app uses.
+   */
+  avatar?: string;
 }
 
 /**
@@ -15,7 +25,7 @@ interface Props {
  * with nothing in it is said out loud instead of printed as an empty card,
  * because a nick nobody holds is a real answer too.
  */
-export function WhoisCard({ target, bundle }: Props) {
+export function WhoisCard({ target, bundle, avatar }: Props) {
   const tr = useT();
   if (!whoisHasFields(bundle)) {
     return (
@@ -33,9 +43,13 @@ export function WhoisCard({ target, bundle }: Props) {
 
   return (
     <div className="whois-card">
-      <p className="whois-head">
-        <strong>{target}</strong> <span className="whois-identity">{whoisIdentity(target, bundle)}</span>
-      </p>
+      <div className="whois-head">
+        <Avatar name={target} size={44} src={avatar ?? null} />
+        <p className="whois-name">
+          <strong>{target}</strong>{' '}
+          <span className="whois-identity">{whoisIdentity(target, bundle)}</span>
+        </p>
+      </div>
       {realname !== '' && <p className="whois-realname">{realname}</p>}
       <ul className="whois-facts">
         {server !== '' && (

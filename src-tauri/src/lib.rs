@@ -797,6 +797,21 @@ async fn history(
     Ok(json!(rows))
 }
 
+/// `GET …/peer_avatar/:slug` — a peer's cached avatar, bytes and all.
+///
+/// The route comes from the wire (`avatar_url`), so it is passed through
+/// untouched: it names the network **id**, a spelling this shell does not
+/// otherwise use and must not invent.
+#[tauri::command(rename_all = "snake_case")]
+async fn peer_avatar(server: String, token: String, route: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let avatar = rest
+        .peer_avatar(&route)
+        .await
+        .map_err(|error| error.detail())?;
+    Ok(json!(avatar))
+}
+
 /// `GET …/messages/count` (§5e): the gap probe, with or without a cap.
 #[tauri::command(rename_all = "snake_case")]
 async fn message_count(
@@ -1448,6 +1463,7 @@ pub fn run() {
             me,
             history,
             message_count,
+            peer_avatar,
             join,
             part,
             invite_decline,

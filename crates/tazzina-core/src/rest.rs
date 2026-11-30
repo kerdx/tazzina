@@ -313,6 +313,20 @@ pub struct Credential {
 /// One row of `GET /networks`, as `network_with_nick_to_json/4` renders it.
 ///
 /// Not a [`Credential`]: the list row carries the network's own id, slug and
+/// A peer's cached avatar, in the one shape both shells hand a webview.
+///
+/// Bytes travel base64 for the same reason an upload's do: the webview and the
+/// desktop shell send and receive one shape, and neither has to grow a binary
+/// door of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerAvatar {
+    /// The mime from `content-type`. The route also sends `nosniff`, so this
+    /// header is the truth about the bytes and sniffing them would invent a
+    /// second opinion.
+    pub mime: String,
+    pub data_b64: String,
+}
+
 /// `services_flavor`, adds the live connection, and omits the SASL and autojoin
 /// columns. It does carry the whole settings surface — identity, profile,
 /// `keep_nick` — which is why the settings screen can open on real values
@@ -943,6 +957,48 @@ impl Rest {
         let path = format!("/networks/{}/avatar", escape_path(network));
         let value = self.delete_value(&path).await?;
         Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /networks/:id/peer_avatar/:slug` — a **peer's** cached avatar.
+    ///
+    /// `route` is the `avatar_url` that `whois_bundle` carries and that
+    /// `whois_avatar_ready` patches a card with: a path, not a URL, and one
+    /// naming the network **id** rather than its slug. It is passed through as
+    /// it arrived — rebuilding it here would mean a second spelling of the same
+    /// address, and the two would drift.
+    ///
+    /// Bytes, not JSON: `content-type` is the mime the server stored (it also
+    /// answers `x-content-type-options: nosniff`, so the header is the truth and
+    /// sniffing the bytes would only invent a second opinion). A `404
+    /// not_found` is the ordinary answer — the cache is best-effort, filled when
+    /// a peer answers a CTCP AVATAR, so «no avatar» is what most peers give.
+    pub async fn peer_avatar(&self, route: &str) -> Result<PeerAvatar, RestError> {
+        use base64::Engine;
+        let response = self.request(route)?.send().await?;
+        let status = response.status();
+        let mime = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let bytes = response.bytes().await?;
+        if !status.is_success() {
+            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            return Err(RestError::Api(ApiError {
+                status: status.as_u16(),
+                code: body
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                body,
+                retry_after_ms: None,
+            }));
+        }
+        Ok(PeerAvatar {
+            mime,
+            data_b64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+        })
     }
 
     async fn put_multipart(

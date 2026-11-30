@@ -87,6 +87,12 @@ export interface Applied {
   /** A `/WHOIS` answer: the caller draws it where the question was asked. */
   whois?: { target: string; bundle: Record<string, unknown> };
   /**
+   * A peer avatar that finished caching while its card was already open: the
+   * `avatar_url` route `whois_avatar_ready` carries, for a card that is a row
+   * in a thread rather than a window.
+   */
+  peerAvatar?: { network: string; nick: string; route: string };
+  /**
    * A `/WHO` answer: the target asked about (a channel, or a mask) and the
    * roster it holds. A set, not a person, so it is drawn as one row per member.
    */
@@ -458,6 +464,18 @@ function applyEvent(
     const target = typeof payload.target === 'string' ? payload.target : '';
     if (target === '') return untouched(windows);
     return { ...untouched(windows), whois: { target, bundle: payload } };
+  }
+  if (kind === 'whois_avatar_ready') {
+    // A patch for a card that is already on screen, not a card of its own: the
+    // avatar was still being fetched when the `/WHOIS` was answered, so this is
+    // the same person arriving a second time with one field more. `avatar_url`
+    // is a PATH (`/networks/:id/peer_avatar/:slug`) and it names the network
+    // **id**, so it is carried as it came and never rebuilt from a slug.
+    const network = typeof payload.network === 'string' ? payload.network : '';
+    const nick = typeof payload.nick === 'string' ? payload.nick : '';
+    const route = typeof payload.avatar_url === 'string' ? payload.avatar_url : '';
+    if (network === '' || nick === '' || route === '') return untouched(windows);
+    return { ...untouched(windows), peerAvatar: { network, nick, route } };
   }
   if (kind === 'whowas_bundle') {
     // Same shape as a whois with one field fewer (`wire.ex`): `not_found` is
