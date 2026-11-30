@@ -182,6 +182,16 @@ struct IgnoreArgs {
 }
 
 #[derive(Deserialize)]
+struct VhostArgs {
+    server: String,
+    token: String,
+    /// Absent reads the view; present replaces the selection. `Some([])` is
+    /// «nessuna» — a real choice, not the same thing as not sending the field.
+    #[serde(default)]
+    selection: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
 struct PerformArgs {
     server: String,
     token: String,
@@ -218,6 +228,21 @@ async fn perform(Json(args): Json<PerformArgs>) -> Result<Json<Value>, Failure> 
         .perform_save(&args.network, body)
         .await
         .map_err(Failure::rest)?;
+    Ok(Json(
+        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
+    ))
+}
+
+/// `GET /me/settings/vhost`, and the `PUT` beside it when `save` is set: the
+/// addresses this subject may bind and the selection it stored. Not per network
+/// — a vhost belongs to the identity, and grappa answers one view for all.
+async fn vhost(Json(args): Json<VhostArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = match args.selection {
+        Some(selection) => rest.vhost_set(selection).await,
+        None => rest.vhost().await,
+    }
+    .map_err(Failure::rest)?;
     Ok(Json(
         serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
     ))
@@ -286,6 +311,7 @@ async fn main() -> Result<()> {
         .route("/dev/ignores", post(ignores))
         .route("/dev/ignore_set", post(ignore_set))
         .route("/dev/perform", post(perform))
+        .route("/dev/vhost", post(vhost))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());

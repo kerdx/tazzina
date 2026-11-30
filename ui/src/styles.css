@@ -1012,6 +1012,15 @@ kbd {
   outline-offset: 1px;
 }
 
+/* The vhost list: a checkbox per address, with the reverse-DNS label on top and
+   the raw address as its subline. */
+.vhost-address {
+  display: block;
+  font-size: var(--font-11);
+  color: var(--text-tertiary);
+  font-family: var(--mono, ui-monospace, monospace);
+}
+
 /* The perform form: the raw lines grappa runs at 001, and the oper password
    beside them. The textarea is the field, so it keeps the block's width and the
    server's own line breaks. */

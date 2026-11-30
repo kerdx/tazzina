@@ -11,6 +11,7 @@ import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
 import { IgnoreList } from './IgnoreList';
 import { PerformList } from './PerformList';
+import { VhostList } from './VhostList';
 import type { Theme } from '../theme';
 import type { WatchState } from '../watch';
 import type { NetworkRef } from '../boot';
@@ -217,6 +218,14 @@ export function SettingsDialog({
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.perform.away')}</p>
+                  )
+                ) : preference.kind === 'vhost' ? (
+                  // One view for the whole account: a vhost belongs to the
+                  // identity, not to a network.
+                  session ? (
+                    <VhostList server={session.server} token={session.token} />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.vhost.away')}</p>
                   )
                 ) : preference.kind === 'highlight' ? (
                   // Server state, like the watch list below it: the answer to a

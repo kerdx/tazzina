@@ -332,6 +332,24 @@ async fn ignore_set(
     }
 }
 
+/// `GET /me/settings/vhost`, and the `PUT` beside it when `selection` is set:
+/// what this identity may bind, and what it chose. Not per network — a vhost is
+/// a property of the subject, and `Some([])` is «nessuno», a real choice.
+#[tauri::command(rename_all = "snake_case")]
+async fn vhost(
+    server: String,
+    token: String,
+    selection: Option<Vec<String>>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = match selection {
+        Some(selection) => rest.vhost_set(selection).await,
+        None => rest.vhost().await,
+    }
+    .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `GET /networks/:slug/perform`, and the `PUT` beside it when `save` is set:
 /// the lines grappa runs server-side at 001, plus whether an oper password is
 /// stored. `oper_pass` is leave-blank-to-keep, so `None` is «non toccarlo» and
@@ -1028,6 +1046,7 @@ pub fn run() {
             archive_purge,
             ignore_set,
             perform,
+            vhost,
             open,
             read_cursor,
             socket_start,

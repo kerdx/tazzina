@@ -25,7 +25,8 @@ export type PreferenceId =
   | 'watchlist'
   | 'highlight'
   | 'ignores'
-  | 'perform';
+  | 'perform'
+  | 'vhost';
 export type PreferenceGroupId =
   | 'look'
   | 'list'
@@ -76,7 +77,7 @@ export interface PreferenceChoice {
 export interface Preference {
   id: PreferenceId;
   group: PreferenceGroupId;
-  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight' | 'ignores' | 'perform';
+  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight' | 'ignores' | 'perform' | 'vhost';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -199,6 +200,15 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.perform',
     note: 'shell.pref.perform.note',
     icon: 'server',
+  },
+  {
+    // The whole account, not one network: the vhost is the identity's.
+    id: 'vhost',
+    group: 'connection',
+    kind: 'vhost',
+    label: 'shell.pref.vhost',
+    note: 'shell.pref.vhost.note',
+    icon: 'globe',
   },
   {
     id: 'servers',

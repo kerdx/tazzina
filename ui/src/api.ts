@@ -166,6 +166,33 @@ export const performSave = (
   change: { perform_list?: string; oper_pass?: string },
 ) => call<Perform>('perform', { server, token, network, ...change, save: true });
 
+/**
+ * One address this identity may bind as a vhost.
+ *
+ * `name` is the reverse-DNS label the server resolves and never persists, so it
+ * is always a string (the raw address when no PTR record exists). `granted`
+ * means a grant on this subject, `in_pool` that the address is in the pool
+ * everybody may use.
+ */
+export interface VhostOption {
+  address: string;
+  in_pool: boolean;
+  granted: boolean;
+  name: string;
+}
+
+/** `GET/PUT /me/settings/vhost` → `{available, selection}`. */
+export interface VhostView {
+  available: VhostOption[];
+  selection: string[];
+}
+
+export const vhost = (server: string, token: string) =>
+  call<VhostView>('vhost', { server, token });
+
+export const vhostSet = (server: string, token: string, selection: string[]) =>
+  call<VhostView>('vhost', { server, token, selection });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 

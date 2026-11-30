@@ -169,6 +169,35 @@ pub struct NotifyState {
     pub presence: std::collections::HashMap<String, String>,
 }
 
+/// One allowed vhost in the self-service view (`user_settings_json.ex`).
+///
+/// `name` is the reverse-DNS label, resolved server-side and never persisted, so
+/// it is always a string — falling back to the raw `address` when no PTR record
+/// exists. `granted` separates a subject-specific grant from the pool everyone
+/// may use, and `in_pool` says whether the address is in that pool at all.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VhostOption {
+    pub address: String,
+    #[serde(default)]
+    pub in_pool: bool,
+    #[serde(default)]
+    pub granted: bool,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// `GET/PUT /me/settings/vhost` — what the subject may bind, and what it chose.
+///
+/// `selection` is a list of addresses, not a single one: a source-bind can list
+/// candidates in the order the network should try them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct VhostView {
+    #[serde(default)]
+    pub available: Vec<VhostOption>,
+    #[serde(default)]
+    pub selection: Vec<String>,
+}
+
 /// The perform surface of one network, as `networks_json.ex` renders it.
 ///
 /// `perform_list` is one **string**, newline-separated: the lines are raw IRC
@@ -726,6 +755,28 @@ impl Rest {
             escape_path(target)
         );
         self.delete_value(&path).await.map(|_| ())
+    }
+
+    /// `GET /me/settings/vhost` — the addresses this subject may bind, and the
+    /// selection already stored.
+    ///
+    /// Not per network: a vhost is a property of the **subject**, and grappa
+    /// answers one view for all of them (`user_settings_controller.ex`).
+    pub async fn vhost(&self) -> Result<VhostView, RestError> {
+        let value = self.get_value("/me/settings/vhost").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /me/settings/vhost` — `{selection: [address, …]}`.
+    ///
+    /// Every address must be in the allowed set: the server answers
+    /// `403 forbidden_vhost` otherwise, so this is authz at the boundary and not
+    /// a check the UI can skip.
+    pub async fn vhost_set(&self, selection: Vec<String>) -> Result<VhostView, RestError> {
+        let value = self
+            .put_value("/me/settings/vhost", serde_json::json!({ "selection": selection }))
+            .await?;
+        Ok(serde_json::from_value(value)?)
     }
 
     /// `GET /networks/:slug/perform` — the lines grappa runs server-side at

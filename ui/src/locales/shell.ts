@@ -40,6 +40,17 @@ export const it = {
   'shell.pref.perform.note':
     'Le righe che il server esegue quando la rete si connette, prima dell\'identify e dell\'autojoin: si applicano alla prossima connessione.',
   'shell.pref.perform.away': 'Si popola quando sei dentro un server.',
+  'shell.pref.vhost': 'Indirizzo di uscita',
+  'shell.pref.vhost.note':
+    'Gli indirizzi che questo account può usare per connettersi: l\'ordine in cui li scegli è l\'ordine in cui il server li prova.',
+  'shell.pref.vhost.away': 'Si popola quando sei dentro un server.',
+  'shell.vhost.empty': 'Nessun indirizzo disponibile per questo account.',
+  'shell.vhost.granted': 'concesso',
+  'shell.vhost.outside': 'fuori pool',
+  'shell.vhost.order':
+    'Si applica alle connessioni che il server apre: quella in corso tiene l\'indirizzo con cui è partita.',
+  'shell.vhost.save': 'Salva la scelta',
+  'shell.vhost.refused': 'il server ha rifiutato: {reason}',
   'shell.perform.network': 'Rete',
   'shell.perform.list': 'Righe eseguite al collegamento',
   'shell.perform.placeholder': '/join #tazzina',
@@ -155,6 +166,17 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.perform.note':
     'The lines the server runs when the network connects, before identify and autojoin: they apply at the next connection.',
   'shell.pref.perform.away': 'Filled in once you are inside a server.',
+  'shell.pref.vhost': 'Outgoing address',
+  'shell.pref.vhost.note':
+    'The addresses this account may connect from: the order you pick them in is the order the server tries them.',
+  'shell.pref.vhost.away': 'Filled in once you are inside a server.',
+  'shell.vhost.empty': 'This account has no address to choose from.',
+  'shell.vhost.granted': 'granted',
+  'shell.vhost.outside': 'outside the pool',
+  'shell.vhost.order':
+    'Applies to the connections the server opens: the one that is up keeps the address it started with.',
+  'shell.vhost.save': 'Save the choice',
+  'shell.vhost.refused': 'the server refused: {reason}',
   'shell.perform.network': 'Network',
   'shell.perform.list': 'Lines run on connect',
   'shell.perform.placeholder': '/join #tazzina',
