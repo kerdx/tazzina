@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { RefObject } from 'react';
+import { useRef, useState } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
 import type { GrappaWindow, Message } from '../types';
 import { t, tc, useT } from '../i18n';
 import { groupByNetwork, orderWindows } from '../settings';
@@ -8,6 +8,7 @@ import { WindowMenu } from './WindowMenu';
 import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
 import { modLabel } from '../keys';
+import { isNavKey, nextRow } from '../listNav';
 import { BellOffIcon, CloseIcon, GlobeIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
 
 interface Props {
@@ -62,6 +63,7 @@ export function Sidebar({
   const [menu, setMenu] = useState<{ window: GrappaWindow; at: { x: number; y: number } } | null>(
     null,
   );
+  const list = useRef<HTMLDivElement | null>(null);
   const networks = ['*', ...Array.from(new Set(windows.map((window) => window.network)))];
   const needle = query.trim().toLowerCase();
   const matching = windows.filter(
@@ -85,16 +87,60 @@ export function Sidebar({
       .filter((window) => name === '*' || window.network === name)
       .reduce((total, window) => total + window.unread, 0);
 
+  /**
+   * The arrow keys walk the list.
+   *
+   * Focus moves and nothing is opened: a listbox that selected on every arrow
+   * would mark the unread rows it passed as read, and the reader asked for the
+   * next one, not for all of them.
+   */
+  const walk = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isNavKey(event.key)) return;
+    const rows = Array.from(list.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const next = nextRow(at, rows.length, event.key);
+    if (next < 0) return;
+    event.preventDefault();
+    rows[next].focus();
+  };
+
+  /**
+   * What a window that is not simply a conversation has to say about itself.
+   *
+   * It rides where the timestamp rides, and only when there is no unread count:
+   * a row gets one thing on its right edge, never two stacked, because the eye
+   * reads that column as a single fact.
+   */
+  const stateWord = (window: GrappaWindow): string | null => {
+    switch (window.state) {
+      case 'pending':
+        return tr('list.state.pending');
+      case 'invited':
+        return tr('list.state.invited');
+      case 'failed':
+        return tr('list.state.failed');
+      case 'kicked':
+        return tr('list.state.kicked');
+      case 'left':
+        return tr('list.state.left');
+      default:
+        return null;
+    }
+  };
+
   const row = (window: GrappaWindow) => {
     const last = lastSaid.get(window.id);
     const snippet = preview(window, last, nick);
+    const state = stateWord(window);
     return (
       <button
         key={window.id}
         id={`row-${window.id}`}
         role="option"
         aria-selected={window.id === activeId}
-        className={`chat-row ${window.id === activeId ? 'is-active' : ''}`}
+        className={`chat-row ${window.id === activeId ? 'is-active' : ''}${
+          window.unread > 0 ? ' has-unread' : ''
+        }`}
         data-state={window.state ?? undefined}
         aria-haspopup={windowActions(window).length > 0 ? 'menu' : undefined}
         onClick={() => onSelect(window.id)}
@@ -115,19 +161,20 @@ export function Sidebar({
               {window.e2e && <LockIcon size={13} className="row-icon" />}
               {window.muted && <BellOffIcon size={13} className="row-icon" />}
             </span>
-            <span className="chat-row-time">
-              {window.state === 'pending'
-                ? tr('list.state.pending')
-                : window.state === 'invited'
-                  ? tr('list.state.invited')
-                  : window.state === 'failed'
-                    ? tr('list.state.failed')
-                    : window.state === 'kicked'
-                      ? tr('list.state.kicked')
-                      : window.state === 'left'
-                        ? tr('list.state.left')
-                        : window.lastActivity}
-            </span>
+            {window.unread > 0 ? (
+              <span
+                className={`unread ${window.mention ? 'is-mention' : ''}`}
+                aria-label={tc('list.unread', window.unread)}
+              >
+                {window.unread}
+              </span>
+            ) : state !== null ? (
+              <span className="chat-row-state" data-state={window.state}>
+                {state}
+              </span>
+            ) : (
+              <span className="chat-row-time">{window.lastActivity}</span>
+            )}
           </span>
           <span className="chat-row-sub">
             <span className="chat-row-preview">
@@ -140,11 +187,6 @@ export function Sidebar({
                 </>
               )}
             </span>
-            {window.unread > 0 && (
-              <span className={`unread ${window.mention ? 'is-mention' : ''}`}>
-                {window.unread}
-              </span>
-            )}
             {window.pinned && window.unread === 0 && (
               <PinIcon size={13} className="row-icon row-icon-end" />
             )}
@@ -221,9 +263,13 @@ export function Sidebar({
 
       <div
         className="chat-rows"
+        ref={list}
+        onKeyDown={walk}
         role="listbox"
         aria-label={tr('list.conversations')}
-        aria-activedescendant={activeId ? `row-${activeId}` : undefined}
+        /* No `aria-activedescendant`: the focus really moves from row to row, and
+           naming a different row as the active one on a focused listbox would
+           tell a screen reader the focus is somewhere it is not. */
       >
         {layout === 'grouped'
           ? groups.map((group) => (

@@ -174,7 +174,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  color: #fff;
+  color: var(--text-on-accent);
   font-weight: 600;
   letter-spacing: 0.01em;
   box-shadow: inset 0 0 0 1px var(--avatar-ring);
@@ -233,7 +233,12 @@ kbd {
 
 .sidebar-top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  /* The directory button rides the search row. Stacked, it was a 32px row of its
+     own between the field and the network pills, and it read as belonging to
+     neither — 130px of head before the first conversation. The pills keep a
+     row of their own. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-3) var(--space-2);
 }
@@ -286,6 +291,7 @@ kbd {
 
 .folders {
   display: flex;
+  grid-column: 1 / -1;
   gap: var(--space-1);
   overflow-x: auto;
   scrollbar-width: none;
@@ -867,15 +873,35 @@ kbd {
   margin-top: var(--space-2);
 }
 
-/* Fenestre che esistono e non sono dentro: in attesa, invitate, espulse. */
-.chat-row[data-state='pending'],
-.chat-row[data-state='invited'] {
-  opacity: 0.62;
-}
-
+/* Windows that exist and are not inside: starting, invited, kicked, left. The
+   mark is a dot on the name, not a dimmed row: these are places you can go back
+   into, and a faded row says "broken", not "outside". Only a window the server
+   closed stays dimmed, because that one is not reopened from here. */
 .chat-row[data-state='failed'],
 .chat-row[data-state='kicked'] {
   opacity: 0.72;
+}
+
+.chat-row[data-state] .chat-row-name::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.chat-row[data-state='pending'] .chat-row-name::before {
+  background: var(--warning);
+}
+
+.chat-row[data-state='invited'] .chat-row-name::before {
+  background: var(--accent-ink);
+}
+
+.chat-row[data-state='failed'] .chat-row-name::before,
+.chat-row[data-state='kicked'] .chat-row-name::before {
+  background: var(--danger-ink);
 }
 
 .list-label {
@@ -885,6 +911,17 @@ kbd {
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--text-tertiary);
+}
+
+/* In the grouped layout the heading is the only thing that says which network a
+   row belongs to: it sticks, or a list of twenty windows loses its place the
+   moment the heading scrolls away. It has to paint over the rows it covers, so
+   only an opaque sidebar can carry one — see the macOS opt-out in theme.css. */
+.window-group .list-label {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 
 /* The watch list, on the settings pane: one block per network, the rows and
@@ -995,6 +1032,24 @@ kbd {
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
+/* A row with something unread says so in its own ink. The count alone reads as
+   decoration at 11px, and the name is what the eye scans a list for. */
+.chat-row.has-unread .chat-row-name {
+  font-weight: 700;
+}
+
+.chat-row.has-unread .chat-row-preview {
+  color: var(--text-primary);
+}
+
+/* Same ring as the member list, inset because the row is a rounded box. The list
+   is a `listbox` and is walked with the arrow keys, so this is the only thing
+   that says where the keyboard is. */
+.chat-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .chat-row-main {
   display: grid;
   gap: 1px;
@@ -1006,6 +1061,9 @@ kbd {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  /* Tall enough for the count, so a row keeps its two-line rhythm whether its
+     right edge holds a badge, a state or a time. */
+  min-height: 18px;
 }
 
 .chat-row-name {
@@ -1029,12 +1087,42 @@ kbd {
 
 .chat-row-time {
   margin-left: auto;
+  /* The right edge holds one fact per row: the count, the state, or the time.
+     A shared width is what keeps that column flush from row to row. */
+  min-width: 34px;
+  text-align: right;
   font-size: var(--font-11);
+  font-variant-numeric: tabular-nums;
   color: var(--text-tertiary);
   flex: none;
   /* «12:41» wraps at the colon when the row is narrow, and a wrapped timestamp
      squeezes itself to the width of «12:». It is one token. */
   white-space: nowrap;
+}
+
+/* Where the timestamp would be, when the window is not (yet) a conversation. */
+.chat-row-state {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--font-11);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.chat-row-state[data-state='pending'] {
+  color: var(--warning);
+}
+
+.chat-row-state[data-state='invited'] {
+  color: var(--accent-ink);
+}
+
+.chat-row-state[data-state='failed'],
+.chat-row-state[data-state='kicked'] {
+  color: var(--danger-ink);
 }
 
 .chat-row-sub {
@@ -1059,6 +1147,9 @@ kbd {
 }
 
 .unread {
+  /* It sits on the same right edge as the timestamp it replaces. */
+  margin-left: auto;
+  flex: none;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;

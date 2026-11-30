@@ -154,6 +154,17 @@
   height: 24px;
 }
 
+/* A sticky group heading has to paint its own ground over the rows it covers,
+ * and this sidebar has no ground of its own: it is `--surface` at 52% over the
+ * wallpaper, so a band painted with `--surface` would be the same glass twice —
+ * measurably darker than everything around it. Here the heading scrolls with
+ * its group instead. Classic and irssi have an opaque sidebar and keep the
+ * sticky one. */
+[data-skin='macos'] .window-group .list-label {
+  position: static;
+  background: none;
+}
+
 /* A selected conversation is filled with the accent, the way every macOS sidebar
  * does it — and every child has to be re-inked, or the preview goes gray on blue. */
 [data-skin='macos'] .chat-row.is-active {
@@ -603,6 +614,12 @@
 
 [data-skin='irssi'] .chat-row-main {
   gap: 0;
+}
+
+/* Terminal rows are their own height: the 18px floor the classic grammar needs
+   for a count bubble would space out a list that has neither bubbles nor rows. */
+[data-skin='irssi'] .chat-row-head {
+  min-height: 0;
 }
 
 [data-skin='irssi'] .chat-row.is-active .chat-row-name {
