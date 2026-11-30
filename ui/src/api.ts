@@ -193,6 +193,23 @@ export const vhost = (server: string, token: string) =>
 export const vhostSet = (server: string, token: string, selection: string[]) =>
   call<VhostView>('vhost', { server, token, selection });
 
+/**
+ * The command aliases of one identity: `name → expansion`.
+ *
+ * The server normalises the **shape** (lower-cased names, trimmed expansions, a
+ * count cap) and nothing else — expanding an alias is the client's job
+ * (`alias.ts`), because the expansion is dispatch.
+ */
+export interface AliasMap {
+  aliases: Record<string, string>;
+}
+
+export const aliases = (server: string, token: string) =>
+  call<AliasMap>('aliases', { server, token });
+
+export const aliasesSave = (server: string, token: string, map: Record<string, string>) =>
+  call<AliasMap>('aliases', { server, token, aliases: map });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 

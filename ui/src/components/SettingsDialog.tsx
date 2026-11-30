@@ -10,6 +10,7 @@ import { ThemeSwatch } from './ThemeSwatch';
 import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
 import { IgnoreList } from './IgnoreList';
+import { AliasList } from './AliasList';
 import { PerformList } from './PerformList';
 import { VhostList } from './VhostList';
 import type { Theme } from '../theme';
@@ -38,6 +39,13 @@ interface Props {
   highlightsError?: string | null;
   /** Add (watching=false) or remove (watching=true) a highlight word. */
   onHighlightSet?: (pattern: string, watching: boolean) => void;
+  /**
+   * The command aliases of the identity, and the way back: the settings screen
+   * writes them over REST, and the composer expands with what came back, so the
+   * two never disagree until the next session.
+   */
+  aliases?: Record<string, string>;
+  onAliasesSet?: (next: Record<string, string>) => void;
   /**
    * The session, for the rows that talk REST on their own: the ignore list is
    * per network and read when its page opens, so it needs the address and the
@@ -68,6 +76,8 @@ export function SettingsDialog({
   highlights,
   highlightsError,
   onHighlightSet,
+  aliases,
+  onAliasesSet,
   session,
 }: Props) {
   const tr = useT();
@@ -218,6 +228,19 @@ export function SettingsDialog({
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.perform.away')}</p>
+                  )
+                ) : preference.kind === 'aliases' ? (
+                  // REST, and the whole identity's map: the expansion itself is
+                  // the composer's job (`alias.ts`), this screen only edits data.
+                  session && aliases && onAliasesSet ? (
+                    <AliasList
+                      server={session.server}
+                      token={session.token}
+                      aliases={aliases}
+                      onSaved={onAliasesSet}
+                    />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.aliases.away')}</p>
                   )
                 ) : preference.kind === 'vhost' ? (
                   // One view for the whole account: a vhost belongs to the

@@ -1012,6 +1012,42 @@ kbd {
   outline-offset: 1px;
 }
 
+/* An alias row: the invented word, then what it becomes. The expansion is code,
+   so it keeps the mono face and the word keeps the slash a reader typed. */
+.alias-name {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--font-12);
+  color: var(--text);
+}
+
+.alias-expansion {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--font-12);
+  color: var(--text-secondary);
+}
+
+.alias-add {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 2fr;
+  gap: var(--space-2);
+}
+
+.alias-add input {
+  width: 100%;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--font-12);
+  padding: 3px var(--space-2);
+}
+
+.alias-add input:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+
 /* The vhost list: a checkbox per address, with the reverse-DNS label on top and
    the raw address as its subline. */
 .vhost-address {

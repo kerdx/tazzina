@@ -84,7 +84,9 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `open_query_window` and `close_query_window` are both `{network_id, target_nick}` on the user topic, answered `{:reply, :ok}`, and **each is followed by a fresh `query_windows_list`** — the server's own list is what every client draws | `tests/live_query.rs`: after the open the list carries the nick, after the close it does not | `command.rs::OpenQuery`/`CloseQuery`, `slash.ts::/close`, `thread.ts::markClosed` | `live_query.rs`, `slash.test.ts`, `windowMenu.test.ts` |
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
 | the vhost view is `GET/PUT /me/settings/vhost` with `{available: [{address, in_pool, granted, name}], selection}` — **one view for the whole identity**, not per network — and the `PUT` body is `{selection: [address, …]}` whose order is the order the server tries; an address outside the allowed set is a `403 forbidden_vhost` | `tests/live_vhost.rs`: reads, writes a selection, reads it back and restores the original | `rest::VhostView`/`VhostOption`, `vhost`/`vhost_set` in both shells, `VhostList.tsx` | `live_vhost.rs` |
+| the alias map is `GET/PUT /me/settings/aliases` with `{aliases: {name: expansion}}`, **one map for the whole identity**: the `PUT` replaces it (an empty map clears every alias, hence the `aliases` wrapper), and the server only normalises the shape (lower-cased name, trimmed expansion, a count cap). Expanding is the **client's** job, and tazzina does it in `alias.ts` with cicchetto's grammar: `$1`…`$9`, `$N-`, `$*`, the rest appended when there is no placeholder, depth cap 5, a cycle named in the error | `tests/live_aliases.rs`: an upper-case name and a padded expansion come back as `w` → `whois`, stored and not merely echoed | `rest::AliasMap`, `aliases`/`aliases_save` in both shells, `alias.ts`, `AliasList.tsx`, the expansion in `App.tsx::onSend` | `live_aliases.rs`, `alias.test.ts` |
 | a TOTP login is **two requests**: `POST /auth/login` answers **202** `{"two_factor_required": true, "challenge_token": "…"}` — no `error` field — and `POST /auth/totp/verify {"challenge_token": …, "code": …}` answers 200 `{token, subject}`. A wrong code is 401 `invalid_two_factor` **and burns the challenge** (a retry needs a fresh login), and the challenge is bound to the `x-grappa-client-id` of the login that asked: a verify under a different id answers 401 even with the right code | the local grappa with TOTP enrolled on the harness account (`POST /me/totp/enrollment` + `…/enrollment/confirm`, removed again with `DELETE /me/totp` so plain logins keep working); a relay that minted a fresh client id per request could never verify its own challenge | `rest::login_step` / `rest::totp_verify`, `rest::installation_id` (one id per shell process), the door's code step (`Onboarding.tsx`) | `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `doorError.test.ts` |
+| the shell is **not** where the memory is: a `target/debug` build sits at **~166 MB** of PSS with the door on screen and ~330 MB after a login (guscio 91, `WebKitWebProcess` 217, rete 19), against Firefox's 667 MB on the same account. **`WEBKIT_DISABLE_COMPOSITING_MODE=1` is not a lever**: 162 MB against 166 MB, noise | two throwaway instances of the same binary, 8 s each, PSS of the whole tree from `/proc/<pid>/smaps_rollup` | `thread.ts::THREAD_LIMIT` — the scrollback is the only thing we control that grows | `thread.test.ts` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
 `bundle_hash`, `server_settings_changed`, `umode_changed`,
@@ -149,6 +151,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     transports report the return —
     `openWebSocket` on its second `open`, the Tauri shell with a `{"type":"reopened"}` line
     the supervisor sends after a re-dial — so one rule holds in the dev shell and in the app.
+
+15. **A scrollback is a cache, and it has a ceiling: 400 rows per window.** The archive is
+    grappa's, not ours — `?before=` fetches the page in front of the oldest row still held, so
+    nothing is lost that the reader cannot ask for again. Without a ceiling every window the
+    reader ever opened kept every page the session ever fetched, for days, and the bill was
+    paid by the web process. `thread.ts::trimThread` counts per window (a room of twenty
+    quiet channels is not one channel of 8000 rows), returns the **same array** when no window
+    is over, and `App` runs it in an effect on `room.messages` so React bails out and the cost
+    is one pass of counting per commit. The ceiling is on `Message`s, not on the DOM: the
+    `<div>` per row still exists for all 400, which is why virtualising `MessageList` is the
+    next step if 400 turns out to be too small to read.
 
 ## 5. Bugs already paid for — do not re-introduce them
 
@@ -716,10 +729,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 75 tests: 69 core + 6 CLI; the eight live tests are #[ignore]d
+cargo test                                   # 75 tests: 69 core + 6 CLI; the nine live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 323 UI tests, 31 files
+npm --prefix ui test                         # 337 UI tests, 32 files
 npm --prefix ui run build                    # tsc --noEmit + vite
+
+# the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
+tree() { local out="$1"; for c in $(ps -o pid= --ppid "$1"); do out="$out $c"; tree "$c"; done; echo "$out"; }
+pss()  { for p in $(echo $(tree "$1") | tr ' ' '\n' | sort -u); do
+           awk '/^Pss:/{print $2}' /proc/$p/smaps_rollup 2>/dev/null; done | awk '{s+=$1} END {printf "%.0f MB\n", s/1024}'; }
 
 # the counts §1 quotes, reproduced at any commit
 git grep -c -E '#\[(tokio::)?test\]' HEAD -- crates | awk -F: '{s+=$NF} END {print s " Rust test fns"}'
@@ -728,7 +746,7 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the eight live tests (§2 must be up; the password is the one the script prints)
+# the nine live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
@@ -737,6 +755,7 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_lusers  -- --ignore
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_query    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_perform  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_vhost    -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_aliases  -- --ignored --nocapture
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)

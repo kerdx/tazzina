@@ -198,6 +198,19 @@ pub struct VhostView {
     pub selection: Vec<String>,
 }
 
+/// The alias map of one identity: `name → expansion`, as
+/// `user_settings_json.ex` renders it (`{aliases: {…}}`, an empty map when none
+/// was ever defined).
+///
+/// The server only normalises and validates the **shape** (lower-cased names,
+/// trimmed expansions, a count cap): expanding an alias is the client's job, and
+/// this crate keeps the map as data for that.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AliasMap {
+    #[serde(default)]
+    pub aliases: std::collections::BTreeMap<String, String>,
+}
+
 /// The perform surface of one network, as `networks_json.ex` renders it.
 ///
 /// `perform_list` is one **string**, newline-separated: the lines are raw IRC
@@ -755,6 +768,30 @@ impl Rest {
             escape_path(target)
         );
         self.delete_value(&path).await.map(|_| ())
+    }
+
+    /// `GET /me/settings/aliases` — the command aliases of this identity.
+    pub async fn aliases(&self) -> Result<AliasMap, RestError> {
+        let value = self.get_value("/me/settings/aliases").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /me/settings/aliases` — replace the whole map.
+    ///
+    /// An empty map clears every alias, which is why the body is wrapped under an
+    /// `aliases` key: a bare `{}` would be indistinguishable from a malformed
+    /// request. A rejected entry is a 422 with `field_errors.aliases`.
+    pub async fn aliases_save(
+        &self,
+        aliases: std::collections::BTreeMap<String, String>,
+    ) -> Result<AliasMap, RestError> {
+        let value = self
+            .put_value(
+                "/me/settings/aliases",
+                serde_json::json!({ "aliases": aliases }),
+            )
+            .await?;
+        Ok(serde_json::from_value(value)?)
     }
 
     /// `GET /me/settings/vhost` — the addresses this subject may bind, and the

@@ -41,6 +41,17 @@ export const it = {
     'Le righe che il server esegue quando la rete si connette, prima dell\'identify e dell\'autojoin: si applicano alla prossima connessione.',
   'shell.pref.perform.away': 'Si popola quando sei dentro un server.',
   'shell.pref.vhost': 'Indirizzo di uscita',
+  'shell.pref.aliases': 'Alias dei comandi',
+  'shell.pref.aliases.note':
+    'Parole tue che diventano comandi: si espandono prima del parser, quindi valgono per tutto ciò che scrivi con la barra.',
+  'shell.pref.aliases.away': 'Si popola quando sei dentro un server.',
+  'shell.aliases.empty': 'Nessun alias: inventane uno qui sotto.',
+  'shell.aliases.name': 'parola',
+  'shell.aliases.expansion': 'diventa… (es. whois)',
+  'shell.aliases.remove': 'Togli l\'alias {name}',
+  'shell.aliases.grammar':
+    'Senza segnaposto il resto si aggiunge in coda; con i segnaposto no: $1…$9 sono gli argomenti, $2- il secondo e quelli dopo, $* tutto il resto com\'è.',
+  'shell.aliases.refused': 'il server ha rifiutato: {reason}',
   'shell.pref.vhost.note':
     'Gli indirizzi che questo account può usare per connettersi: l\'ordine in cui li scegli è l\'ordine in cui il server li prova.',
   'shell.pref.vhost.away': 'Si popola quando sei dentro un server.',
@@ -167,6 +178,17 @@ export const en: Record<keyof typeof it, string> = {
     'The lines the server runs when the network connects, before identify and autojoin: they apply at the next connection.',
   'shell.pref.perform.away': 'Filled in once you are inside a server.',
   'shell.pref.vhost': 'Outgoing address',
+  'shell.pref.aliases': 'Command aliases',
+  'shell.pref.aliases.note':
+    'Words of your own that become commands: they expand before the parser, so they work for everything you type with a slash.',
+  'shell.pref.aliases.away': 'Filled in once you are inside a server.',
+  'shell.aliases.empty': 'No aliases yet: invent one below.',
+  'shell.aliases.name': 'word',
+  'shell.aliases.expansion': 'becomes… (e.g. whois)',
+  'shell.aliases.remove': 'Remove the alias {name}',
+  'shell.aliases.grammar':
+    'With no placeholder the rest is appended; with one it is not: $1…$9 are the arguments, $2- the second and every one after, $* the whole rest as typed.',
+  'shell.aliases.refused': 'the server refused: {reason}',
   'shell.pref.vhost.note':
     'The addresses this account may connect from: the order you pick them in is the order the server tries them.',
   'shell.pref.vhost.away': 'Filled in once you are inside a server.',

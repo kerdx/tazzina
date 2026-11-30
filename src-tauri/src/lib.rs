@@ -332,6 +332,24 @@ async fn ignore_set(
     }
 }
 
+/// `GET /me/settings/aliases`, and the `PUT` beside it when `aliases` is set:
+/// the identity's command aliases. `Some({})` is «cancellali tutti» — the body is
+/// wrapped under an `aliases` key precisely so an empty map is a request.
+#[tauri::command(rename_all = "snake_case")]
+async fn aliases(
+    server: String,
+    token: String,
+    aliases: Option<std::collections::BTreeMap<String, String>>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = match aliases {
+        Some(aliases) => rest.aliases_save(aliases).await,
+        None => rest.aliases().await,
+    }
+    .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `GET /me/settings/vhost`, and the `PUT` beside it when `selection` is set:
 /// what this identity may bind, and what it chose. Not per network — a vhost is
 /// a property of the subject, and `Some([])` is «nessuno», a real choice.
@@ -1047,6 +1065,7 @@ pub fn run() {
             ignore_set,
             perform,
             vhost,
+            aliases,
             open,
             read_cursor,
             socket_start,

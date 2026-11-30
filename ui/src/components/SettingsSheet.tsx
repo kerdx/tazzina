@@ -21,6 +21,9 @@ interface Props {
   highlights?: string[] | null;
   highlightsError?: string | null;
   onHighlightSet?: (pattern: string, watching: boolean) => void;
+  /** The identity's command aliases, and their way back from the settings screen. */
+  aliases?: Record<string, string>;
+  onAliasesSet?: (next: Record<string, string>) => void;
   /** Address and bearer, for the rows that fetch on their own (the ignore list). */
   session?: { server: string; token: string };
 }
@@ -46,6 +49,8 @@ export function SettingsSheet({
   highlights,
   highlightsError,
   onHighlightSet,
+  aliases,
+  onAliasesSet,
   session,
 }: Props) {
   return (
@@ -83,6 +88,8 @@ export function SettingsSheet({
       highlights={highlights}
       highlightsError={highlightsError}
       onHighlightSet={onHighlightSet}
+      aliases={aliases}
+      onAliasesSet={onAliasesSet}
       session={session}
     />
   );

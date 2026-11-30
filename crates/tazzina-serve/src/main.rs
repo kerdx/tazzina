@@ -181,6 +181,30 @@ struct IgnoreArgs {
     watching: bool,
 }
 
+/// `GET /me/settings/aliases` and the `PUT` beside it: the identity's command
+/// aliases. The body is wrapped under `aliases` — an empty map is a real
+/// «cancellali tutti», not the absence of a request.
+async fn aliases(Json(args): Json<AliasArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = match args.aliases {
+        Some(aliases) => rest.aliases_save(aliases).await,
+        None => rest.aliases().await,
+    }
+    .map_err(Failure::rest)?;
+    Ok(Json(
+        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct AliasArgs {
+    server: String,
+    token: String,
+    /// Absent reads the map; present replaces it. `Some({})` clears every alias.
+    #[serde(default)]
+    aliases: Option<std::collections::BTreeMap<String, String>>,
+}
+
 #[derive(Deserialize)]
 struct VhostArgs {
     server: String,
@@ -312,6 +336,7 @@ async fn main() -> Result<()> {
         .route("/dev/ignore_set", post(ignore_set))
         .route("/dev/perform", post(perform))
         .route("/dev/vhost", post(vhost))
+        .route("/dev/aliases", post(aliases))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());

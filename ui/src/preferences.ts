@@ -26,7 +26,8 @@ export type PreferenceId =
   | 'highlight'
   | 'ignores'
   | 'perform'
-  | 'vhost';
+  | 'vhost'
+  | 'aliases';
 export type PreferenceGroupId =
   | 'look'
   | 'list'
@@ -77,7 +78,16 @@ export interface PreferenceChoice {
 export interface Preference {
   id: PreferenceId;
   group: PreferenceGroupId;
-  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight' | 'ignores' | 'perform' | 'vhost';
+  kind:
+    | 'choice'
+    | 'switch'
+    | 'servers'
+    | 'watch'
+    | 'highlight'
+    | 'ignores'
+    | 'perform'
+    | 'vhost'
+    | 'aliases';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -209,6 +219,15 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.vhost',
     note: 'shell.pref.vhost.note',
     icon: 'globe',
+  },
+  {
+    // Also the whole account: aliases are dispatch, and dispatch is the client's.
+    id: 'aliases',
+    group: 'connection',
+    kind: 'aliases',
+    label: 'shell.pref.aliases',
+    note: 'shell.pref.aliases.note',
+    icon: 'list',
   },
   {
     id: 'servers',

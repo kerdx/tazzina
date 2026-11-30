@@ -73,6 +73,10 @@ interface Props {
   highlightError: string | null;
   /** Add/remove a highlight word from the settings pane. */
   onHighlightSet: (pattern: string, watching: boolean) => void;
+  /** The command aliases of the identity: `name → expansion`, expanded on send. */
+  aliases: Record<string, string>;
+  /** What the settings screen got back from the server, so the composer follows. */
+  onAliasesSet: (next: Record<string, string>) => void;
   /** `/boot`'s id → slug pairs, for the settings pane. */
   networks: NetworkRef[];
   /** Enter a channel from a name in a thread: the app sends it and says so. */
@@ -125,6 +129,8 @@ export function Chat({
   highlights,
   highlightError,
   onHighlightSet,
+  aliases,
+  onAliasesSet,
   networks,
   onJoin,
   onVerb,
@@ -438,6 +444,8 @@ export function Chat({
           highlights={highlights}
           highlightsError={highlightError}
           onHighlightSet={onHighlightSet}
+          aliases={aliases}
+          onAliasesSet={onAliasesSet}
           session={token ? { server: identity.server, token } : undefined}
         />
       )}

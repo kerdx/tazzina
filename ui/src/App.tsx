@@ -19,6 +19,7 @@ import {
   notifyAdd,
   notifyRemove,
   declineInvite,
+  aliases as aliasesOf,
 } from './api';
 import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
@@ -52,6 +53,7 @@ import {
   pageExhausted,
   settle,
   threadPage,
+  trimThread,
   withUnread,
 } from './thread';
 import type { Connection } from './socket';
@@ -59,6 +61,8 @@ import { DISPLAY_KEY, applyScales, readDisplay, serialiseDisplay } from './setti
 import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
 import type { Locale } from './i18n';
 import type { Display } from './settings';
+import { expandLine } from './alias';
+import type { AliasTable } from './alias';
 import { parseSlash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
@@ -203,6 +207,15 @@ export function App() {
    * screen shows that answer. Absent at the door, where there is no account.
    */
   const [highlights, setHighlights] = useState<string[] | null>(null);
+  /**
+   * The command aliases, `name → expansion`.
+   *
+   * Read over REST when the session starts and kept for the whole session: the
+   * map is the identity's, it has no broadcast, and the only thing it feeds is
+   * the expansion in front of the parser (`alias.ts`). An empty map is the normal
+   * state of an account that never defined one.
+   */
+  const [aliases, setAliases] = useState<AliasTable>({});
   /** Why the last highlight write was refused, in the server's own words. */
   const [highlightError, setHighlightError] = useState<string | null>(null);
   /** One `watchlist` push still waiting for its answer, keyed by its own ref. */
@@ -428,6 +441,12 @@ export function App() {
           // first moment a push on the user topic can be answered at all.
           if ((line as { type?: string } | null)?.type === 'ready') {
             loadHighlights();
+            // The alias map is REST, not a push: read once, when the session is
+            // real. A failure leaves the map empty and every line unexpanded,
+            // which is what an account with no aliases looks like anyway.
+            void aliasesOf(stage.identity.server, stage.token ?? '')
+              .then((answer) => setAliases(answer.aliases ?? {}))
+              .catch(() => setAliases({}));
             return;
           }
           const frame = line as Parameters<typeof applyLive>[0];
@@ -760,6 +779,17 @@ export function App() {
     writeCursor(window, newestId(room.messages, window.id));
   }, [room.messages, writeCursor]);
 
+  // The scrollback stays a cache, not an archive: a session left open for days
+  // must not keep every page it ever loaded. `trimThread` returns the same array
+  // when the ceiling is not crossed, and React bails out on the same state — so
+  // this costs a per-window count per commit and nothing else.
+  useEffect(() => {
+    setRoom((current) => {
+      const messages = trimThread(current.messages);
+      return messages === current.messages ? current : { ...current, messages };
+    });
+  }, [room.messages]);
+
   /**
    * One page further back. The server answers newest first, so the page is
    * reversed before it is prepended: the thread is oldest first.
@@ -980,7 +1010,15 @@ export function App() {
   const onSend = useCallback(
     (window: GrappaWindow, body: string) => {
       if (stage.at !== 'chat' || !stage.token) return;
-      const parsed = parseSlash(body, {
+      // An alias is expanded before the parser sees the line: the parser's words
+      // are the wire's verbs, and an invented one is not among them. A cycle is
+      // said here rather than expanded into something nobody asked for.
+      const expanded = expandLine(body, aliases);
+      if (expanded.error) {
+        say(window, expanded.error);
+        return;
+      }
+      const parsed = parseSlash(expanded.line, {
         network: window.networkId ?? null,
         channel: window.name,
         nick: stage.identity.nick,
@@ -1144,7 +1182,7 @@ export function App() {
       if (parsed.body === '' || parsed.body === undefined) return;
       sendText(window, parsed.body);
     },
-    [onJoin, onQuery, onVerb, say, sendText, stage],
+    [aliases, onJoin, onQuery, onVerb, say, sendText, stage],
   );
 
   /**
@@ -1223,6 +1261,8 @@ export function App() {
       highlights={highlights}
       highlightError={highlightError}
       onHighlightSet={onHighlightSet}
+      aliases={aliases}
+      onAliasesSet={setAliases}
       networks={networks.current}
       onJoin={onJoin}
       onVerb={onVerb}
