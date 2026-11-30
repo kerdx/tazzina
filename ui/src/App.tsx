@@ -79,6 +79,8 @@ import { expandLine } from './alias';
 import type { AliasTable } from './alias';
 import { parseSlash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
+import { answerOf as hostAnswerOf, askLine, hostMask } from './userhost';
+import type { Answer as HostAnswer } from './userhost';
 import { hostKey, whoisHost, whoisSummary } from './whois';
 import { LUSERS_SECTIONS, systemLine } from './systemLine';
 import type { SettingsPush } from './settingsPush';
@@ -433,6 +435,66 @@ export function App() {
     [askHighlights],
   );
 
+  /**
+   * One `resolve_userhost` ask still waiting for its answer, keyed by its ref.
+   *
+   * The nick travels with the waiter: the reply says `user`/`host` and nothing
+   * about whom it is about, so the ask that is still open is the only thing that
+   * knows which row of `hosts` the answer belongs to.
+   */
+  const hostWaiters = useRef(
+    new Map<string, { network: string; nick: string; settle: (answer: HostAnswer | null) => void }>(),
+  );
+  const hostSeq = useRef(0);
+  /**
+   * Ask the server for a nick's host, out of its own cache.
+   *
+   * The answer is the point: `not_cached` is a fact (`whois` it first), not a
+   * hole to fill with a wildcard. Resolves `null` when there is no socket or no
+   * answer in time, so a caller never waits on a spinner that cannot end.
+   */
+  const askHost = useCallback(
+    (window: GrappaWindow, nick: string) => {
+      const networkId = window.networkId;
+      if (networkId === undefined) return Promise.resolve<HostAnswer | null>(null);
+      return new Promise<HostAnswer | null>((resolve) => {
+        const socket = connection.current;
+        const reference = `uh-${hostSeq.current}`;
+        hostSeq.current += 1;
+        function settle(answer: HostAnswer | null) {
+          clearTimeout(timer);
+          hostWaiters.current.delete(reference);
+          resolve(answer);
+        }
+        const timer = setTimeout(() => settle(null), 8_000);
+        hostWaiters.current.set(reference, { network: window.network, nick, settle });
+        if (!socket?.send(askLine(networkId, nick, reference))) settle(null);
+      });
+    },
+    [],
+  );
+  /** The answer to one of those asks, before the reducer ever sees the line. */
+  const settleHost = useCallback(
+    (line: unknown) => {
+      const frame = line as { type?: string; ref?: unknown; payload?: unknown } | null;
+      if (frame?.type !== 'reply' || typeof frame.ref !== 'string') return false;
+      const waiter = hostWaiters.current.get(frame.ref);
+      if (!waiter) return false;
+      const answer = hostAnswerOf(frame.payload);
+      // A host is worth keeping: the next right-click offers «Banna host»
+      // without a second round trip, and the two ban rows stop being grey.
+      if (answer?.kind === 'host') {
+        setHosts((current) => ({
+          ...current,
+          [hostKey(waiter.network, waiter.nick)]: answer.host,
+        }));
+      }
+      waiter.settle(answer);
+      return true;
+    },
+    [],
+  );
+
   useEffect(() => {
     latest.current = room;
   }, [room]);
@@ -753,6 +815,9 @@ export function App() {
           // is settled before the reducer: it is a reply to this window, not a
           // row for a thread.
           if (settleHighlight(line)) return;
+          // Same rule for a `resolve_userhost` answer: a reply to this window,
+          // not a row for a thread.
+          if (settleHost(line)) return;
           // The relay joins every topic before it says `ready`, which is the
           // first moment a push on the user topic can be answered at all.
           if ((line as { type?: string } | null)?.type === 'ready') {
@@ -1196,43 +1261,69 @@ export function App() {
       // `kickban` is the menu's word, not the protocol's: it is a ban and a kick
       // asked in that order, and the ban must leave first so the kick cannot
       // race it.
-      if (event === 'kickban') {
-        const mask = String(payload.mask ?? '');
+      const banAndKick = (withMask: Record<string, unknown>) => {
+        const mask = String(withMask.mask ?? '');
         if (mask === '') return;
         const line = (name: string, body: Record<string, unknown>) =>
           JSON.stringify({
             type: 'verb',
             event: name,
             network: window.networkId,
-            payload: { channel: payload.channel, ...body },
+            payload: { channel: withMask.channel, ...body },
           });
         connection.current?.send(line('ban', { mask }));
         connection.current?.send(
-          line('kick', { nick: payload.nick, reason: payload.reason ?? '' }),
+          line('kick', { nick: withMask.nick, reason: withMask.reason ?? '' }),
         );
-        return;
-      }
+      };
       // `banhost` is the same story with one half: the mask is already built.
-      const wire = event === 'banhost' ? 'ban' : event;
-      if (window.networkId === undefined) {
-        say(window, t('app.verbNoNetwork', { event: wire, network: window.network }));
+      const one = (withMask: Record<string, unknown>) => {
+        const wire = event === 'banhost' ? 'ban' : event;
+        if (window.networkId === undefined) {
+          say(window, t('app.verbNoNetwork', { event: wire, network: window.network }));
+          return;
+        }
+        lastVerb.current = window;
+        const line = JSON.stringify({
+          type: 'verb',
+          event: wire,
+          network: window.networkId,
+          // The window's own network travels beside the id: `away` is the one verb
+          // whose wire payload names the network by **slug**, and the parser that
+          // builds a verb's payload has no slug to give. Every other verb ignores it.
+          payload: { ...withMask, slug: window.network },
+        });
+        if (!connection.current?.send(line)) {
+          say(window, t('app.verbNoSocket', { event: wire }));
+        }
+      };
+      const send = (withMask: Record<string, unknown>) => {
+        if (event === 'kickban') banAndKick(withMask);
+        else one(withMask);
+      };
+
+      // The two ban rows of a member menu carry a mask built from a host, and a
+      // host is not in the member list. An empty mask therefore means «ask»:
+      // `resolve_userhost` answers from the server's cache, and a `not_cached`
+      // refusal is shown instead of banning `*!*@`.
+      if ((event === 'banhost' || event === 'kickban') && String(payload.mask ?? '') === '') {
+        const nick = String(payload.nick ?? '');
+        if (window.networkId === undefined) {
+          say(window, t('app.verbNoNetwork', { event, network: window.network }));
+          return;
+        }
+        void askHost(window, nick).then((answer) => {
+          if (answer === null || answer.kind !== 'host') {
+            say(window, t('app.hostUnresolved', { nick }));
+            return;
+          }
+          send({ ...payload, mask: hostMask(answer.host) });
+        });
         return;
       }
-      lastVerb.current = window;
-      const line = JSON.stringify({
-        type: 'verb',
-        event: wire,
-        network: window.networkId,
-        // The window's own network travels beside the id: `away` is the one verb
-        // whose wire payload names the network by **slug**, and the parser that
-        // builds a verb's payload has no slug to give. Every other verb ignores it.
-        payload: { ...payload, slug: window.network },
-      });
-      if (!connection.current?.send(line)) {
-        say(window, t('app.verbNoSocket', { event: wire }));
-      }
+      send(payload);
     },
-    [say],
+    [askHost, say, t],
   );
 
   /** The window the reader is looking at: the one whose cursor we keep moving. */

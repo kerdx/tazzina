@@ -98,7 +98,10 @@ describe('member actions', () => {
     expect(events(member('capo', '~'), '')).toEqual(rows);
   });
 
-  it('lets an oper use everything but the two host rows, which wait for a whois', () => {
+  it('lets an oper use every row, the two host ones included', () => {
+    // No row waits for a whois any more: a host is asked for at click time
+    // (`resolve_userhost`), so the menu does not go grey over a fact the client
+    // can fetch.
     expect(usable(member('pippo'), '@')).toEqual([
       'op',
       'deop',
@@ -108,17 +111,21 @@ describe('member actions', () => {
       'devoice',
       'kick',
       'ban',
+      'banhost',
+      'kickban',
       'query',
       'whois',
     ]);
   });
 
-  it('stops a halfop at voice, kick, ban, query and whois', () => {
+  it('stops a halfop at voice, kick, the two bans, query and whois', () => {
     expect(usable(member('pippo'), '%')).toEqual([
       'voice',
       'devoice',
       'kick',
       'ban',
+      'banhost',
+      'kickban',
       'query',
       'whois',
     ]);
@@ -132,15 +139,21 @@ describe('member actions', () => {
     expect(usable(member('capo', '@'), '%')).toEqual(['query', 'whois']);
   });
 
-  it('keeps the two host rows for a whois, and says why they are grey', () => {
+  it('asks for the host at click time rather than greying the row over it', () => {
+    // The payload of an unresolved row is the ask: an empty mask, which the app
+    // turns into a `resolve_userhost` and a filled-in `*!*@host`.
     const withoutHost = withHost(null).map((action) => action.event);
-    expect(withoutHost).not.toContain('banhost');
-    expect(withoutHost).not.toContain('kickban');
+    expect(withoutHost).toContain('banhost');
+    expect(withoutHost).toContain('kickban');
     const rows = actionsFor(member('pippo'), '@', '#tazzina', null);
-    const grey = rows.find((action) => action.event === 'banhost');
-    expect(grey?.enabled).toBe(false);
-    expect(grey?.hint).toBeDefined();
+    const unknown = rows.find((action) => action.event === 'banhost');
+    expect(unknown?.enabled).toBe(true);
+    expect(unknown?.payload.mask).toBe('');
+    expect(unknown?.hint).toBeDefined();
+    expect(rows.find((action) => action.event === 'kickban')?.payload.mask).toBe('');
 
+    // A host that is already known — from a whois card or from an earlier ask —
+    // still short-circuits the ask, and the mask is the one that was built.
     const known = withHost('host.example');
     expect(known.map((action) => action.event)).toContain('banhost');
     const mask = known.find((action) => action.event === 'banhost')?.payload.mask;

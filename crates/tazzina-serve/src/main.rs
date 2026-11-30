@@ -34,6 +34,7 @@ use tazzina_core::rest::{
 use tazzina_core::wire::{Boot, Subject};
 use tower_http::cors::CorsLayer;
 use tazzina_core::event;
+use tazzina_core::userhost;
 use tazzina_core::watchlist;
 use tazzina_core::ws::{self, Connect};
 use tower_http::services::{ServeDir, ServeFile};
@@ -2061,6 +2062,43 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                             if ws::send(
                                 &mut upstream,
                                 &action.frame(&event::user_topic(&args.user), reference),
+                            )
+                            .await
+                            .is_err()
+                            {
+                                break;
+                            }
+                            continue;
+                        }
+                        if value.get("type").and_then(Value::as_str) == Some("userhost") {
+                            // The second push that answers, and it answers with a
+                            // fact rather than a list: the caller's own `ref` is
+                            // again the only thing that ties the reply to the ask.
+                            // `not_cached` comes back through the same door: a
+                            // refusal is an answer here, not an error line.
+                            let reference = value
+                                .get("ref")
+                                .and_then(Value::as_str)
+                                .map(str::to_string);
+                            let Some(reference) = reference else {
+                                let _ = browser
+                                    .send(say(
+                                        json!({"type": "error", "message": "userhost senza ref"}),
+                                    ))
+                                    .await;
+                                continue;
+                            };
+                            let Some(ask) = userhost::Ask::from_json(&value) else {
+                                let _ = browser
+                                    .send(say(
+                                        json!({"type": "error", "message": "userhost non valida"}),
+                                    ))
+                                    .await;
+                                continue;
+                            };
+                            if ws::send(
+                                &mut upstream,
+                                &ask.frame(&event::user_topic(&args.user), reference),
                             )
                             .await
                             .is_err()

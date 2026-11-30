@@ -36,6 +36,9 @@ export const it = {
   'app.rejoinNotChannel': '«/rejoin» vale per un canale, non per una conversazione.',
   'app.verbNoNetwork': '«{event}» non è partito: nessun id di rete per {network}.',
   'app.verbNoSocket': '«{event}» non è partito: il socket è chiuso, riprova tra un istante.',
+  'app.hostUnresolved':
+    'non so l\'host di {nick}: il server non ce l\'ha in cache. Prima un /whois, poi riprovo.',
+  'app.hostMaskMissing': '{event}: manca la maschera e l\'host non è noto, quindi non parte niente.',
   'app.olderFailed': 'non ho potuto leggere più indietro: {text}',
   'app.sendFailed': 'non è partito: {text}',
   'app.querySelf': 'una conversazione con te stesso non ha senso qui: serve il nick di un altro.',
@@ -121,6 +124,9 @@ export const en: Record<keyof typeof it, string> = {
   'app.rejoinNotChannel': '«/rejoin» is for a channel, not for a conversation.',
   'app.verbNoNetwork': '«{event}» did not leave: no network id for {network}.',
   'app.verbNoSocket': '«{event}» did not leave: the socket is closed, try again in a moment.',
+  'app.hostUnresolved':
+    'I do not know {nick}\'s host: the server has no cached entry. Run a /whois first, then I will try again.',
+  'app.hostMaskMissing': '{event}: no mask and no known host, so nothing was sent.',
   'app.olderFailed': 'could not read further back: {text}',
   'app.sendFailed': 'did not leave: {text}',
   'app.querySelf': 'a conversation with yourself makes no sense here: use somebody else\'s nick.',

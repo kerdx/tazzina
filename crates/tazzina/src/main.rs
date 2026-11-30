@@ -16,6 +16,7 @@ use tazzina_core::command::{self, Command as Irc, Grant};
 use tazzina_core::event::{self, Event};
 use tazzina_core::phoenix::{Frame, Reply};
 use tazzina_core::rest::{Cursor, Rest, RestError};
+use tazzina_core::userhost;
 use tazzina_core::wire::{Network, Subject};
 use tazzina_core::ws::{self, Connect};
 use url::Url;
@@ -171,6 +172,11 @@ enum Command {
     },
     /// /invite — INVITE nick #chan.
     Invite { channel: String, nick: String },
+    /// /userhost — ask the server's own userhost cache about one nick:
+    /// `resolve_userhost {network_id, nick}`. It **answers the caller**, so the
+    /// reply is what prints here: `user` and `host`, or `not_cached` — the
+    /// fail-closed refusal a ban-mask builder shows instead of guessing a host.
+    Userhost { nick: String },
     /// /visibility — tell the server whether this tab is in the foreground. The
     /// one verb with no network: it is about the socket, not a connection.
     /// `--hidden` rather than a value, because the interesting case is the one a
@@ -455,6 +461,10 @@ async fn run() -> Result<()> {
                 nick: nick.clone(),
             };
             send_verb(&cli, &rest, Some(channel.as_str()), command).await?;
+        }
+
+        Command::Userhost { nick } => {
+            ask_userhost(&cli, &rest, nick).await?;
         }
 
         Command::Visibility { hidden } => {
@@ -934,6 +944,75 @@ async fn send_verb(
     Ok(())
 }
 
+/// `resolve_userhost`: the one ask whose answer is the thing that was asked for.
+///
+/// Every other verb in this file is «accepted» and then heard about later on a
+/// topic; this one **replies**, so the reply is read here and printed. A miss is
+/// printed as the server's own token: `not_cached` means the session has no
+/// cached prefix for that nick, and the honest next step is a `whois`, not a
+/// guessed `*!*@`.
+async fn ask_userhost(cli: &Cli, base: &Rest, nick: &str) -> Result<()> {
+    let rest = authed(cli, base).await?;
+    let boot = rest.boot().await.map_err(hint)?;
+    let network = pick_network(&boot, cli.network.as_deref())?;
+    let ask = userhost::Ask {
+        network_id: network.id,
+        nick: nick.to_string(),
+    };
+    let token = rest
+        .token()
+        .context("no token after auth: this is a bug")?
+        .to_string();
+
+    let (mut sink, mut stream) = ws::connect(&Connect {
+        base: &cli.server,
+        token: &token,
+        client_proto: cli.client_proto,
+    })
+    .await
+    .map_err(hint_ws)?;
+
+    let user = account_from_me(&rest).await?;
+    let user_topic = event::user_topic(&user);
+    ws::send(
+        &mut sink,
+        &Frame::join(user_topic.clone(), json!({})).with_ref("1"),
+    )
+    .await?;
+
+    const REF: &str = "uh";
+    ws::send(&mut sink, &ask.frame(&user_topic, REF)).await?;
+    eprintln!("resolve_userhost {nick} · network {}", network.slug);
+
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(cli.watch.max(1));
+    while let Some(left) = deadline.checked_duration_since(tokio::time::Instant::now()) {
+        let frame = match tokio::time::timeout(left, ws::next_frame(&mut stream)).await {
+            Err(_) => break,
+            Ok(None) => bail!("socket closed by the server"),
+            Ok(Some(Err(error))) => bail!("frame error: {error}"),
+            Ok(Some(Ok(frame))) => frame,
+        };
+        match (frame.reference.as_deref(), frame.reply()) {
+            (Some(REF), Some(reply)) => match userhost::answer(&reply) {
+                userhost::Answer::Host { user, host } => {
+                    println!("user             {user}");
+                    println!("host             {host}");
+                    println!("mask             {}", userhost::host_mask(&host));
+                    return Ok(());
+                }
+                userhost::Answer::Refused(token) => {
+                    bail!("{token}: {}", verb_hint(&token))
+                }
+            },
+            (Some("1"), Some(Reply::Error(payload))) => {
+                bail!("the user topic was refused: {payload}")
+            }
+            _ => {}
+        }
+    }
+    bail!("no reply to `resolve_userhost` within {} ms", cli.watch)
+}
+
 /// One verb that names **no** network (`visibility`, `client_closing`).
 ///
 /// These two are about the socket's own tab, so they ride the user topic and need
@@ -1041,6 +1120,9 @@ fn verb_hint(token: &str) -> &'static str {
         "invalid_payload" => "the server refused the payload shape",
         "user_not_found" => "no such user on this grappa",
         "network_not_found" => "no such network for this account",
+        // `resolve_userhost`: a miss is a fact about the cache, not a refusal
+        // of the ask — the fix is a `whois`, which lands in the same cache.
+        "not_cached" => "the session holds no host for that nick yet: whois it first",
         "not_explicit" => "the operation has to be explicit on this session",
         "forbidden" => "the server refuses this from here",
         "rate_limited" => "request budget exhausted",

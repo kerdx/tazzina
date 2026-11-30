@@ -146,12 +146,13 @@ export function actionsFor(
     },
     {
       // A host ban survives the flapper who reconnects under a fresh nick: the
-      // mask names the machine, not the name. It needs a WHOIS, because a host
-      // is not part of the member list.
+      // mask names the machine, not the name. A host is not part of the member
+      // list, so an empty mask means «ask»: the app runs `resolve_userhost` at
+      // click time and fills the host in, or shows the server's `not_cached`.
       event: 'banhost',
       label: t('rail.action.banHost'),
       payload: { channel, mask: host === null ? '' : `*!*@${host}` },
-      enabled: asHalfop && host !== null,
+      enabled: asHalfop,
       danger: true,
       ...(host === null ? { hint: t('rail.action.banHostHint') } : {}),
     },
@@ -166,7 +167,7 @@ export function actionsFor(
         reason: '',
         mask: host === null ? '' : `*!*@${host}`,
       },
-      enabled: asHalfop && host !== null,
+      enabled: asHalfop,
       danger: true,
       ...(host === null ? { hint: t('rail.action.kickbanHint') } : {}),
     },

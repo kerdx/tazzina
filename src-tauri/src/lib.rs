@@ -22,7 +22,7 @@ use tauri::State;
 use tauri_plugin_notification::NotificationExt;
 use tazzina_core::rest::{Cursor, Login, LoginStep, Rest};
 use tazzina_core::wire::Subject;
-use tazzina_core::{command, event, phoenix::Frame, watchlist, ws};
+use tazzina_core::{command, event, phoenix::Frame, userhost, watchlist, ws};
 use tokio::sync::mpsc;
 use url::Url;
 
@@ -1388,6 +1388,11 @@ enum Outgoing {
         reference: String,
         action: watchlist::Action,
     },
+    /// `resolve_userhost`: the one ask whose answer is what was asked for — the
+    /// `user`/`host` of a nick, out of the server's own cache. Same caller-chosen
+    /// `ref` as the watchlist, for the same reason: the reply is the frame that
+    /// matches it, and two asks in flight must not be confused.
+    Userhost { reference: String, ask: userhost::Ask },
 }
 
 /// The one session the window holds: the channel a verb travels on, and whether
@@ -1616,6 +1621,9 @@ async fn relay(
                     Outgoing::Watchlist { reference, action } => {
                         action.frame(&event::user_topic(user), reference)
                     }
+                    Outgoing::Userhost { reference, ask } => {
+                        ask.frame(&event::user_topic(user), reference)
+                    }
                 };
                 if ws::send(&mut upstream, &frame).await.is_err() {
                     return Ended::Socket;
@@ -1790,6 +1798,40 @@ async fn watchlist_push(
     session
         .commands
         .send(Outgoing::Watchlist { reference, action })
+        .await
+        .map_err(|_| "il socket si è chiuso".to_string())
+}
+
+/// One `resolve_userhost` ask on the open socket.
+///
+/// The answer is not returned here: it arrives as a `reply` line carrying the
+/// `ref` the webview chose, which is what ties it to the question. `not_cached`
+/// is an answer too — the refusal a ban-mask builder shows rather than guessing.
+#[tauri::command(rename_all = "snake_case")]
+async fn userhost_ask(
+    network_id: i64,
+    nick: String,
+    reference: String,
+    live: State<'_, Live>,
+) -> Result<(), String> {
+    let control = json!({ "network_id": network_id, "nick": nick });
+    let Some(ask) = userhost::Ask::from_json(&control) else {
+        return Err("nick non valido".into());
+    };
+    let sender = live
+        .0
+        .lock()
+        .expect("the session lock was poisoned")
+        .clone();
+    let Some(session) = sender else {
+        return Err("nessun socket aperto".into());
+    };
+    if !session.connected.load(Ordering::Relaxed) {
+        return Err("il socket si è chiuso".into());
+    }
+    session
+        .commands
+        .send(Outgoing::Userhost { reference, ask })
         .await
         .map_err(|_| "il socket si è chiuso".to_string())
 }
@@ -2032,6 +2074,7 @@ pub fn run() {
             socket_start,
             verb,
             watchlist_push,
+            userhost_ask,
             open_url,
             socket_stop
         ])

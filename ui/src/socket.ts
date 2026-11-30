@@ -216,16 +216,19 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
       // sent into a down shell is answered «il socket si è chiuso» into
       // nowhere, and the reader would believe it was sent.
       if (!up) return false;
-      // Three control lines, three commands: a verb is a push on the user
-      // topic, an `open` is a subscription to a window that did not exist at
-      // connect time, and a `watchlist` is the one push that answers — the `ref`
-      // is the caller's, because the reply has to come back to the caller.
+      // Four control lines, four commands: a verb is a push on the user topic,
+      // an `open` is a subscription to a window that did not exist at connect
+      // time, and `watchlist` and `userhost` are the two pushes that answer — for
+      // both, the `ref` is the caller's, because the reply has to come back to
+      // the caller that is waiting for it.
       const control = value as {
         type?: string;
         network?: string;
         window?: string;
         action?: string;
         pattern?: string;
+        network_id?: number;
+        nick?: string;
         ref?: string;
       };
       const command =
@@ -237,7 +240,13 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
                 pattern: control.pattern ?? null,
                 reference: control.ref,
               })
-            : api.invoke('verb', { value });
+            : control.type === 'userhost'
+              ? api.invoke('userhost_ask', {
+                  network_id: control.network_id,
+                  nick: control.nick,
+                  reference: control.ref,
+                })
+              : api.invoke('verb', { value });
       void command.catch(() => handlers.onStatus?.('error'));
       return true;
     },

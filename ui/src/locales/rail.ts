@@ -30,8 +30,10 @@ export const it = {
   'rail.action.unwatch': 'Smetti di guardare',
   'rail.watched': 'in watchlist',
   'rail.presence': '{nick} è {state}',
-  'rail.action.banHostHint': 'Prima WHOIS: senza host non so chi bannare.',
-  'rail.action.kickbanHint': 'Prima WHOIS: senza host non so chi bannare.',
+  'rail.action.banHostHint':
+    'Se l\'host non è ancora noto lo chiedo al server; se non ce l\'ha in cache, serve un /whois.',
+  'rail.action.kickbanHint':
+    'Se l\'host non è ancora noto lo chiedo al server; se non ce l\'ha in cache, serve un /whois.',
   'rail.whois.title': 'WHOIS di {nick}',
   'rail.whois.empty': '{nick}: nessuna informazione (forse non c\'è più).',
   'rail.whois.on': 'su {server}',
@@ -74,8 +76,10 @@ export const en: Record<keyof typeof it, string> = {
   'rail.action.unwatch': 'Unwatch',
   'rail.watched': 'watched',
   'rail.presence': '{nick} is {state}',
-  'rail.action.banHostHint': 'WHOIS first: without the host I do not know whom to ban.',
-  'rail.action.kickbanHint': 'WHOIS first: without the host I do not know whom to ban.',
+  'rail.action.banHostHint':
+    'If the host is not known yet I ask the server; if it has no cached entry, run a /whois first.',
+  'rail.action.kickbanHint':
+    'If the host is not known yet I ask the server; if it has no cached entry, run a /whois first.',
   'rail.whois.title': 'WHOIS of {nick}',
   'rail.whois.empty': '{nick}: no information (maybe they are gone).',
   'rail.whois.on': 'on {server}',
