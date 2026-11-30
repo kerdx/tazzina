@@ -234,6 +234,22 @@ struct ThemeArgs {
     light: Option<i64>,
     #[serde(default)]
     dark: Option<i64>,
+    /// `create`/`update`: the theme's name, and the whole token payload the server
+    /// sanitises (27 colours, a family, a background).
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    payload: Option<Value>,
+    /// `background_url`: the address the server fetches and re-hosts.
+    #[serde(default)]
+    url: Option<String>,
+    /// `background_file`: the image the server re-hosts, base64 like every upload.
+    #[serde(default)]
+    filename: Option<String>,
+    #[serde(default)]
+    mime: Option<String>,
+    #[serde(default)]
+    data_b64: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1538,9 +1554,62 @@ async fn theme(Json(args): Json<ThemeArgs>) -> Result<Json<Value>, Failure> {
             let reply = rest.theme_delete(id).await.map_err(Failure::rest)?;
             serde_json::to_value(reply)
         }
+        // The author's other half: a whole payload in, the made theme out. The
+        // server refuses a palette with a key missing (`422 validation_failed`), so
+        // the editor builds all 27 and this door carries them untouched.
+        "create" => {
+            let name = args
+                .name
+                .ok_or_else(|| Failure::blunt("creating a theme needs a `name`".into()))?;
+            let payload = args
+                .payload
+                .ok_or_else(|| Failure::blunt("creating a theme needs a `payload`".into()))?;
+            let answer = rest.theme_create(&name, payload).await.map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "update" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("updating a theme needs an `id`".into()))?;
+            let name = args
+                .name
+                .ok_or_else(|| Failure::blunt("updating a theme needs a `name`".into()))?;
+            let payload = args
+                .payload
+                .ok_or_else(|| Failure::blunt("updating a theme needs a `payload`".into()))?;
+            let answer = rest
+                .theme_update(id, &name, payload)
+                .await
+                .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "backgrounds" => Ok(rest.theme_backgrounds().await.map_err(Failure::rest)?),
+        "background_url" => {
+            let url = args.url.ok_or_else(|| {
+                Failure::blunt("re-hosting a background needs a `url`".into())
+            })?;
+            let answer = rest
+                .theme_background_url(&url)
+                .await
+                .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "background_file" => {
+            let filename = args.filename.ok_or_else(|| {
+                Failure::blunt("uploading a background needs a `filename`".into())
+            })?;
+            let data = args.data_b64.ok_or_else(|| {
+                Failure::blunt("uploading a background needs `data_b64`".into())
+            })?;
+            let answer = rest
+                .theme_background_b64(&filename, args.mime.as_deref(), &data)
+                .await
+                .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
         other => {
             return Err(Failure::blunt(format!(
-                "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish or delete"
+                "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish, delete, create, update, backgrounds, background_url or background_file"
             )))
         }
     }

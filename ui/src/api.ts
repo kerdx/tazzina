@@ -431,6 +431,73 @@ export const themeUnpublish = (server: string, token: string, id: number) =>
 export const themeDelete = (server: string, token: string, id: number) =>
   call<unknown>('theme', { server, token, kind: 'delete', id });
 
+/** The canonical payload a theme write carries: 27 hexes, a family, a background. */
+export interface ThemePayload {
+  colors: Record<string, string>;
+  font_family: string;
+  background: { opacity: number; size: string; image_id?: string; builtin?: string };
+}
+
+/**
+ * `POST /themes` — author a theme, `201` with the row it made.
+ *
+ * The payload is the server's whole token model or nothing: `sanitize/1` refuses a
+ * palette with one key missing as a `422 validation_failed` that does not say
+ * which key, so the editor builds all 27 (`themeDraft.ts::payloadOf`).
+ */
+export const themeCreate = (server: string, token: string, name: string, payload: ThemePayload) =>
+  call<ThemeSlot>('theme', { server, token, kind: 'create', name, payload });
+
+/**
+ * `PATCH /themes/:id` — rewrite one of ours.
+ *
+ * Not a partial patch: the controller takes `name` and `payload`, so editing one
+ * colour means resending the other twenty-six.
+ */
+export const themeUpdate = (
+  server: string,
+  token: string,
+  id: number,
+  name: string,
+  payload: ThemePayload,
+) => call<ThemeSlot>('theme', { server, token, kind: 'update', id, name, payload });
+
+/**
+ * `GET /themes/backgrounds` — the built-in catalogue.
+ *
+ * The keys are what `background.builtin` stores; the image files are served by
+ * whatever fronts grappa, and this client carries the key without resolving it.
+ */
+export const themeBackgrounds = (server: string, token: string) =>
+  call<unknown>('theme', { server, token, kind: 'backgrounds' });
+
+/**
+ * `POST /themes/background` with a URL — the **server** fetches and re-hosts it,
+ * answering `{image_id}`.
+ *
+ * The refusals are the server's own doing: `ssrf_blocked` for an address it will
+ * not dial, `not_raster` for something that is not an image, `fetch_failed`.
+ */
+export const themeBackgroundUrl = (server: string, token: string, url: string) =>
+  call<{ image_id: string }>('theme', { server, token, kind: 'background_url', url });
+
+/** `POST /themes/background` with bytes, base64 like every other upload here. */
+export const themeBackgroundFile = (
+  server: string,
+  token: string,
+  filename: string,
+  mime: string,
+  dataB64: string,
+) =>
+  call<{ image_id: string }>('theme', {
+    server,
+    token,
+    kind: 'background_file',
+    filename,
+    mime,
+    data_b64: dataB64,
+  });
+
 /**
  * One per-key setting of `/me/settings/*`, read or written.
  *

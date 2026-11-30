@@ -255,6 +255,12 @@ pub struct ThemeSlot {
     pub inserted_at: Option<String>,
 }
 
+/// `POST /themes/background` — the slug the stored image answers with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThemeBackground {
+    pub image_id: String,
+}
+
 /// `GET /themes` — the gallery, wrapped (`{themes: [...]}`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThemesView {
@@ -2108,6 +2114,90 @@ impl Rest {
     pub async fn theme_delete(&self, id: i64) -> Result<Value, RestError> {
         let path = format!("/themes/{}", id);
         self.delete_value(&path).await
+    }
+
+    /// `POST /themes` — author a theme, `201` with the theme it made.
+    ///
+    /// The payload is the server's canonical model and it is **all of it**
+    /// (`Grappa.Themes.TokenModel.sanitize/1`): `colors` with every one of the 27
+    /// keys present and hex, `font_family` from the eight-family allowlist, and
+    /// `background` with the always-required `opacity` plus at most one of
+    /// `image_id`/`builtin` and a `size` of `cover`/`repeat`. Unknown keys are
+    /// dropped and a missing one is `invalid_theme`, so a client cannot half-send a
+    /// palette and hope the server fills the gaps — hence `payload` here is a
+    /// [`Value`] the UI builds whole, not a struct this client half-owns.
+    ///
+    /// Rate-limited per subject and capped per account (`429`/`409
+    /// theme_cap_reached`): copying has the same ceiling, because a gallery anyone
+    /// may fork has to charge somebody.
+    pub async fn theme_create(&self, name: &str, payload: Value) -> Result<ThemeSlot, RestError> {
+        let value = self
+            .post_value("/themes", serde_json::json!({"name": name, "payload": payload}))
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PATCH /themes/:id` — rewrite one of ours. Owner or admin, `403` otherwise.
+    ///
+    /// The controller takes `name` and `payload` from the body and nothing else, so
+    /// a partial patch is a full payload plus a new name: editing one colour means
+    /// resending the other twenty-six, which is why the editor holds them all.
+    pub async fn theme_update(
+        &self,
+        id: i64,
+        name: &str,
+        payload: Value,
+    ) -> Result<ThemeSlot, RestError> {
+        let value = self
+            .patch_value(
+                &format!("/themes/{}", id),
+                serde_json::json!({"name": name, "payload": payload}),
+            )
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /themes/background` with `{url: …}` — the server fetches the image and
+    /// re-hosts it, answering `{image_id}` (a slug, which is what `background.
+    /// image_id` then carries).
+    ///
+    /// The URL is fetched by the **server**, so its refusals are its own: an
+    /// `ssrf_blocked` for an address it will not dial, a `not_raster` for something
+    /// that is not an image, a `fetch_failed`. This client sends the string and
+    /// repeats the answer.
+    pub async fn theme_background_url(&self, url: &str) -> Result<ThemeBackground, RestError> {
+        let value = self
+            .post_value("/themes/background", serde_json::json!({"url": url}))
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /themes/background` with a `file` part — the same answer as the URL
+    /// door, with the bytes travelling base64 so both shells send one shape (the
+    /// convention `upload_b64` already follows).
+    pub async fn theme_background_b64(
+        &self,
+        filename: &str,
+        mime: Option<&str>,
+        data_b64: &str,
+    ) -> Result<ThemeBackground, RestError> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str(mime.unwrap_or("application/octet-stream"))
+            .map_err(RestError::Transport)?;
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let value = self.post_multipart("/themes/background", form).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /themes/backgrounds` — the built-in catalogue (`{backgrounds: […]}`).
+    ///
+    /// The keys are usable as `background.builtin`; the image files themselves are
+    /// served by whatever fronts grappa, and this client does not resolve them.
+    pub async fn theme_backgrounds(&self) -> Result<Value, RestError> {
+        self.get_value("/themes/backgrounds").await
     }
 
     /// `PUT /me/theme` — choose the pair by id.

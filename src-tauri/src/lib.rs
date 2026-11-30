@@ -728,7 +728,10 @@ async fn prefs(
     }
 }
 
-/// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick.
+/// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick —
+/// plus the author's half (`create`/`update`) and the two background doors, which
+/// is why the argument list is long: they are one family behind one `kind`.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command(rename_all = "snake_case")]
 async fn theme(
     server: String,
@@ -737,6 +740,16 @@ async fn theme(
     light: Option<i64>,
     dark: Option<i64>,
     id: Option<i64>,
+    // The author's half: a whole payload and a name for `create`/`update`, a URL
+    // or base64 bytes for the two background doors. Every other kind ignores them,
+    // so the door stays one command with a `kind` rather than five that differ in
+    // one argument each.
+    name: Option<String>,
+    payload: Option<Value>,
+    url: Option<String>,
+    filename: Option<String>,
+    mime: Option<String>,
+    data_b64: Option<String>,
 ) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
     match kind.as_str() {
@@ -789,8 +802,48 @@ async fn theme(
                 .map_err(|error| error.detail())?;
             serde_json::to_value(reply).map_err(|error| error.to_string())
         }
+        "create" => {
+            let wanted = name.ok_or("creating a theme needs a `name`")?;
+            let tokens = payload.ok_or("creating a theme needs a `payload`")?;
+            let answer = rest
+                .theme_create(&wanted, tokens)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "update" => {
+            let wanted = id.ok_or("updating a theme needs an `id`")?;
+            let renamed = name.ok_or("updating a theme needs a `name`")?;
+            let tokens = payload.ok_or("updating a theme needs a `payload`")?;
+            let answer = rest
+                .theme_update(wanted, &renamed, tokens)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "backgrounds" => {
+            let answer = rest.theme_backgrounds().await.map_err(|error| error.detail())?;
+            Ok(answer)
+        }
+        "background_url" => {
+            let address = url.ok_or("re-hosting a background needs a `url`")?;
+            let answer = rest
+                .theme_background_url(&address)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "background_file" => {
+            let file = filename.ok_or("uploading a background needs a `filename`")?;
+            let bytes = data_b64.ok_or("uploading a background needs `data_b64`")?;
+            let answer = rest
+                .theme_background_b64(&file, mime.as_deref(), &bytes)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
         other => Err(format!(
-            "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish or delete"
+            "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish, delete, create, update, backgrounds, background_url or background_file"
         )),
     }
 }

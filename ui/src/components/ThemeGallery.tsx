@@ -12,6 +12,7 @@ import {
 } from '../api';
 import type { ActiveTheme, ThemeSlot } from '../api';
 import { applyServerTheme, setThemeColors } from '../serverTheme';
+import { ThemeEditor } from './ThemeEditor';
 import type { Key } from '../i18n';
 import './network.css';
 
@@ -42,6 +43,8 @@ export function ThemeGallery({ server, token, scheme }: Props) {
   const [owned, setOwned] = useState<ThemeSlot[]>([]);
   const [active, setActive] = useState<ActiveTheme>({});
   const [error, setError] = useState<string | null>(null);
+  /** The editor's subject: a theme of ours, `'new'`, or null when it is closed. */
+  const [editing, setEditing] = useState<ThemeSlot | 'new' | null>(null);
 
   const shown = scheme === 'dark' ? active.dark : active.light;
   const fallback = scheme === 'dark' ? active.light : active.dark;
@@ -179,6 +182,9 @@ export function ThemeGallery({ server, token, scheme }: Props) {
                       : tr('shell.theme.mine.draft')}
                   </span>
                 </span>
+                <button type="button" className="theme-copy" onClick={() => setEditing(theme)}>
+                  {tr('shell.theme.editNamed', { name: theme.name })}
+                </button>
                 <button type="button" className="theme-copy" onClick={() => flip(theme)}>
                   {theme.published
                     ? tr('shell.theme.mine.unpublish')
@@ -191,6 +197,30 @@ export function ThemeGallery({ server, token, scheme }: Props) {
             ))}
           </ul>
         </>
+      )}
+
+      {/* Authoring, both halves: a new theme (`POST /themes`) or one of ours
+          rewritten (`PATCH /themes/:id`). A theme is 27 closed tokens, so the form
+          is the only place that can name a bad one before the server refuses the
+          lot with a `validation_failed` that names nothing. */}
+      {editing === null && (
+        <button type="button" className="btn btn-link" onClick={() => setEditing('new')}>
+          {tr('shell.theme.editor.title')}
+        </button>
+      )}
+      {editing !== null && (
+        <ThemeEditor
+          server={server}
+          token={token}
+          editing={editing === 'new' ? null : editing}
+          onSaved={() => {
+            // A saved theme is a row in the list above; it is not worn until the
+            // reader chooses it, so nothing repaints here.
+            setEditing(null);
+            reloadOwned();
+          }}
+          onCancel={() => setEditing(null)}
+        />
       )}
     </div>
   );
