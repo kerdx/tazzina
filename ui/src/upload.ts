@@ -1,15 +1,24 @@
 import type { Attachment } from './types';
 
 /**
- * Upload links. Grappa's `POST /api/uploads` answers
+ * The file links this client draws as a card.
+ *
+ * Grappa's `POST /api/uploads` answers
  * `{"url": "<public-origin>/uploads/<slug>.<ext>", "slug": …}` and the link
  * then travels as plain text in a message body — this build attaches no
  * `attachment` field to the row (measured: a body that is only the URL comes
  * back as a plain `privmsg`). So an upload is *recognised by its path*:
  * `/uploads/<slug>` with an optional extension, on any origin, because the
  * server's public origin is not necessarily the address the reader typed.
+ *
+ * `/dcc_files/<slug>` is the same shape for a file that arrived over DCC
+ * (`docs/CLIENT_PROTOCOL.md` §4b, protocol v21: "the bytes — top level, no
+ * auth", the same surface as `/uploads/<slug>`), and the row that announces an
+ * arrival is an ordinary `privmsg` carrying that link. One recogniser for both,
+ * because to the reader they are the same thing: a link to a file on the server
+ * that opens outside the scrollback.
  */
-const UPLOAD_PATH = /^\/uploads\/([A-Za-z0-9]+)(\.[A-Za-z0-9]{1,8})?$/;
+const FILE_PATH = /^\/(?:uploads|dcc_files)\/([A-Za-z0-9]+)(\.[A-Za-z0-9]{1,8})?$/;
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg']);
 const AUDIO_EXT = new Set(['mp3', 'ogg', 'oga', 'wav', 'flac', 'm4a', 'opus']);
@@ -32,7 +41,7 @@ export function uploadLinksOf(body: string): UploadLink[] {
     } catch {
       continue;
     }
-    const match = UPLOAD_PATH.exec(url.pathname);
+    const match = FILE_PATH.exec(url.pathname);
     if (!match || seen.has(candidate)) continue;
     seen.add(candidate);
     const ext = (match[2] ?? '').replace('.', '').toLowerCase();

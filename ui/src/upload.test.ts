@@ -23,6 +23,18 @@ describe('uploadLinksOf', () => {
     expect(links.map((l) => l.slug)).toEqual(['abc123']);
   });
 
+  it('recognises a DCC arrival, which is a different prefix and the same card', () => {
+    // `docs/CLIENT_PROTOCOL.md` §4b: the bytes live at `GET /dcc_files/:slug`,
+    // top level, no auth — the same surface as `/uploads/:slug`. The row that
+    // announces an arrival is an ordinary `privmsg` carrying this link.
+    const links = uploadLinksOf(
+      '📥 https://localhost/dcc_files/ab12cd34.jpg from alice',
+    );
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ slug: 'ab12cd34', ext: 'jpg' });
+    expect(attachmentOf('https://localhost/dcc_files/ab12cd34.jpg')?.kind).toBe('image');
+  });
+
   it('returns nothing for plain text', () => {
     expect(uploadLinksOf('ciao, keine anhänge')).toEqual([]);
   });
