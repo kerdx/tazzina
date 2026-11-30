@@ -480,6 +480,9 @@ export function ChatPane({
         onLoadOlder={onLoadOlder}
         onReply={quoteReply}
         onChannel={onChannel}
+        // A card that offers a line runs it through the composer's own path: one
+        // spelling for «a command», whether a human typed it or a row offered it.
+        onCommand={onSend}
       />
       )}
 

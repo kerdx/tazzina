@@ -4136,6 +4136,27 @@ kbd {
   flex: 1 1 220px;
 }
 
+/* One mask of a /banlist, as a row with its removal: the mask in the wire's own
+   spelling, then who set it, then the one action a text row could not offer. */
+.banlist-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 2px solid var(--divider);
+  font-size: var(--font-12);
+}
+
+.banlist-mask {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-12);
+  color: var(--text-primary);
+}
+
+.banlist-who {
+  color: var(--text-secondary);
+}
+
 /* The consent table, on the same page as the identity: what waits for an answer
    first, and a row that says in words what it is. The state is a class so a
    pending row reads as pending without a second copy of the label. */

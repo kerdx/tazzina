@@ -3,6 +3,7 @@ import type { Theme } from '../theme';
 import type { Message } from '../types';
 import { formatClock } from '../displayPrefs';
 import { useT } from '../i18n';
+import { removalOf, rowOf } from '../banlist';
 import { systemLine } from '../systemLine';
 import { WhoisCard } from './WhoisCard';
 import { Avatar, authorColor } from './Avatar';
@@ -43,6 +44,8 @@ interface Props {
   onChannel?: (name: string, at: { x: number; y: number }) => void;
   /** «Togli la formattazione»: the codes are stripped, the styles are not drawn. */
   strip?: boolean;
+  /** A card offered a line to run: the composer's own path, one command at a time. */
+  onCommand?: (line: string) => void;
 }
 
 /**
@@ -54,6 +57,45 @@ interface Props {
 function systemText(message: Message): string {
   if (!message.event) return message.body;
   return systemLine(message.event.kind, message.event.sender, message.event.meta) ?? message.body;
+}
+
+/**
+ * One mask of a `/banlist`, with the line that takes it off.
+ *
+ * The row is the same text `systemLine.ts` builds — a mask, who set it, when — plus
+ * the one thing a text row cannot offer: the removal. Which line that is depends on
+ * the letter (`banlist.ts::removalOf`): `b` has a verb, the others are the mode
+ * written out.
+ */
+function BanRow({
+  meta,
+  onCommand,
+}: {
+  meta: Record<string, unknown>;
+  onCommand?: (line: string) => void;
+}) {
+  const tr = useT();
+  const row = rowOf(meta);
+  if (row === null) return null;
+  const channel = typeof meta.channel === 'string' ? meta.channel : '';
+  const letter = typeof meta.mode === 'string' ? meta.mode : '';
+  const line = removalOf(channel, letter, row.mask);
+  return (
+    <div className="banlist-row">
+      <code className="banlist-mask">{row.mask}</code>
+      {/* The `set_ts` is a unix-seconds string on the wire and the row has no
+          clock to compare it against: a bare number would be a worse sentence
+          than no number, so only the setter is drawn. */}
+      <span className="banlist-who">
+        {row.setter === null ? null : tr('rows.banlistBy', { setter: row.setter })}
+      </span>
+      {line !== null && onCommand !== undefined && (
+        <button type="button" className="theme-copy" onClick={() => onCommand(line)}>
+          {tr('list.banlist.remove')}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function clockKey(message: Message) {
@@ -74,6 +116,7 @@ export function MessageList({
   onReply,
   strip = false,
   onChannel,
+  onCommand,
 }: Props) {
   const tr = useT();
   // What is left behind the oldest row, from the server's count rather than
@@ -207,7 +250,12 @@ export function MessageList({
                     <span>{unreadLabel}</span>
                   </div>
                 )}
-                {message.event?.kind === 'whois' ? (
+                {message.event?.kind === 'banlist' && rowOf(message.event.meta) !== null ? (
+                  <BanRow
+                    meta={message.event.meta ?? {}}
+                    onCommand={onCommand}
+                  />
+                ) : message.event?.kind === 'whois' ? (
                   <WhoisCard
                     target={message.event.sender}
                     bundle={message.event.meta ?? {}}
