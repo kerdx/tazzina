@@ -628,6 +628,7 @@ async fn main() -> Result<()> {
         .route("/dev/vhost", post(vhost))
         .route("/dev/aliases", post(aliases))
         .route("/dev/prefs", post(prefs))
+        .route("/dev/dcc", post(dcc))
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))
@@ -831,6 +832,63 @@ async fn part(Json(args): Json<PartArgs>) -> Result<Json<Value>, Failure> {
         .await
         .map_err(Failure::rest)?;
     Ok(Json(reply))
+}
+
+/// `GET …/dcc_offers`, and the two answers beside it: accept (`202`, admitted and
+/// started, never arrived) and refuse (`200`, and nothing is sent to the peer).
+///
+/// One door with a `kind`, because the three are one subject — an offer the
+/// session is holding. The list is the **cold path** and not optional: an offer is
+/// announced once, PubSub does not replay, so a client that was reloading loses
+/// the banner while the hold keeps running.
+async fn dcc(Json(args): Json<DccArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token.clone());
+    Ok(Json(dcc_reply(&rest, &args).await?))
+}
+
+/// The three answers, each as its own `Value`: one `match`, three shapes.
+async fn dcc_reply(rest: &Rest, args: &DccArgs) -> Result<Value, Failure> {
+    match args.kind.as_str() {
+        "list" => {
+            let offers = rest
+                .dcc_offers(&args.network)
+                .await
+                .map_err(Failure::rest)?;
+            serde_json::to_value(offers).map_err(|error| Failure::blunt(error.to_string()))
+        }
+        "accept" => {
+            let handle = args
+                .offer_id
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("offer_id is required to accept an offer".into()))?;
+            rest.dcc_accept(&args.network, handle)
+                .await
+                .map_err(Failure::rest)
+        }
+        "refuse" => {
+            let handle = args
+                .offer_id
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("offer_id is required to refuse an offer".into()))?;
+            rest.dcc_refuse(&args.network, handle)
+                .await
+                .map_err(Failure::rest)
+        }
+        other => Err(Failure::blunt(format!(
+            "unknown dcc kind `{other}`: list, accept or refuse"
+        ))),
+    }
+}
+
+#[derive(Deserialize)]
+struct DccArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// `list`, `accept` or `refuse`.
+    kind: String,
+    #[serde(default)]
+    offer_id: Option<String>,
 }
 
 /// `DELETE …/invites/:channel` — refusing an invitation, which sends nothing

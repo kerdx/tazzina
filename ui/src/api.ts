@@ -275,6 +275,41 @@ export const uploadConfirm = (server: string, token: string, enabled?: boolean) 
   });
 
 /**
+ * One inbound `DCC SEND` waiting for consent (`CLIENT_PROTOCOL.md` §4b).
+ *
+ * Every field beyond the handle is optional: the prompt says «alice offers
+ * holiday.jpg», and a banner refused because a field it does not use was absent
+ * would leave the peer unanswered.
+ */
+export interface DccOffer {
+  offer_id: string;
+  from?: string | null;
+  filename?: string | null;
+  size?: number | null;
+  /** Where to **draw** the prompt — very often `$server`, never a window to make. */
+  channel?: string | null;
+  network?: string | null;
+}
+
+/** `GET …/dcc_offers` — the cold path: what a reload would otherwise lose. */
+export const dccOffers = (server: string, token: string, network: string) =>
+  call<{ offers: DccOffer[] }>('dcc', { server, token, network, kind: 'list' });
+
+/**
+ * `POST …/dcc_offers/:id/accept` — `202`, and `accepted` means **admitted**:
+ * the bytes arrive later as an ordinary scrollback row.
+ */
+export const dccAccept = (server: string, token: string, network: string, offerId: string) =>
+  call<{ ok?: boolean }>('dcc', { server, token, network, kind: 'accept', offer_id: offerId });
+
+/**
+ * `DELETE …/dcc_offers/:id` — `200`, and **nothing is sent to the peer**: IRC has
+ * `DCC REJECT` and not using it is a choice, so the × must say what it does.
+ */
+export const dccRefuse = (server: string, token: string, network: string, offerId: string) =>
+  call<{ ok?: boolean }>('dcc', { server, token, network, kind: 'refuse', offer_id: offerId });
+
+/**
  * One `(subject, network)` credential, as `credential_to_json/1` renders it.
  *
  * The same row `/boot` is built from, which is why every settings write answers

@@ -409,6 +409,39 @@ pub struct UploadConfirm {
     pub upload_confirm_enabled: bool,
 }
 
+/// `GET …/dcc_offers` — the offers a session is holding, in the same shape the
+/// live `dcc_offer` event carries.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DccOffers {
+    #[serde(default)]
+    pub offers: Vec<DccOffer>,
+}
+
+/// One inbound `DCC SEND` waiting for consent (`CLIENT_PROTOCOL.md` §4b).
+///
+/// Every field beyond the handle is tolerant on the way in: an unknown one is
+/// ignored, and a missing one is not a reason to drop the banner — the prompt says
+/// «alice offers holiday.jpg», and a client that refused to draw it because a
+/// field it does not use was absent would leave the peer unanswered.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DccOffer {
+    /// The handle both answers take. Not the address, not the file.
+    pub offer_id: String,
+    /// The nick offering, as the peer wrote it.
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    /// Where to **draw** the prompt: very often `$server`, because a CTCP from a
+    /// stranger mints no window (§4b). Never a window to create.
+    #[serde(default)]
+    pub channel: Option<String>,
+    #[serde(default)]
+    pub network: Option<String>,
+}
+
 /// The two fields `PUT …/perform` accepts. Separate from [`Perform`] because a
 /// secret is write-only: `oper_pass` goes out and never comes back, and `None`
 /// means "leave the stored one alone" while `Some("")` means "clear it".
@@ -929,6 +962,59 @@ impl Rest {
             escape_path(channel)
         );
         self.get_value(&path).await
+    }
+
+    /// `GET /networks/:slug/dcc_offers` — the offers this session is **holding**
+    /// right now: `{"offers": [...]}`, each in the same shape the live
+    /// `dcc_offer` event carried (`{offer_id, from, filename, size, network,
+    /// channel}`).
+    ///
+    /// This is the cold path and it is not optional: an offer is announced once
+    /// and PubSub does not replay, so a client that was not on the socket when it
+    /// arrived loses the banner while the hold keeps running (`docs/
+    /// CLIENT_PROTOCOL.md` §4b). A network that is **down** answers `503
+    /// no_session` rather than an empty list — «holding nothing» and «nothing is
+    /// holding» are different facts, and only one of them is good news.
+    ///
+    /// An offer is not a window: `channel` says where to *draw* the prompt and
+    /// nothing more, and no `state` field exists because an offer is not window
+    /// state.
+    pub async fn dcc_offers(&self, network: &str) -> Result<DccOffers, RestError> {
+        let path = format!("/networks/{}/dcc_offers", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST …/dcc_offers/:offer_id/accept` — the operator consents.
+    ///
+    /// **202, not 200**: the transfer runs detached and the outcome arrives as an
+    /// ordinary scrollback row from `Grappa.Dcc.Report`, so a 200 would claim an
+    /// arrival nobody has observed. `accepted` means *admitted*, never *arrived*.
+    /// The refusals the operator can act on: `429 rate_limited` (the daily accept
+    /// allowance), `507 insufficient_storage` (the spool budget), `404 not_held`
+    /// (the hold lapsed, or another device answered).
+    pub async fn dcc_accept(&self, network: &str, offer_id: &str) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/dcc_offers/{}/accept",
+            escape_path(network),
+            escape_path(offer_id)
+        );
+        self.post_value(&path, serde_json::json!({})).await
+    }
+
+    /// `DELETE …/dcc_offers/:offer_id` — the operator refuses.
+    ///
+    /// **200**, not 202: there is no detached work to await, so the state change
+    /// is complete when this returns. Nothing is sent to the peer — IRC does have
+    /// `DCC REJECT`, and not using it is a choice — so the copy in front of the
+    /// button must say what the × *does*, not what it spares the sender.
+    pub async fn dcc_refuse(&self, network: &str, offer_id: &str) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/dcc_offers/{}",
+            escape_path(network),
+            escape_path(offer_id)
+        );
+        self.delete_value(&path).await
     }
 
     /// `POST /networks/:slug/channels` — `{"name": "#chan", "key": null}`, a

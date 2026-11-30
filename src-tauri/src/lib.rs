@@ -675,6 +675,52 @@ async fn notify_add(
         .map_err(|error| error.detail())
 }
 
+/// `GET …/dcc_offers`, and the two answers beside it: accept (`202`, admitted and
+/// started, never arrived) and refuse (`200`, and nothing is sent to the peer).
+///
+/// One command with a `kind`, because the three are one subject — an offer the
+/// session is holding. The list is the **cold path** and not optional: an offer is
+/// announced once, PubSub does not replay, so a client that was reloading loses
+/// the banner while the hold keeps running.
+#[tauri::command(rename_all = "snake_case")]
+async fn dcc(
+    server: String,
+    token: String,
+    network: String,
+    kind: String,
+    offer_id: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    match kind.as_str() {
+        "list" => {
+            let offers = rest
+                .dcc_offers(&network)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(offers).map_err(|error| error.to_string())
+        }
+        "accept" => {
+            let handle = offer_id
+                .as_deref()
+                .ok_or("offer_id is required to accept an offer")?;
+            rest.dcc_accept(&network, handle)
+                .await
+                .map_err(|error| error.detail())
+        }
+        "refuse" => {
+            let handle = offer_id
+                .as_deref()
+                .ok_or("offer_id is required to refuse an offer")?;
+            rest.dcc_refuse(&network, handle)
+                .await
+                .map_err(|error| error.detail())
+        }
+        other => Err(format!(
+            "unknown dcc kind `{other}`: list, accept or refuse"
+        )),
+    }
+}
+
 /// `DELETE /networks/:slug/notify/:nick`, or the bare path to clear the list.
 #[tauri::command(rename_all = "snake_case")]
 async fn notify_remove(
@@ -1377,6 +1423,7 @@ pub fn run() {
             vhost,
             aliases,
             prefs,
+            dcc,
             network,
             networks,
             avatar,
