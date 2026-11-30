@@ -27,6 +27,7 @@ export type PreferenceId =
   | 'ignores'
   | 'dccAutoAccept'
   | 'pushDevices'
+  | 'e2eDevices'
   | 'network'
   | 'perform'
   | 'vhost'
@@ -92,6 +93,7 @@ export interface Preference {
     | 'ignores'
     | 'dccAutoAccept'
     | 'pushDevices'
+    | 'e2eDevices'
     | 'network'
     | 'perform'
     | 'vhost'
@@ -234,6 +236,16 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.dccAutoAccept',
     note: 'shell.pref.dccAutoAccept.note',
     icon: 'ignore',
+  },
+  {
+    // The account's E2E identity: one per network, and read-only here because this
+    // shell cannot seal or open a message yet.
+    id: 'e2eDevices',
+    group: 'connection',
+    kind: 'e2eDevices',
+    label: 'shell.pref.e2eDevices',
+    note: 'shell.pref.e2eDevices.note',
+    icon: 'server',
   },
   {
     // The network's own row, and the first one in the group: state and identity

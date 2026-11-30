@@ -715,6 +715,60 @@ pub struct PushDevices {
     pub subscriptions: Vec<PushDevice>,
 }
 
+/// One registered E2E device, as `GET …/e2e/devices` lists it: the id block plus
+/// the two instants grappa keeps.
+///
+/// `last_seen_at` is when that device last read its own inbox (protocol 56), and
+/// `inserted_at` when grappa first registered it (protocol 57) — both ISO 8601, and
+/// both absent from a server older than the number beside them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct E2eDevice {
+    #[serde(default)]
+    pub did: Option<String>,
+    #[serde(default)]
+    pub ed25519: Option<String>,
+    #[serde(default)]
+    pub curve25519: Option<String>,
+    #[serde(default)]
+    pub last_seen_at: Option<String>,
+    #[serde(default)]
+    pub inserted_at: Option<String>,
+}
+
+/// `GET …/e2e/devices` — the account's devices on one network, oldest first.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct E2eDevices {
+    #[serde(default)]
+    pub devices: Vec<E2eDevice>,
+}
+
+/// One queued message, as the device's inbox holds it: the same shape the live
+/// `e2e_message` event carries, because the inbox is that event kept for later.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct E2eMessage {
+    #[serde(default)]
+    pub id: Option<i64>,
+    #[serde(default)]
+    pub msgid: Option<String>,
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub to: Option<String>,
+    #[serde(default)]
+    pub verb: Option<String>,
+    #[serde(default)]
+    pub payload: Option<String>,
+    #[serde(default)]
+    pub channel: Option<String>,
+}
+
+/// `GET …/e2e/devices/:did/inbox` — oldest first, at most 100, paged by `after`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct E2eInbox {
+    #[serde(default)]
+    pub messages: Vec<E2eMessage>,
+}
+
 /// The two fields `PUT …/perform` accepts. Separate from [`Perform`] because a
 /// secret is write-only: `oper_pass` goes out and never comes back, and `None`
 /// means "leave the stored one alone" while `Some("")` means "clear it".
@@ -1504,6 +1558,125 @@ impl Rest {
     pub async fn push_device_remove(&self, id: &str) -> Result<Value, RestError> {
         let path = format!("/push/subscriptions/{}", escape_path(id));
         self.delete_value(&path).await
+    }
+
+    /// `GET /networks/:slug/e2e/devices` — the account's E2E devices on this
+    /// network, oldest first, listed or not.
+    ///
+    /// A device that a pairing never finished is still here: the list is what
+    /// *vouches* for a device, and registration is not the same act.
+    pub async fn e2e_devices(&self, network: &str) -> Result<E2eDevices, RestError> {
+        let path = format!("/networks/{}/e2e/devices", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /networks/:slug/e2e/devices` — register this device's id block
+    /// (`{ed25519, curve25519, sig}`), answered with the device including its `did`.
+    ///
+    /// Registering the same `ed25519` again replaces the key block and stays one
+    /// device, keeping its first `inserted_at`: a re-install is not a second device.
+    pub async fn e2e_device_add(&self, network: &str, block: Value) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/devices", escape_path(network));
+        self.post_value(&path, block).await
+    }
+
+    /// `DELETE /networks/:slug/e2e/devices/:did` — forget one device.
+    ///
+    /// Two refusals worth knowing: `404 not_found` for a `did` that is not ours on
+    /// this network, and `409 listed_device` for one the **list** names — that one
+    /// leaves only with a list that leaves it out (`docs/E2E_PROTOCOL.md` §3).
+    pub async fn e2e_device_remove(&self, network: &str, did: &str) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/e2e/devices/{}",
+            escape_path(network),
+            escape_path(did)
+        );
+        self.delete_value(&path).await
+    }
+
+    /// `GET /networks/:slug/e2e/list` — the signed list grappa holds, or `404
+    /// not_found` before one is put.
+    pub async fn e2e_list(&self, network: &str) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/list", escape_path(network));
+        self.get_value(&path).await
+    }
+
+    /// `PUT /networks/:slug/e2e/list` — `{master, ver, devices, sig}`, the one
+    /// signature grappa itself verifies.
+    ///
+    /// The server is **stricter** than a receiver: at most three keys, `ver` an
+    /// integer rising above the held list's, and every key a device registered
+    /// there. `409 stale_list` is the version refusing to rise.
+    pub async fn e2e_list_put(&self, network: &str, body: Value) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/list", escape_path(network));
+        self.put_value(&path, body).await
+    }
+
+    /// `DELETE /networks/:slug/e2e/keys` — drop the **whole** identity: every device
+    /// with its keys and queue, and the list.
+    ///
+    /// Destructive by design, and the reason a client does it only when the account
+    /// starts over with a new master: every peer that pinned the old one must be
+    /// handed the new one, and a key of the old one left behind is a key a peer
+    /// might still encrypt to.
+    pub async fn e2e_keys_drop(&self, network: &str) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/keys", escape_path(network));
+        self.delete_value(&path).await
+    }
+
+    /// `GET /networks/:slug/e2e/devices/:did/inbox?after=` — the messages waiting
+    /// for one device, oldest first, at most 100.
+    ///
+    /// The read moves the device's `last_seen_at`: an inbox nobody reads is how a
+    /// peer learns this device is gone.
+    pub async fn e2e_inbox(
+        &self,
+        network: &str,
+        did: &str,
+        after: Option<i64>,
+    ) -> Result<E2eInbox, RestError> {
+        let path = match after {
+            Some(id) => format!(
+                "/networks/{}/e2e/devices/{}/inbox?after={}",
+                escape_path(network),
+                escape_path(did),
+                id
+            ),
+            None => format!(
+                "/networks/{}/e2e/devices/{}/inbox",
+                escape_path(network),
+                escape_path(did)
+            ),
+        };
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST …/e2e/devices/:did/inbox/ack` — `{"ids": [...]}`, 1 to 100 positive
+    /// integers, answered `204`. Idempotent, and an id of another device is skipped.
+    pub async fn e2e_inbox_ack(
+        &self,
+        network: &str,
+        did: &str,
+        ids: &[i64],
+    ) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/e2e/devices/{}/inbox/ack",
+            escape_path(network),
+            escape_path(did)
+        );
+        self.post_value(&path, serde_json::json!({ "ids": ids })).await
+    }
+
+    /// `POST /networks/:slug/e2e/messages` — hand one sealed message to the relay,
+    /// answered `202 {"msgid": …}`: accepted, not delivered.
+    ///
+    /// The body is `{target, verb, from, to, payload, priority?, expires_at?}` and
+    /// grappa holds no key: what the queue keeps is ciphertext.
+    pub async fn e2e_send(&self, network: &str, body: Value) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/messages", escape_path(network));
+        self.post_value(&path, body).await
     }
 
     /// `POST /networks/:slug/channels` — `{"name": "#chan", "key": null}`, a

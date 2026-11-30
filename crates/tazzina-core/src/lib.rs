@@ -11,6 +11,7 @@
 //!   everything live arrives on a Phoenix socket.
 
 pub mod command;
+pub mod e2e;
 pub mod event;
 pub mod phoenix;
 pub mod proto;

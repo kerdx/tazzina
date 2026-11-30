@@ -774,6 +774,7 @@ async fn main() -> Result<()> {
         .route("/dev/dcc", post(dcc))
         .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
         .route("/dev/push", post(push))
+        .route("/dev/e2e", post(e2e))
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))
@@ -1095,6 +1096,129 @@ async fn dcc_auto_accept(Json(args): Json<AutoAcceptArgs>) -> Result<Json<Value>
             "unknown dcc_auto_accept kind `{other}`: status or apply"
         ))),
     }
+}
+
+/// The E2E identity surface (`docs/E2E_PROTOCOL.md` §3): the devices grappa holds
+/// for this account on one network, their registration, the signed list, the inbox
+/// and the drop.
+///
+/// One door with a `kind`, because the seven are one subject — one identity per
+/// network. Nothing here seals or opens a message: the Olm half is vodozemac and
+/// lives in the client's own engine, not in a REST door.
+async fn e2e(Json(args): Json<E2eArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    match args.kind.as_str() {
+        "devices" => {
+            let devices = rest.e2e_devices(&args.network).await.map_err(Failure::rest)?;
+            let value =
+                serde_json::to_value(devices).map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(value))
+        }
+        "register" => {
+            let block = args
+                .block
+                .ok_or_else(|| Failure::blunt("block is required to register a device".into()))?;
+            let reply = rest
+                .e2e_device_add(&args.network, block)
+                .await
+                .map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        "remove" => {
+            let did = args
+                .did
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("did is required to remove a device".into()))?;
+            let reply = rest
+                .e2e_device_remove(&args.network, did)
+                .await
+                .map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        "list" => {
+            let reply = rest.e2e_list(&args.network).await.map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        "list_put" => {
+            let list = args
+                .list
+                .ok_or_else(|| Failure::blunt("list is required to put a list".into()))?;
+            let reply = rest
+                .e2e_list_put(&args.network, list)
+                .await
+                .map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        "inbox" => {
+            let did = args
+                .did
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("did is required to read an inbox".into()))?;
+            let inbox = rest
+                .e2e_inbox(&args.network, did, args.after)
+                .await
+                .map_err(Failure::rest)?;
+            let value =
+                serde_json::to_value(inbox).map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(value))
+        }
+        "ack" => {
+            let did = args
+                .did
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("did is required to ack an inbox".into()))?;
+            let ids = args
+                .ids
+                .ok_or_else(|| Failure::blunt("ids is required to ack an inbox".into()))?;
+            let reply = rest
+                .e2e_inbox_ack(&args.network, did, &ids)
+                .await
+                .map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        "send" => {
+            let body = args
+                .message
+                .ok_or_else(|| Failure::blunt("message is required to send".into()))?;
+            let reply = rest
+                .e2e_send(&args.network, body)
+                .await
+                .map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        "drop" => {
+            let reply = rest.e2e_keys_drop(&args.network).await.map_err(Failure::rest)?;
+            Ok(Json(reply))
+        }
+        other => Err(Failure::blunt(format!(
+            "unknown e2e kind `{other}`: devices, register, remove, list, list_put, inbox, ack, send or drop"
+        ))),
+    }
+}
+
+#[derive(Deserialize)]
+struct E2eArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// `devices`, `register`, `remove`, `list`, `list_put`, `inbox`, `ack`, `send`
+    /// or `drop`.
+    kind: String,
+    #[serde(default)]
+    did: Option<String>,
+    /// The id block `register` takes (`{ed25519, curve25519, sig}`).
+    #[serde(default)]
+    block: Option<Value>,
+    /// The signed list `list_put` takes (`{master, ver, devices, sig}`).
+    #[serde(default)]
+    list: Option<Value>,
+    /// The sealed message `send` hands to the relay.
+    #[serde(default)]
+    message: Option<Value>,
+    #[serde(default)]
+    ids: Option<Vec<i64>>,
+    #[serde(default)]
+    after: Option<i64>,
 }
 
 /// The push surface a client token can reach: the VAPID key, the device roster,

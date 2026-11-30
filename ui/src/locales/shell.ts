@@ -310,6 +310,19 @@ export const it = {
   'shell.pref.ignores.note':
     'Il server scarta le righe che combaciano, prima che arrivino qui: la maschera da sola, o con il testo che deve comparire.',
   'shell.pref.ignores.away': 'Si popola quando sei dentro un server.',
+  'shell.pref.e2eDevices': 'Identità cifrata (E2E)',
+  'shell.pref.e2eDevices.note':
+    'Una identità per rete: una chiave master che vouch per i dispositivi, e la lista firmata che la nomina. Qui si legge e basta — questo guscio non sa ancora sigillare né aprire un messaggio, quindi non crea chiavi che non saprebbe usare.',
+  'shell.e2e.reading': 'Leggo i dispositivi dal server…',
+  'shell.e2e.none': 'Nessuna identità su questa rete: non è un errore, è un account che non ne ha ancora creata una.',
+  'shell.e2e.empty': 'Nessun dispositivo registrato su questa rete.',
+  'shell.e2e.noList': '{n} dispositivi registrati, ma nessuna lista firmata: nessuno li ha ancora vouched.',
+  'shell.e2e.list': 'La lista firmata nomina {ver} chiavi; qui ci sono {n} dispositivi.',
+  'shell.e2e.unnamed': 'Dispositivo senza did',
+  'shell.e2e.neverSeen': 'non ha mai letto la sua inbox',
+  'shell.e2e.lastSeen': 'ultima lettura {at}',
+  'shell.e2e.added': 'registrato {at}',
+  'shell.e2e.missing': 'La lista nomina {n} chiavi che nessun dispositivo registrato possiede: chi cifra per loro non sarà letto.',
   'shell.pref.pushDevices': 'Dispositivi per le notifiche',
   'shell.pref.pushDevices.note':
     "Le notifiche push le registra il browser, non questo pannello: qui ci sono i dispositivi che l'account ha già registrato, e si possono rinominare o dimenticare. Dimenticare un dispositivo toglie le sue notifiche; il browser non lo sa e resta iscritto al servizio push.",
@@ -699,6 +712,19 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.ignores.note':
     'The server drops matching lines before they arrive here: the mask alone, or with the text that has to appear in the line.',
   'shell.pref.ignores.away': 'Filled in once you are inside a server.',
+  'shell.pref.e2eDevices': 'Encrypted identity (E2E)',
+  'shell.pref.e2eDevices.note':
+    'One identity per network: a master key that vouches for its devices, and the signed list that names them. Read-only here — this shell cannot seal or open a message yet, so it does not create keys it could not use.',
+  'shell.e2e.reading': 'Reading the devices from the server…',
+  'shell.e2e.none': 'No identity on this network: not an error, an account that has not made one yet.',
+  'shell.e2e.empty': 'No device registered on this network.',
+  'shell.e2e.noList': '{n} devices registered, but no signed list: nothing has vouched for them yet.',
+  'shell.e2e.list': 'The signed list names {ver} keys; there are {n} devices here.',
+  'shell.e2e.unnamed': 'Device with no did',
+  'shell.e2e.neverSeen': 'has never read its inbox',
+  'shell.e2e.lastSeen': 'last read {at}',
+  'shell.e2e.added': 'registered {at}',
+  'shell.e2e.missing': 'The list names {n} keys no registered device holds: whoever encrypts to them will not be read.',
   'shell.pref.pushDevices': 'Notification devices',
   'shell.pref.pushDevices.note':
     "Push notifications are registered by the browser, not by this pane: here are the devices the account already registered, and they can be renamed or forgotten. Forgetting a device stops its notifications; the browser is not told and stays subscribed to the push service.",

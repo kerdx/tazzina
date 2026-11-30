@@ -811,6 +811,89 @@ async fn dcc(
     }
 }
 
+/// The E2E identity surface (`docs/E2E_PROTOCOL.md` §3): the devices grappa holds
+/// for this account on one network, their registration, the signed list, the inbox
+/// and the drop.
+///
+/// One command with a `kind`, because the seven are one subject — one identity per
+/// network. Nothing here seals or opens a message: the Olm half is vodozemac and
+/// belongs to the client's own engine, not to a REST door.
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+async fn e2e(
+    server: String,
+    token: String,
+    network: String,
+    kind: String,
+    did: Option<String>,
+    block: Option<Value>,
+    list: Option<Value>,
+    message: Option<Value>,
+    ids: Option<Vec<i64>>,
+    after: Option<i64>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    match kind.as_str() {
+        "devices" => {
+            let devices = rest
+                .e2e_devices(&network)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(devices).map_err(|error| error.to_string())
+        }
+        "register" => {
+            let block = block.ok_or("block is required to register a device")?;
+            rest.e2e_device_add(&network, block)
+                .await
+                .map_err(|error| error.detail())
+        }
+        "remove" => {
+            let handle = did.ok_or("did is required to remove a device")?;
+            rest.e2e_device_remove(&network, &handle)
+                .await
+                .map_err(|error| error.detail())
+        }
+        "list" => rest
+            .e2e_list(&network)
+            .await
+            .map_err(|error| error.detail()),
+        "list_put" => {
+            let list = list.ok_or("list is required to put a list")?;
+            rest.e2e_list_put(&network, list)
+                .await
+                .map_err(|error| error.detail())
+        }
+        "inbox" => {
+            let handle = did.ok_or("did is required to read an inbox")?;
+            let inbox = rest
+                .e2e_inbox(&network, &handle, after)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(inbox).map_err(|error| error.to_string())
+        }
+        "ack" => {
+            let handle = did.ok_or("did is required to ack an inbox")?;
+            let ids = ids.ok_or("ids is required to ack an inbox")?;
+            rest.e2e_inbox_ack(&network, &handle, &ids)
+                .await
+                .map_err(|error| error.detail())
+        }
+        "send" => {
+            let message = message.ok_or("message is required to send")?;
+            rest.e2e_send(&network, message)
+                .await
+                .map_err(|error| error.detail())
+        }
+        "drop" => rest
+            .e2e_keys_drop(&network)
+            .await
+            .map_err(|error| error.detail()),
+        other => Err(format!(
+            "unknown e2e kind `{other}`: devices, register, remove, list, list_put, inbox, ack, send or drop"
+        )),
+    }
+}
+
 /// The push surface a client token can reach: the VAPID key, the device roster,
 /// the inline rename and the forget.
 ///
@@ -1690,6 +1773,7 @@ pub fn run() {
             dcc,
             dcc_auto_accept,
             push,
+            e2e,
             network,
             networks,
             avatar,

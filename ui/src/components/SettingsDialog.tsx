@@ -11,6 +11,7 @@ import { ThemeGallery } from './ThemeGallery';
 import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
 import { DccAutoAcceptPane } from './DccAutoAcceptPane';
+import { E2eDevicesPane } from './E2eDevicesPane';
 import { PushDevicesPane } from './PushDevicesPane';
 import { IgnoreList } from './IgnoreList';
 import { AliasList } from './AliasList';
@@ -246,6 +247,18 @@ export function SettingsDialog({
                   // broadcasts a change, so this page fetches its own answer.
                   session && watchNetworks && watchNetworks.length > 0 ? (
                     <IgnoreList
+                      server={session.server}
+                      token={session.token}
+                      networks={watchNetworks}
+                    />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
+                  )
+                ) : preference.kind === 'e2eDevices' ? (
+                  // REST, per network: the identity is the account's on that network,
+                  // and this page only reads it.
+                  session && watchNetworks && watchNetworks.length > 0 ? (
+                    <E2eDevicesPane
                       server={session.server}
                       token={session.token}
                       networks={watchNetworks}

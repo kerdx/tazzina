@@ -455,6 +455,40 @@ export const dccAutoAcceptSet = (
   });
 
 /**
+ * One E2E device, as `GET …/e2e/devices` lists it.
+ *
+ * The id block plus the two instants grappa keeps. `did` is a routing label derived
+ * from `ed25519` (base64url of the first 8 bytes of its SHA-256), never chosen; a
+ * server older than protocol 56/57 omits `last_seen_at`/`inserted_at` rather than
+ * sending `null`, and both are optional here for that reason.
+ */
+export interface E2eDevice {
+  did?: string | null;
+  ed25519?: string | null;
+  curve25519?: string | null;
+  last_seen_at?: string | null;
+  inserted_at?: string | null;
+}
+
+/** The account's E2E devices on one network, oldest first, listed or not. */
+export const e2eDevices = (server: string, token: string, network: string) =>
+  call<{ devices: E2eDevice[] }>('e2e', { server, token, network, kind: 'devices' });
+
+/**
+ * `GET …/e2e/list` — the signed list grappa holds, or a refusal when there is none.
+ *
+ * `404 not_found` is the honest answer for an account with no E2E identity yet, and
+ * it is why the pane draws «nessuna identità» rather than an empty list.
+ */
+export const e2eList = (server: string, token: string, network: string) =>
+  call<{ master?: string; ver?: number; devices?: string[]; sig?: string }>('e2e', {
+    server,
+    token,
+    network,
+    kind: 'list',
+  });
+
+/**
  * One registered push device, as `GET /push/subscriptions` lists it.
  *
  * A **summary** and nothing more: the endpoint and the keys never come back, so a

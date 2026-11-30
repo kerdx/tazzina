@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useT } from '../i18n';
+import { e2eDevices as fetchDevices, e2eList as fetchList } from '../api';
+import type { E2eDevice } from '../api';
+import type { NetworkRef } from '../boot';
+import { deviceLabel, devicesInOrder, lastSeen, listedButMissing } from '../e2eDevices';
+import { ChevronDownIcon } from './Icons';
+
+interface Props {
+  server: string;
+  token: string;
+  /** `/boot`'s id → slug pairs: the identity is per network, and the slug is the path. */
+  networks: NetworkRef[];
+}
+
+/**
+ * The account's E2E identity on one network, as grappa holds it.
+ *
+ * Read-only on purpose, and the copy says why: the devices are registered by whatever
+ * holds the private keys, and this shell cannot seal or open a message yet — an
+ * identity created here would be keys with nowhere to live and no session to use
+ * them. What the pane is good for is the question a reader actually asks: *which*
+ * devices does my account have, and which of them has stopped reading its inbox.
+ *
+ * The list is the master's voucher for those devices, so it is read beside them: a
+ * key the list names with no registered device is a peer encrypting to a key nobody
+ * will ever read, and it is called out rather than hidden.
+ */
+export function E2eDevicesPane({ server, token, networks }: Props) {
+  const tr = useT();
+  const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
+  const [devices, setDevices] = useState<E2eDevice[] | null>(null);
+  const [listed, setListed] = useState<string[] | undefined>(undefined);
+  /** Distinguishes «no identity yet» (a 404) from «the read failed». */
+  const [noIdentity, setNoIdentity] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(
+    (network: string) => {
+      if (network === '') return;
+      setDevices(null);
+      setNoIdentity(false);
+      void fetchDevices(server, token, network)
+        .then((answer) => setDevices(devicesInOrder(answer.devices)))
+        .catch((why: unknown) => setError(String(why)));
+      void fetchList(server, token, network)
+        .then((answer) => setListed(answer.devices ?? []))
+        .catch(() => {
+          // No list is not a failure: it is an account that never made an identity.
+          setListed(undefined);
+          setNoIdentity(true);
+        });
+    },
+    [server, token],
+  );
+
+  useEffect(() => {
+    setError(null);
+    load(slug);
+  }, [load, slug]);
+
+  const missing = listedButMissing(listed, devices ?? undefined);
+
+  return (
+    <div className="watch-lists">
+      {networks.length > 1 && (
+        <span className="settings-select">
+          <select
+            value={slug}
+            onChange={(event) => setSlug(event.target.value)}
+            aria-label={tr('list.e2eNetwork')}
+          >
+            {networks.map((ref) => (
+              <option key={ref.slug} value={ref.slug}>
+                {ref.slug}
+              </option>
+            ))}
+          </select>
+          <ChevronDownIcon size={16} className="setting-icon" />
+        </span>
+      )}
+
+      {devices === null ? (
+        <p className="settings-note">{error ?? tr('shell.e2e.reading')}</p>
+      ) : devices.length === 0 ? (
+        <p className="settings-note">
+          {noIdentity ? tr('shell.e2e.none') : tr('shell.e2e.empty')}
+        </p>
+      ) : (
+        <>
+          <p className="settings-note">
+            {listed === undefined
+              ? tr('shell.e2e.noList', { n: devices.length })
+              : tr('shell.e2e.list', { n: devices.length, ver: listed.length })}
+          </p>
+          <ul className="watch-rows">
+            {devices.map((device) => (
+              <li key={device.did ?? device.ed25519 ?? 'device'} className="watch-row">
+                <span className="truncate">
+                  {deviceLabel(device) === '' ? tr('shell.e2e.unnamed') : deviceLabel(device)}
+                  <span className="settings-note">
+                    {lastSeen(device) === null
+                      ? tr('shell.e2e.neverSeen')
+                      : tr('shell.e2e.lastSeen', { at: lastSeen(device) ?? '' })}
+                    {device.inserted_at
+                      ? ` · ${tr('shell.e2e.added', { at: device.inserted_at })}`
+                      : ''}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {missing.length > 0 && (
+        <p className="settings-note">{tr('shell.e2e.missing', { n: missing.length })}</p>
+      )}
+      {error !== null && devices !== null && <p className="settings-note">{error}</p>}
+    </div>
+  );
+}
