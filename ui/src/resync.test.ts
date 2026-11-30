@@ -129,6 +129,48 @@ describe('mergeBoot', () => {
     expect(merged.windows.map((window) => window.id)).toEqual(['azzurra/#tazzina']);
   });
 
+  it('takes a detached network’s windows and rows with it', () => {
+    // `network_detached` carries no state: the answer is the re-read, and the
+    // re-read is what says the binding is gone. A channel `#x` on a network that
+    // is still attached is a different case and stays (see below).
+    const gone = window_({ id: 'libera/#linux', name: '#linux', network: 'libera' });
+    const current = {
+      windows: [window_(), gone],
+      messages: [at(row_(10)), at(row_(20), 'libera/#linux')],
+    };
+    const fresh = boot_({ messages: [at(row_(10))] });
+
+    const merged = mergeBoot(current, fresh);
+
+    expect(merged.windows.map((window) => window.id)).toEqual(['azzurra/#tazzina']);
+    expect(merged.messages.map((row) => row.id)).toEqual(['10']);
+  });
+
+  it('leaves a parted channel’s window alone, because the thread said it', () => {
+    // The other direction, and the reason the rule is about networks and not
+    // windows: `/part` writes its own row, and the scrollback stays readable.
+    const parted = window_({ id: 'azzurra/#prova', name: '#prova' });
+    const current = { windows: [window_(), parted], messages: [at(row_(10))] };
+
+    const merged = mergeBoot(current, boot_());
+
+    expect(merged.windows.map((window) => window.id)).toEqual([
+      'azzurra/#tazzina',
+      'azzurra/#prova',
+    ]);
+  });
+
+  it('drops nothing when the boot names no network at all', () => {
+    // An empty network list is a boot this client cannot read, not «everything
+    // detached»: erasing the room on it would be a hole, not a correction.
+    const current = { windows: [window_()], messages: [at(row_(10))] };
+
+    const merged = mergeBoot(current, boot_({ networks: [] }));
+
+    expect(merged.windows).toHaveLength(1);
+    expect(merged.messages).toHaveLength(1);
+  });
+
   it('keeps a local line where it was written, after the server rows', () => {
     const local: Message = {
       id: 'local-1795864159-abc',

@@ -62,6 +62,14 @@ const sameRow = (windowId: string, id: string) => `${windowId}\u0000${id}`;
  * is a thing the thread already said (`/part` writes its row), and erasing the
  * window here would drop the scrollback the reader might still be reading. A
  * window that `/boot` added is appended as the door would have drawn it.
+ *
+ * A **network** that left the session is the other case, and the one exception:
+ * `/boot` answers only the attached networks, so a window on a network that is
+ * no longer there is a window nothing can be said in — the whole binding is gone,
+ * not just a channel. Those windows go, with their rows, and `/boot` is what says
+ * so (`network_detached` carries no state at all; the re-read is the answer). An
+ * account whose `/boot` names no network at all is not «everything detached»: it
+ * is a boot this client cannot read, and nothing is dropped for it.
  */
 export function mergeBoot(current: Room, fresh: Conversation): Room {
   const held = new Set(current.messages.map((row) => sameRow(row.windowId, row.id)));
@@ -79,7 +87,17 @@ export function mergeBoot(current: Room, fresh: Conversation): Room {
   const added = fresh.windows.filter((window) => !known.has(window.id));
   const announced = new Map(fresh.windows.map((window) => [window.id, window]));
 
-  const windows = current.windows.map((window) => {
+  const attached = new Set(fresh.networks.map((network) => network.slug));
+  const detached = new Set(
+    attached.size === 0
+      ? []
+      : current.windows
+          .filter((window) => !attached.has(window.network))
+          .map((window) => window.id),
+  );
+  const kept = current.windows.filter((window) => !detached.has(window.id));
+
+  const windows = kept.map((window) => {
     const newer = announced.get(window.id);
     if (!newer) return window;
     // `lastAt` is the instant the list sorts on: it moves forward or not at all,
@@ -88,14 +106,20 @@ export function mergeBoot(current: Room, fresh: Conversation): Room {
     return { ...window, lastActivity: newer.lastActivity, lastAt: newer.lastAt };
   });
 
-  if (missed.length === 0 && added.length === 0 && windows.every((window, index) => window === current.windows[index])) {
+  const survivors = current.messages.filter((row) => !detached.has(row.windowId));
+  if (
+    missed.length === 0 &&
+    added.length === 0 &&
+    survivors.length === current.messages.length &&
+    windows.every((window, index) => window === current.windows[index])
+  ) {
     return current;
   }
 
   const messages =
-    touched.size === 0
+    touched.size === 0 && survivors.length === current.messages.length
       ? current.messages
-      : regroup([...current.messages, ...missed], touched);
+      : regroup([...survivors, ...missed], touched);
 
   return { windows: [...windows, ...added], messages };
 }
