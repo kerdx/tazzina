@@ -11,7 +11,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/irc` |
 | toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
-| tests | **86 Rust** test functions run by `cargo test` (80 core + 6 CLI; the twenty-seven live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 113), **539 UI** cases in 57 files — all three are what §9's commands print |
+| tests | **86 Rust** test functions run by `cargo test` (80 core + 6 CLI; the twenty-eight live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 114), **549 UI** cases in 58 files — all three are what §9's commands print |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -82,6 +82,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `who` is `{network_id, channel}` — the key stays `channel` even when the value is a nick/host mask, because that is the frame `pushWho` has always built (#221) — and the answer is `who_reply {network, target, users:[{nick, user, host, server, modes, hops, realname, channel}]}`, ephemeral on the user topic | `tests/live_who.rs`: a `/who` about the account's own nick answered one row with all eight fields | `command.rs::Who`, `live.ts` (fold), `systemLine.ts` (one row per member) | `live_who.rs`, `live.test.ts`, `systemLine.test.ts` |
 | `names` is `{network_id, channel}` on the **user** topic — not a channel push: the modal it feeds is network-scoped — and the answer is one ephemeral `names_reply {network, channel, members:[member/1]}` whose rows are the same `{nick, modes, gender}` as `members_seeded`. `members` is the **whole** roster, so the client replaces what it had instead of merging; `modes` are the 353's **seals** (`@`, `+`, `%`), never MODE letters | `tests/live_names.rs`: `#tazzina` came back `{nick: "tazzina", modes: ["@"], gender: null}` — the account is op in its own channel, and `network` is the slug while the verb takes the id | `command.rs::Names`, `live.ts` (`names_reply` → `membersFrom`), `App.tsx` (`/names`), `NamesDialog.tsx` («Chiedi al server») | `live_names.rs`, `namesReply.test.ts`, `command::tests` |
 | `window_invite_declined` is `{network, channel}` and **nothing else**: no `state`, no `inviter`, and no per-channel twin. The absence is the contract (#976) — a declined invite lands in no window state, so the client removes the row rather than greying it, and a window that already joined is not an invite and stays. It is broadcast on the user topic like `window_invited`, because an `:invited` window is per-session and a refusal taken on one device has to reach the others | read from `lib/grappa/session/wire.ex` (`window_invite_declined_payload/0`, with the comment that spells out why `state` is absent) and from `protocol.md`; not measured on a socket — nothing on this box declines an invite from a second device | `event.rs` (`window_invite_declined` classified), `live.ts` (the `invited` window is removed) | `netState.test.ts`, `event.rs::tests` |
+| a channel topic's **join reply** carries the window's counters: `{"response": {"read_cursor": 47, "window_counts": {"events": 0, "mentions": 0, "messages": 0, "severity": "none"}}, "status": "ok"}`, and the same `window_counts` is pushed as an event on that topic when a row lands (one flush per burst of a window). The read-cursor write is **monotonic**: a `POST …/read-cursor` with an older id answers 200 and leaves the stored marker alone (an older id is a stale POST, not a request to mark unread), and `POST …/messages` moves the reader's **own** cursor to the row it stored — an own message is never unread, so a test cannot make an unread row by talking to itself. `severity` is one of four words, `WindowCounts.severity/0`: `mention`, `message`, `event`, `none` | `tests/live_counts.rs` against the local grappa: the join reply answered `0/0/none` on `#tazzina`, a read to the newest row left `/me` at `0/0/none`, and a write with the oldest id left the marker at the newest — the clamp, measured. The drain-on-row half is read from `WindowCounts.Pusher` (it gates on `WSPresence` and coalesces a burst), not measured: nothing on this box speaks as a second user | `live.ts::foldCounts` (the same reader for the event and for the reply), `thread.ts::withUnread`, `Sidebar.tsx` (`@N`, `data-severity`) | `live_counts.rs`, `unread.test.ts` |
 | `lusers` is `{network_id}` plus the **optional** `mask` and `server` of `/LUSERS <mask> [<server>]` (a server with no mask is refused upstream, so it is never sent alone); the answer is `lusers_bundle` with twelve integer-or-nil fields, broadcast on the user topic and also emitted unsolicited at connect | `tests/live_lusers.rs`: `network` comes back as the **slug** while the verb takes the id, and the counts are numbers | `command.rs::Lusers`, `live.ts` (numeric-only fold), `systemLine.ts` (three rows) | `live_lusers.rs`, `live.test.ts`, `systemLine.test.ts` |
 | `open_query_window` and `close_query_window` are both `{network_id, target_nick}` on the user topic, answered `{:reply, :ok}`, and **each is followed by a fresh `query_windows_list`** — the server's own list is what every client draws | `tests/live_query.rs`: after the open the list carries the nick, after the close it does not | `command.rs::OpenQuery`/`CloseQuery`, `slash.ts::/close`, `thread.ts::markClosed` | `live_query.rs`, `slash.test.ts`, `windowMenu.test.ts` |
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
@@ -853,9 +854,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 86 tests: 80 core + 6 CLI; the twenty-seven live tests are #[ignore]d
+cargo test                                   # 86 tests: 80 core + 6 CLI; the twenty-eight live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 539 UI cases, 57 files
+npm --prefix ui test                         # 549 UI cases, 58 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
@@ -876,12 +877,13 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the twenty-seven live tests (§2 must be up; the password is the one the script prints)
+# the twenty-eight live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_who      -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_names     -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_counts    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_lusers  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_query    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_perform  -- --ignored --nocapture

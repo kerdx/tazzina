@@ -2,6 +2,7 @@ import { readableRow, rowToMessage } from './boot';
 import type { WireRow } from './boot';
 import type { Me } from './api';
 import type { GrappaWindow, Message } from './types';
+import { severityOf } from './severity';
 
 /**
  * The pure half of the scrollback: what a page of rows means to a thread, and
@@ -95,10 +96,16 @@ export function withUnread(windows: GrappaWindow[], me: Me): GrappaWindow[] {
   return windows.map((window) => {
     const unread = me.unread_counts?.[window.network]?.[window.name];
     if (!unread) return window;
+    // The counters come with the server's own ranking (`WindowCounts.severity/0`):
+    // a badge coloured from a client-side sum would paint a different window than
+    // the one the server called a mention.
+    const mentions = unread.mentions ?? 0;
     return {
       ...window,
       unread: unread.messages ?? 0,
-      mention: (unread.mentions ?? 0) > 0,
+      mention: mentions > 0,
+      mentions,
+      severity: severityOf(unread.severity),
     };
   });
 }
@@ -106,7 +113,9 @@ export function withUnread(windows: GrappaWindow[], me: Me): GrappaWindow[] {
 /** A window was opened: its counter resets, and the badge follows. */
 export function markRead(windows: GrappaWindow[], windowId: string): GrappaWindow[] {
   return windows.map((window) =>
-    window.id === windowId ? { ...window, unread: 0, mention: false } : window,
+    window.id === windowId
+      ? { ...window, unread: 0, mention: false, mentions: 0, severity: 'none' as const }
+      : window,
   );
 }
 

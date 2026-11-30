@@ -219,11 +219,23 @@ export function Sidebar({
             {window.muted && <BellOffIcon size={13} className="row-icon" />}
           </span>
           {window.unread > 0 ? (
+            // `@N` when the server counted mentions (#267): the number a reader
+            // acts on, where the total is how much came in. The colour is the
+            // server's `severity`, so `mention` and `message` are two inks
+            // instead of one boolean.
             <span
               className={`unread ${window.mention ? 'is-mention' : ''}`}
-              aria-label={tc('list.unread', window.unread)}
+              data-severity={window.severity}
+              aria-label={
+                window.mention
+                  ? tr('list.unreadMentions', {
+                      count: window.mentions ?? window.unread,
+                      total: window.unread,
+                    })
+                  : tc('list.unread', window.unread)
+              }
             >
-              {window.unread}
+              {window.mention ? `@${window.mentions ?? window.unread}` : window.unread}
             </span>
           ) : state !== null ? (
             <span className="chat-row-state" data-state={window.state}>

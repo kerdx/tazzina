@@ -1587,6 +1587,14 @@ kbd {
   background: var(--accent-fill);
 }
 
+/* The server ranks a window's unread tail (`WindowCounts.severity/0`) and the
+   badge carries that rank, so «only chatter» and «someone said your name» are
+   two inks rather than one boolean: `event` is the low tier grappa counts but
+   does not want to shout. `mention` and `message` keep the ink above. */
+.unread[data-severity='event'] {
+  color: var(--text-tertiary);
+}
+
 .list-empty {
   display: grid;
   justify-items: center;

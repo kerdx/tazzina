@@ -13,6 +13,7 @@ import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
 import { nickOf } from './topics';
 import { DEFAULT_RANKS, foldIsupport, ranksOf } from './isupport';
+import { severityOf } from './severity';
 import { settle } from './thread';
 
 export interface LiveLine {
@@ -52,6 +53,24 @@ export function membersFrom(
   return [...seen.values()];
 }
 
+/**
+ * The four counters and the rank, folded onto a window as `WindowCounts.t()`.
+ *
+ * One shape, two carriers: the `window_counts` event (pushed per message, after
+ * the server coalesces a burst) and the **join reply** of a channel topic, which
+ * carries the same snapshot for free at subscribe time. Same reader, so the two
+ * can never disagree about what a count is.
+ */
+export function foldCounts(counters: Record<string, unknown>): Partial<GrappaWindow> {
+  const mentions = Number(counters.mentions ?? 0);
+  return {
+    unread: Number(counters.messages ?? 0),
+    mentions,
+    mention: mentions > 0,
+    severity: severityOf(counters.severity),
+  };
+}
+
 export interface Applied {
   windows: GrappaWindow[];
   /** A row to append, when the frame was traffic rather than state. */
@@ -64,6 +83,12 @@ export interface Applied {
   changed: boolean;
   /** `/me`'s badge, when the server pushed a count instead of a row. */
   badge?: number;
+  /**
+   * A `window_counts` frame landed. It carries one window's counters and no
+   * badge, so the caller re-reads `/me` once the burst is over: the subject's
+   * total is a sum only the server can make.
+   */
+  counts?: boolean;
   /** The bearer was severed (§6): the caller goes back to the door. */
   severed?: boolean;
   /** A `/whowas` answer: the nick asked about, and the bundle as grappa sent it. */
@@ -217,7 +242,9 @@ export function applyLive(
   if (line.type === 'error') return untouched(windows);
 
   if (line.type === 'reply') {
-    const reply = line.payload as { status?: string; response?: { error?: string } } | undefined;
+    const reply = line.payload as
+      | { status?: string; response?: { error?: string; window_counts?: Record<string, unknown> } }
+      | undefined;
     const token = reply?.response?.error;
     if (reply?.status === 'error' && token) {
       // A rejected reply is either a verb's answer or a refused subscription. The
@@ -235,6 +262,23 @@ export function applyLive(
             }
           : {},
       };
+    }
+    // A channel topic's join reply carries the window's snapshot (#267): the
+    // counters and the rank, at subscribe time, for one frame this client used to
+    // drop because it read replies only for refusals. No request — a reconnect
+    // re-subscribes everything it draws, so the badges are seeded by the same
+    // joins that carry the traffic.
+    const counters = reply?.response?.window_counts;
+    const where = parseTopic(line.topic);
+    if (reply?.status === 'ok' && counters && where?.network && where.window) {
+      const folded = where.window.toLowerCase();
+      const at = windows.findIndex(
+        (window) => window.network === where.network && window.name.toLowerCase() === folded,
+      );
+      if (at < 0) return untouched(windows);
+      const copy = windows.slice();
+      copy[at] = { ...copy[at], ...foldCounts(counters) };
+      return { windows: copy, row: null, changed: true, counts: true };
     }
     return untouched(windows);
   }
@@ -967,6 +1011,7 @@ function applyEvent(
   const base = at >= 0 ? windows[at] : blankWindow(network, name);
   const next = { ...base };
   let changed = false;
+  let counts = false;
   let row: Message | null = null;
   const say = (body: string) => {
     row = {
@@ -1013,9 +1058,12 @@ function applyEvent(
       break;
     }
     case 'window_counts': {
-      next.unread = Number(payload.messages ?? 0);
-      next.mention = Number(payload.mentions ?? 0) > 0;
+      // The server's own snapshot (#267): the counts AND the severity, which is
+      // what a badge's colour means. «One boolean» was this client's summary of
+      // four numbers the server had already ranked.
+      Object.assign(next, foldCounts(payload));
       changed = true;
+      counts = true;
       break;
     }
     case 'read_cursor_set': {
@@ -1023,6 +1071,8 @@ function applyEvent(
       // id, and the badge is the number the server just counted.
       next.unread = 0;
       next.mention = false;
+      next.mentions = 0;
+      next.severity = 'none';
       changed = true;
       break;
     }
@@ -1062,6 +1112,7 @@ function applyEvent(
     windows: copy,
     row,
     changed: true,
+    ...(counts ? { counts } : {}),
     ...(badge === undefined ? {} : { badge }),
     ...(opened === undefined ? {} : { opened }),
   };

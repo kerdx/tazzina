@@ -462,6 +462,42 @@ export function App() {
   }, [stage]);
 
   /**
+   * `/me` again, once a burst has finished.
+   *
+   * `window_counts` carries one window's counters and never the badge, so a
+   * morning's worth of frames used to leave the icon badge on whatever the last
+   * `read_cursor_set` said. The counters are per window and the badge is the
+   * subject's own sum, and only a read can answer it — one read, after the burst,
+   * instead of one per frame. The timer is a ref because a burst is many frames
+   * in one tick: each re-arms it, and the last one is the only one that fires.
+   */
+  const badgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshBadge = useCallback(() => {
+    if (stage.at !== 'chat' || !stage.token) return;
+    if (badgeTimer.current !== null) clearTimeout(badgeTimer.current);
+    const server = stage.identity.server;
+    const token = stage.token;
+    badgeTimer.current = setTimeout(() => {
+      badgeTimer.current = null;
+      void fetchMe(server, token)
+        .then((state) => {
+          setBadge(state.badge_count ?? 0);
+          setRoom((current) => ({ ...current, windows: withUnread(current.windows, state) }));
+        })
+        .catch(() => {
+          // Same as the cold read: a badge that cannot be read is not an error
+          // the reader has to see.
+        });
+    }, 400);
+  }, [stage]);
+  useEffect(
+    () => () => {
+      if (badgeTimer.current !== null) clearTimeout(badgeTimer.current);
+    },
+    [],
+  );
+
+  /**
    * A socket that came back has a hole in it, and only the server can fill it.
    *
    * The answer to "what did I miss" is the cold boot's own question, so it is
@@ -534,6 +570,35 @@ export function App() {
         // «carica i precedenti». No line in the thread for a request nobody saw.
       });
   }, [rememberTopics, stage]);
+
+  /**
+   * The same read, coalesced.
+   *
+   * `channels_changed` carries nothing and `network_attached`/`network_detached`
+   * carry no state, so each of them means «read `/boot` and `/me` again» — and a
+   * burst of them (a cold session attaching five networks, a reconnect's window
+   * sweep) used to be a burst of read pairs. One pair, 300 ms after the last
+   * frame: the surfaces are absolute, so the answer to the burst is the answer to
+   * its last event, and the confirmations a channel accrues in between ride the
+   * windows the read returns rather than a second request.
+   *
+   * A dropped socket is *not* debounced: `resync` stays what a hole is healed
+   * with, because there is nothing to wait for and the reader is looking at it.
+   */
+  const resyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resyncSoon = useCallback(() => {
+    if (resyncTimer.current !== null) clearTimeout(resyncTimer.current);
+    resyncTimer.current = setTimeout(() => {
+      resyncTimer.current = null;
+      resync();
+    }, 300);
+  }, [resync]);
+  useEffect(
+    () => () => {
+      if (resyncTimer.current !== null) clearTimeout(resyncTimer.current);
+    },
+    [],
+  );
 
   // The socket. One relay, one reducer, and every row it produces is a row the
   // server said — nothing is invented optimistically.
@@ -674,9 +739,9 @@ export function App() {
             // Three frames with one instruction: re-read the surfaces that own the
             // answer (`network_attached`/`network_detached` carry no state, and
             // `channels_changed` carries nothing at all). The same two requests a
-            // dropped socket is healed with, so a channel joined elsewhere lands
-            // as a window instead of never appearing.
-            resync();
+            // dropped socket is healed with — coalesced, because a burst of these
+            // frames is one change seen three ways.
+            resyncSoon();
           }
           if (applied.watch) setWatch((current) => foldWatch(current, applied.watch ?? {}));
           if (applied.dcc) setOffers((current) => foldDcc(current, applied.dcc ?? {}));
@@ -858,6 +923,9 @@ export function App() {
             const { network, window } = applied.opened;
             connection.current?.send(JSON.stringify({ type: 'open', network, window }));
           }
+          // One window's counters are not the badge: the subject's total is a sum
+          // only `/me` can make, so the read is re-armed (and coalesced) here.
+          if (applied.counts) refreshBadge();
           if (!applied.changed) return;
           setRoom((current) =>
             withLine(current, frame, ownNickRef.current, networks.current),
@@ -889,6 +957,8 @@ export function App() {
     sessionToken,
     sessionUser,
     sessionNick,
+    refreshBadge,
+    resyncSoon,
   ]);
 
   const say = useCallback((window: GrappaWindow, body: string) => {

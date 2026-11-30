@@ -9,6 +9,13 @@ export type WindowKind = 'channel' | 'dm' | 'server';
  */
 export type WindowState = 'pending' | 'joined' | 'failed' | 'invited' | 'kicked' | 'closed';
 
+/**
+ * How urgent a window's unread tail is, high to low — `WindowCounts.severity/0`,
+ * a closed set the server computes (`mention` beats `message` beats `event`
+ * beats `none`). The colour of a badge is this, never a sum this client made up.
+ */
+export type Severity = 'mention' | 'message' | 'event' | 'none';
+
 export interface Member {
   nick: string;
   /** IRC mode prefix (`@`, `+`, `%`, `~`), or '' for a plain member. */
@@ -28,7 +35,12 @@ export interface GrappaWindow {
   topicBy?: string;
   topicAt?: string;
   unread: number;
+  /** At least one unread row names the reader: `severity === 'mention'`. */
   mention: boolean;
+  /** `window_counts.mentions`, exact below the server's scan cap — what `@N` counts. */
+  mentions?: number;
+  /** The server's own verdict on the unread tail; `none` when it is read up. */
+  severity?: Severity;
   muted: boolean;
   e2e: boolean;
   pinned?: boolean;

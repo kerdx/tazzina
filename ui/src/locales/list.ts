@@ -113,6 +113,8 @@ export const it = {
     'Qui arrivano i messaggi che il server manda senza un canale: connessioni, notice, errori, il MOTD quando lo chiedi.',
   'list.unread.one': '{n} messaggio non letto',
   'list.unread.other': '{n} messaggi non letti',
+  'list.unreadMentions':
+    '{count} menzioni su {total} messaggi non letti in questa finestra',
   'list.jumpLatest': 'Vai ai messaggi più recenti',
   'list.reply': 'Rispondi',
   'list.copyText': 'Copia il testo',
@@ -239,6 +241,7 @@ export const en: Record<keyof typeof it, string> = {
     'What the server says without a channel lands here: connections, notices, errors, and the MOTD when you ask for it.',
   'list.unread.one': '{n} unread message',
   'list.unread.other': '{n} unread messages',
+  'list.unreadMentions': '{count} mentions among {total} unread messages in this window',
   'list.jumpLatest': 'Go to the newest messages',
   'list.reply': 'Reply',
   'list.copyText': 'Copy text',
