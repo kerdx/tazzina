@@ -309,3 +309,22 @@ describe('/links', () => {
     });
   });
 });
+
+describe('explicit away', () => {
+  it('needs a reason, and sends the reason only', () => {
+    // The wire wants the reason present when setting away; a bare `/away` is a
+    // notice here rather than a refusal from the server.
+    expect(parseSlash('/away', at).kind).toBe('notice');
+    expect(parseSlash('/away pranzo veloce', at)).toEqual({
+      kind: 'verb',
+      event: 'away',
+      payload: { reason: 'pranzo veloce' },
+    });
+    // The slug travels with the verb door, not from here.
+    expect(parseSlash('/away pranzo', at)).not.toHaveProperty('payload.slug');
+  });
+
+  it('comes back with no payload at all', () => {
+    expect(parseSlash('/back', at)).toEqual({ kind: 'verb', event: 'away', payload: {} });
+  });
+});

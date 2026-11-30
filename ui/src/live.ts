@@ -233,6 +233,16 @@ function applyRow(
 ): Applied {
 
   const row = payload.message as WireRow | undefined;
+  // A row with no channel is the server talking about itself — a notice before the
+  // first join, a `server_event`. Its window is the one the network owns, which is
+  // the only place those lines are not thrown away.
+  if (row && !row.channel) {
+    const server = windows.findIndex(
+      (window) => window.kind === 'server' && window.network === row.network,
+    );
+    if (server < 0) return untouched(windows);
+    return { ...untouched(windows), row: rowToMessage(row, windows[server].id, nick) };
+  }
   if (!row?.channel) return untouched(windows);
 
   // A DM row is addressed to *our own* nick with the peer in `dm_with`, while
@@ -544,6 +554,30 @@ function applyEvent(
       });
     }
     return { ...untouched(windows), rows };
+  }
+  if (kind === 'away_confirmed') {
+    // Upstream's word on an explicit away: `{network (slug), state: present|away}`.
+    // It carries no reason — that is what the client sent — so the row says which
+    // side of the line the session is on, in `$server`, where a network's own news
+    // already lands.
+    const state = typeof payload.state === 'string' ? payload.state : '';
+    if (state !== 'present' && state !== 'away') return untouched(windows);
+    const target = windows.find(
+      (window) => window.network === network && window.name === '$server',
+    );
+    if (!target) return untouched(windows);
+    return {
+      windows,
+      changed: false,
+      row: {
+        id: `away-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        windowId: target.id,
+        author: '',
+        time: clockOf(Date.now()),
+        body: state === 'away' ? t('live.awaySet') : t('live.awayBack'),
+        kind: 'system',
+      },
+    };
   }
   if (kind === 'channel_modes_changed') {
     // The channel's own mode set, on the **channel** topic and named by slug —

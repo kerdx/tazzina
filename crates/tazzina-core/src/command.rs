@@ -198,6 +198,16 @@ pub enum Command {
     /// restricted or oper-only network answers an empty bundle rather than an
     /// error, because hiding the topology is a legitimate answer.
     Links { network: i64, mask: Option<String> },
+    /// `away`: explicit away, set with a reason and unset again. Alone among the
+    /// verbs, the **wire** names the network by slug (`%{"network" => slug}`),
+    /// which is why the slug is carried beside the id this crate routes by. The
+    /// answer is `away_confirmed {network, state}` — not a numeric reply, so a
+    /// client that says «sei assente» is saying what the server said.
+    Away {
+        network: i64,
+        slug: String,
+        reason: Option<String>,
+    },
 }
 
 impl Command {
@@ -226,6 +236,7 @@ impl Command {
             Command::Motd { .. } => "motd",
             Command::Admin { .. } => "admin",
             Command::Links { .. } => "links",
+            Command::Away { .. } => "away",
         }
     }
 
@@ -393,6 +404,13 @@ impl Command {
                 }
                 payload
             }
+            // The slug, not the id: this is the one verb whose payload names the
+            // network the way a REST path does, and sending the id would be a
+            // network the server never finds.
+            Command::Away { slug, reason, .. } => match reason {
+                Some(reason) => json!({ "action": "set", "network": slug, "reason": reason }),
+                None => json!({ "action": "unset", "network": slug }),
+            },
         }
     }
 
@@ -419,6 +437,7 @@ impl Command {
             | Command::Motd { network, .. }
             | Command::Admin { network, .. }
             | Command::Links { network, .. }
+            | Command::Away { network, .. }
             | Command::Raw { network, .. } => *network,
         }
     }
@@ -455,6 +474,9 @@ impl Command {
             | Command::Motd { .. }
             | Command::Admin { .. }
             | Command::Links { .. }
+            // Away is about the session, not a window: the row a client draws for it
+            // says «sei assente», and where it lands is the caller's choice.
+            | Command::Away { .. }
             | Command::Raw { .. } => None,
         }
     }
@@ -596,6 +618,14 @@ pub fn from_json(value: &Value) -> Option<Command> {
         "links" => Command::Links {
             network,
             mask: text("mask").filter(|mask| !mask.trim().is_empty()),
+        },
+        // `away` names the network by **slug** in its payload: an empty one is
+        // not a network, and silence there is a `network_not_found` waiting to
+        // happen, so it is refused here rather than sent.
+        "away" => Command::Away {
+            network,
+            slug: text("slug").filter(|slug| !slug.trim().is_empty())?,
+            reason: text("reason").filter(|reason| !reason.trim().is_empty()),
         },
         _ => return None,
     })
@@ -845,6 +875,36 @@ mod tests {
             from_json(&blank).unwrap().payload(),
             json!({ "network_id": 3 })
         );
+    }
+
+    #[test]
+    fn away_names_its_network_by_slug_and_says_set_or_unset() {
+        // The one verb whose payload carries the slug: the wire matches it against
+        // `get_network_by_slug/1`, so an id here would be a network it never finds.
+        let set = json!({"type": "verb", "event": "away", "network": 3,
+                         "payload": {"slug": "azzurra", "reason": "pranzo"}});
+        let command = from_json(&set).expect("away is a verb");
+        assert_eq!(command.event(), "away");
+        assert_eq!(
+            command.payload(),
+            json!({"action": "set", "network": "azzurra", "reason": "pranzo"})
+        );
+        assert_eq!(command.network(), 3);
+        // No window: the row it draws is about the session.
+        assert_eq!(command.channel(), None);
+
+        // No reason means «unset» — and the wire wants the key absent, not empty.
+        let unset = json!({"type": "verb", "event": "away", "network": 3,
+                           "payload": {"slug": "azzurra"}});
+        assert_eq!(
+            from_json(&unset).unwrap().payload(),
+            json!({"action": "unset", "network": "azzurra"})
+        );
+
+        // A slug that is not one is not a network: refused here, not upstream.
+        let empty = json!({"type": "verb", "event": "away", "network": 3,
+                           "payload": {"slug": "  ", "reason": "x"}});
+        assert!(from_json(&empty).is_none());
     }
 
     #[test]

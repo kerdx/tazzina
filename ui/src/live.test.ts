@@ -1052,3 +1052,51 @@ describe('the channel mode set', () => {
     expect(applied.windows[1].channelModes).toBeUndefined();
   });
 });
+
+describe('explicit away', () => {
+  const server = room({ id: 'azzurra/$server', name: '$server', kind: 'dm', members: [] });
+
+  it('says which side of the line the session is on, in $server', () => {
+    const away = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: { kind: 'away_confirmed', network: 'azzurra', state: 'away' },
+      },
+      [server],
+      'kerd',
+    );
+    expect(away.row?.windowId).toBe('azzurra/$server');
+    expect(away.row?.body).toBe('sei assente');
+
+    const back = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: { kind: 'away_confirmed', network: 'azzurra', state: 'present' },
+      },
+      [server],
+      'kerd',
+    );
+    expect(back.row?.body).toBe('sei di nuovo presente');
+  });
+
+  it('ignores a state it does not know, and a network with no $server window', () => {
+    for (const payload of [
+      { kind: 'away_confirmed', network: 'azzurra', state: 'somewhere' },
+      { kind: 'away_confirmed', network: 'azzurra' },
+    ]) {
+      expect(applyLive({ type: 'frame', event: 'event', payload }, [server], 'kerd').row).toBeNull();
+    }
+    const nowhere = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: { kind: 'away_confirmed', network: 'azzurra', state: 'away' },
+      },
+      [room()],
+      'kerd',
+    );
+    expect(nowhere.row).toBeNull();
+  });
+});

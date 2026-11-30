@@ -685,7 +685,10 @@ export function App() {
         type: 'verb',
         event: wire,
         network: window.networkId,
-        payload,
+        // The window's own network travels beside the id: `away` is the one verb
+        // whose wire payload names the network by **slug**, and the parser that
+        // builds a verb's payload has no slug to give. Every other verb ignores it.
+        payload: { ...payload, slug: window.network },
       });
       if (!connection.current?.send(line)) {
         say(window, t('app.verbNoSocket', { event: wire }));

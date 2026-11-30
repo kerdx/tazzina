@@ -75,6 +75,8 @@ export const COMMANDS: readonly string[] = [
   'motd',
   'admin',
   'links',
+  'away',
+  'back',
   'umode',
   'banlist',
   'names',
@@ -202,6 +204,24 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       // mask narrows it to the servers whose name matches.
       const [mask] = args;
       return verb('links', mask ? { mask } : {});
+    }
+    case 'away': {
+      // Explicit away: the reason is the sentence the network shows to whoever
+      // messages you, and the wire wants it present, so it is not optional here.
+      const reason = tail.trim();
+      if (reason === '') return { kind: 'notice', body: t('commands.needAway') };
+      if (context.network === null) {
+        return { kind: 'notice', body: t('commands.noNetwork', { word }) };
+      }
+      // The slug the wire wants is the window's own network, which the verb
+      // door knows (App.onVerb) and this parser does not.
+      return { kind: 'verb', event: 'away', payload: { reason } };
+    }
+    case 'back': {
+      if (context.network === null) {
+        return { kind: 'notice', body: t('commands.noNetwork', { word }) };
+      }
+      return { kind: 'verb', event: 'away', payload: {} };
     }
     case 'whowas': {
       // The same person question as `/whois`, about someone who is not here.
