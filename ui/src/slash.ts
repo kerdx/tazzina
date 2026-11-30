@@ -74,6 +74,7 @@ export const COMMANDS: readonly string[] = [
   'version',
   'motd',
   'admin',
+  'links',
   'umode',
   'banlist',
   'names',
@@ -195,6 +196,12 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       // a target: it would be a 402 upstream, so nothing is sent for it.
       const [target] = args;
       return verb(word, target ? { target } : {});
+    }
+    case 'links': {
+      // The network's own mesh: a bare `/links` is the whole topology, and a
+      // mask narrows it to the servers whose name matches.
+      const [mask] = args;
+      return verb('links', mask ? { mask } : {});
     }
     case 'whowas': {
       // The same person question as `/whois`, about someone who is not here.

@@ -193,6 +193,11 @@ pub enum Command {
         network: i64,
         target: Option<String>,
     },
+    /// `links`: the network's own mesh (RFC LINKS), with an OPTIONAL server-name
+    /// mask. Read-only, and the answer is one ephemeral `links_bundle`; a
+    /// restricted or oper-only network answers an empty bundle rather than an
+    /// error, because hiding the topology is a legitimate answer.
+    Links { network: i64, mask: Option<String> },
 }
 
 impl Command {
@@ -220,6 +225,7 @@ impl Command {
             Command::Version { .. } => "version",
             Command::Motd { .. } => "motd",
             Command::Admin { .. } => "admin",
+            Command::Links { .. } => "links",
         }
     }
 
@@ -378,6 +384,15 @@ impl Command {
                 }
                 payload
             }
+            // `links` spells the same optional field `mask`: it names a SERVER,
+            // and the wire keeps the RFC name of the thing it filters on.
+            Command::Links { network, mask } => {
+                let mut payload = json!({ "network_id": network });
+                if let Some(mask) = mask {
+                    payload["mask"] = json!(mask);
+                }
+                payload
+            }
         }
     }
 
@@ -403,6 +418,7 @@ impl Command {
             | Command::Version { network, .. }
             | Command::Motd { network, .. }
             | Command::Admin { network, .. }
+            | Command::Links { network, .. }
             | Command::Raw { network, .. } => *network,
         }
     }
@@ -438,6 +454,7 @@ impl Command {
             | Command::Version { .. }
             | Command::Motd { .. }
             | Command::Admin { .. }
+            | Command::Links { .. }
             | Command::Raw { .. } => None,
         }
     }
@@ -575,6 +592,10 @@ pub fn from_json(value: &Value) -> Option<Command> {
         "admin" => Command::Admin {
             network,
             target: text("target").filter(|target| !target.trim().is_empty()),
+        },
+        "links" => Command::Links {
+            network,
+            mask: text("mask").filter(|mask| !mask.trim().is_empty()),
         },
         _ => return None,
     })
@@ -798,6 +819,32 @@ mod tests {
                 json!({ "network_id": 3 })
             );
         }
+    }
+
+    #[test]
+    fn links_takes_the_same_optional_filter_under_its_own_name() {
+        // `links` narrows the mesh by a SERVER name, and the wire keeps the RFC
+        // spelling `mask`; a blank one is not a filter, so it is dropped.
+        let bare = json!({"type": "verb", "event": "links", "network": 3, "payload": {}});
+        let command = from_json(&bare).expect("links is a verb");
+        assert_eq!(command.event(), "links");
+        assert_eq!(command.payload(), json!({ "network_id": 3 }));
+        // No window of its own: the answer is ephemeral and lands in `$server`.
+        assert_eq!(command.channel(), None);
+
+        let masked = json!({"type": "verb", "event": "links", "network": 3,
+                            "payload": {"mask": "irc.example"}});
+        assert_eq!(
+            from_json(&masked).unwrap().payload(),
+            json!({ "network_id": 3, "mask": "irc.example" })
+        );
+
+        let blank = json!({"type": "verb", "event": "links", "network": 3,
+                           "payload": {"mask": " "}});
+        assert_eq!(
+            from_json(&blank).unwrap().payload(),
+            json!({ "network_id": 3 })
+        );
     }
 
     #[test]

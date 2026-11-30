@@ -545,6 +545,62 @@ function applyEvent(
     }
     return { ...untouched(windows), rows };
   }
+  if (kind === 'links_bundle') {
+    // The network's mesh, ephemeral on the user topic and keyed by the slug: a
+    // topology is a set of nodes, so it is one row per server, in the order the
+    // ircd sent them. A restricted network answers an empty bundle — hiding the
+    // topology is a legitimate answer — so the empty case has to say something
+    // rather than leave the window silent.
+    const target = windows.find(
+      (window) => window.network === network && window.name === '$server',
+    );
+    if (!target) return untouched(windows);
+    const entries = Array.isArray(payload.entries)
+      ? (payload.entries.filter(
+          (entry) => entry !== null && typeof entry === 'object',
+        ) as Record<string, unknown>[])
+      : [];
+    const mask = typeof payload.mask === 'string' && payload.mask !== '' ? payload.mask : null;
+    const stamp = clockOf(Date.now());
+    const heading: Message = {
+      id: `links-${Date.now()}-head`,
+      windowId: target.id,
+      author: '',
+      time: stamp,
+      body: t('live.linksHeading', { n: entries.length, mask: mask ?? '*' }),
+      kind: 'system',
+    };
+    const rows: Message[] =
+      entries.length === 0
+        ? [
+            heading,
+            {
+              id: `links-${Date.now()}-empty`,
+              windowId: target.id,
+              author: '',
+              time: '',
+              body: t('live.linksEmpty'),
+              kind: 'system',
+            },
+          ]
+        : [
+            heading,
+            ...entries.map((entry, index) => ({
+              id: `links-${Date.now()}-${index}`,
+              windowId: target.id,
+              author: '',
+              time: '',
+              body: t('live.linksRow', {
+                server: String(entry.server ?? ''),
+                linked_to: typeof entry.linked_to === 'string' ? entry.linked_to : '—',
+                hops: typeof entry.hopcount === 'number' ? String(entry.hopcount) : '—',
+                description: typeof entry.description === 'string' ? entry.description : '',
+              }),
+              kind: 'system' as const,
+            })),
+          ];
+    return { ...untouched(windows), rows };
+  }
   if (kind === 'server_reply') {
     // A `/info`, `/version`, `/motd` or `/admin` answer: ephemeral, on the user
     // topic, and it names its network by **slug** (the one event of the family

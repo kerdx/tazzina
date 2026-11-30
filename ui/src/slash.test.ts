@@ -298,3 +298,14 @@ describe('the read-only server queries', () => {
     });
   });
 });
+
+describe('/links', () => {
+  it('asks for the whole mesh, or the servers a mask names', () => {
+    expect(parseSlash('/links', at)).toEqual({ kind: 'verb', event: 'links', payload: {} });
+    expect(parseSlash('/links irc.example', at)).toEqual({
+      kind: 'verb',
+      event: 'links',
+      payload: { mask: 'irc.example' },
+    });
+  });
+});

@@ -939,3 +939,54 @@ describe('a server query answer', () => {
     }
   });
 });
+
+describe('the network topology', () => {
+  const server = room({ id: 'azzurra/$server', name: '$server', kind: 'dm', members: [] });
+
+  it('is one row per node, in the order the ircd sent them', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: {
+          kind: 'links_bundle',
+          network: 'azzurra',
+          mask: null,
+          entries: [
+            { server: 'irc.example', linked_to: 'hub.example', hopcount: 0, description: 'the hub' },
+            { server: 'leaf.example', linked_to: 'irc.example', hopcount: 1, description: null },
+          ],
+        },
+      },
+      [server],
+      'kerd',
+    );
+    const bodies = (applied.rows ?? []).map((row) => row.body);
+    expect(bodies).toEqual([
+      'la rete vista da qui: 2 nodi (maschera *)',
+      'irc.example → hub.example (0) the hub',
+      // A missing description is not the word null; a missing hop is «—».
+      'leaf.example → irc.example (1) ',
+    ]);
+    expect((applied.rows ?? []).every((row) => row.windowId === 'azzurra/$server')).toBe(true);
+  });
+
+  it('says so when the server hides the topology', () => {
+    // A restricted network answers an empty bundle: silence would look like the
+    // command was never sent.
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: { kind: 'links_bundle', network: 'azzurra', mask: 'nothing', entries: [] },
+      },
+      [server],
+      'kerd',
+    );
+    const bodies = (applied.rows ?? []).map((row) => row.body);
+    expect(bodies).toEqual([
+      'la rete vista da qui: 0 nodi (maschera nothing)',
+      'il server non mostra la topologia (vuota o riservata)',
+    ]);
+  });
+});
