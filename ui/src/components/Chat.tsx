@@ -122,6 +122,8 @@ interface Props {
    * device, which the settings pane draws without re-reading the network.
    */
   keepNick?: { slug: string; keepNick: boolean };
+  /** Move the local half of `strip_formatting` with the server's. */
+  onStrip?: (strip: boolean) => void;
   /**
    * The DCC offers the server is holding, keyed by the window they belong to:
    * an offer sits *in* a window and never makes one (§4b).
@@ -174,6 +176,7 @@ export function Chat({
   onAskTopic,
   onAttached,
   keepNick,
+  onStrip,
   offers,
 }: Props) {
   const tr = useT();
@@ -492,6 +495,7 @@ export function Chat({
           session={token ? { server: identity.server, token } : undefined}
           onAttached={onAttached}
           keepNick={keepNick}
+          onStrip={onStrip}
         />
       )}
     </div>

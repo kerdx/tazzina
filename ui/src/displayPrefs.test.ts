@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DISPLAY_PREFS,
   applyDisplayPrefs,
+  dateFormatOf,
+  formatClock,
+  instantOf,
   prefAttributes,
+  renderClock,
+  renderDay,
+  setLivePrefs,
+  showsEventBadge,
   stripsFormatting,
+  timeFormatOf,
 } from './displayPrefs';
 
 function root(): { attributes: Record<string, string>; setAttribute: (n: string, v: string) => void } {
@@ -67,5 +75,86 @@ describe('stripsFormatting', () => {
   it('follows the local choice, which the server value seeds at boot', () => {
     expect(stripsFormatting('strip')).toBe(true);
     expect(stripsFormatting('render')).toBe(false);
+  });
+});
+
+describe('the two closed sets', () => {
+  it('reads the words the server spells, and nothing else', () => {
+    // `UserSettings.@display_time_formats` and `@display_date_formats`: a fifth
+    // word is not a format this client may invent, so it falls back to the
+    // server's own default rather than to a guess.
+    expect(timeFormatOf('hms')).toBe('hms');
+    expect(timeFormatOf('hm')).toBe('hm');
+    expect(timeFormatOf('HMS')).toBe('hms');
+    expect(timeFormatOf(undefined)).toBe('hms');
+    for (const key of ['auto', 'dmy', 'mdy', 'ymd'] as const) {
+      expect(dateFormatOf(key)).toBe(key);
+    }
+    expect(dateFormatOf('dmyy')).toBe('auto');
+  });
+});
+
+describe('renderClock', () => {
+  // 2026-11-30T09:05:07 local time.
+  const at = new Date(2026, 10, 30, 9, 5, 7).getTime();
+
+  it('draws seconds only when the format asks for them', () => {
+    expect(renderClock(at, 'hms')).toBe('09:05:07');
+    expect(renderClock(at, 'hm')).toBe('09:05');
+  });
+
+  it('says nothing for an instant it does not have', () => {
+    expect(renderClock(0, 'hms')).toBe('');
+    expect(renderClock(Number.NaN, 'hm')).toBe('');
+  });
+});
+
+describe('renderDay', () => {
+  const at = new Date(2026, 10, 30, 9, 5, 7).getTime();
+
+  it('answers the field order the reader picked', () => {
+    expect(renderDay(at, 'dmy', 'it-IT')).toBe('30/11/2026');
+    expect(renderDay(at, 'mdy', 'it-IT')).toBe('11/30/2026');
+    expect(renderDay(at, 'ymd', 'it-IT')).toBe('2026-11-30');
+  });
+
+  it('hands `auto` to the locale, and English is never month-first', () => {
+    // issue 2270's bug: `en-US` on an Italian device rendered mm/dd. `en-GB` is
+    // the day-first English locale this client hands `Intl`.
+    expect(renderDay(at, 'auto', 'en-GB')).toBe('30/11/2026');
+    expect(renderDay(at, 'auto', 'it-IT')).toBe('30/11/2026');
+  });
+});
+
+describe('the live store', () => {
+  const at = new Date(2026, 10, 30, 9, 5, 7).getTime();
+
+  it('is what formatClock reads, row by row', () => {
+    setLivePrefs({ ...DEFAULT_DISPLAY_PREFS, time_format: 'hm' });
+    expect(formatClock(at, 'ignored')).toBe('09:05');
+    setLivePrefs(DEFAULT_DISPLAY_PREFS);
+    expect(formatClock(at, 'ignored')).toBe('09:05:07');
+  });
+
+  it('keeps the string a row without an instant was built with', () => {
+    // A local system line, a folded digest: they carry a clock but no
+    // `server_time`, and losing it would blank the column.
+    expect(formatClock(undefined, '12:00')).toBe('12:00');
+  });
+
+  it('decides whether the presence tier earns a badge', () => {
+    expect(showsEventBadge()).toBe(false);
+    setLivePrefs({ ...DEFAULT_DISPLAY_PREFS, show_event_badge: true });
+    expect(showsEventBadge()).toBe(true);
+    setLivePrefs(DEFAULT_DISPLAY_PREFS);
+  });
+});
+
+describe('instantOf', () => {
+  it('takes seconds or milliseconds and answers milliseconds', () => {
+    expect(instantOf(1_700_000_000)).toBe(1_700_000_000_000);
+    expect(instantOf(1_700_000_000_000)).toBe(1_700_000_000_000);
+    expect(instantOf(0)).toBe(0);
+    expect(instantOf(-1)).toBe(0);
   });
 });

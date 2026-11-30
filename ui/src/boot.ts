@@ -1,5 +1,6 @@
 import type { GrappaWindow, Message } from './types';
 import { currentLocale } from './i18n';
+import { instantOf } from './displayPrefs';
 import { systemLine } from './systemLine';
 
 /**
@@ -130,6 +131,7 @@ export function rowToMessage(row: WireRow, windowId: string, nick: string | null
       windowId,
       author: '',
       time: clockOf(row.server_time),
+      at: instantOf(row.server_time),
       body: row.body ?? '',
       kind: 'system',
       wire: kind,
@@ -145,6 +147,7 @@ export function rowToMessage(row: WireRow, windowId: string, nick: string | null
       windowId,
       author: '',
       time: clockOf(row.server_time),
+      at: instantOf(row.server_time),
       body: line ?? sender,
       kind: 'system',
       // The sentence above is a snapshot in the language of this moment. The
@@ -159,6 +162,7 @@ export function rowToMessage(row: WireRow, windowId: string, nick: string | null
     windowId,
     author: sender,
     time: clockOf(row.server_time),
+    at: instantOf(row.server_time),
     body: row.body ?? '',
     own,
     // An unknown kind with text is shown as text: dropping it would hide a

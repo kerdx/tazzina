@@ -94,7 +94,16 @@ export interface Message {
   id: string;
   windowId: string;
   author: string;
+  /** The clock as it was first drawn; a row with `at` is re-rendered from it. */
   time: string;
+  /**
+   * The row's own instant, in epoch ms — `server_time` × 1000.
+   *
+   * Kept because the clock format is a **preference** (`time_format` / `hm` or
+   * `hms`, and `date_format`): a row whose clock was frozen into a string when it
+   * was built cannot answer a reader who moves the setting.
+   */
+  at?: number;
   body: string;
   own?: boolean;
   kind?: MessageKind;

@@ -61,6 +61,11 @@ interface Props {
    * it so a switch moved on another device does not look untouched here.
    */
   keepNick?: { slug: string; keepNick: boolean };
+  /**
+   * The local half of `strip_formatting`: the server's key seeds
+   * `display.format` at boot, and a write moves both.
+   */
+  onStrip?: (strip: boolean) => void;
 }
 
 /**
@@ -90,6 +95,7 @@ export function SettingsDialog({
   session,
   onAttached,
   keepNick,
+  onStrip,
 }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
@@ -261,7 +267,14 @@ export function SettingsDialog({
                   // value. Two of the three only take effect later, and the pane
                   // says so rather than pretending the switch is instant.
                   session ? (
-                    <PrefsPane server={session.server} token={session.token} />
+                    <PrefsPane
+                      server={session.server}
+                      token={session.token}
+                      // `strip_formatting` has a local twin: the pane writes
+                      // both, so the thread follows the switch before the server
+                      // answers anything.
+                      onStripLocal={onStrip}
+                    />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.prefs.away')}</p>
                   )

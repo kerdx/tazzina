@@ -80,6 +80,24 @@ export const it = {
   'shell.prefs.look.nicks': 'Nick colorati',
   'shell.prefs.look.nicks.note':
     'Spento, ogni nick si legge nel colore del testo: la tinta è l’unica cosa che distingue una persona senza leggerne il nome.',
+  'shell.prefs.look.time': 'Formato dell’ora',
+  'shell.prefs.look.time.note':
+    'Con i secondi (`hms`) o senza (`hm`): sono i due valori che il server conosce, e valgono su ogni dispositivo.',
+  'shell.prefs.look.time.hms': 'ore:minuti:secondi',
+  'shell.prefs.look.time.hm': 'ore:minuti',
+  'shell.prefs.look.date': 'Formato della data',
+  'shell.prefs.look.date.note':
+    'L’ordine dei campi. «Come il sistema» lascia decidere la lingua del dispositivo, senza mai scivolare nel mese-prima inglese.',
+  'shell.prefs.look.date.auto': 'come il sistema',
+  'shell.prefs.look.date.dmy': 'giorno/mese/anno',
+  'shell.prefs.look.date.mdy': 'mese/giorno/anno',
+  'shell.prefs.look.date.ymd': 'anno-mese-giorno',
+  'shell.prefs.look.events': 'Pallino per la sola presenza',
+  'shell.prefs.look.events.note':
+    'Spento, un canale dove sono solo entrati e usciti non mostra un numero: i contatori restano, è il pallino che non si disegna. È il valore del server.',
+  'shell.prefs.look.strip': 'Togli i codici di formattazione',
+  'shell.prefs.look.strip.note':
+    'La stessa scelta vive anche nelle impostazioni locali: qui si scrive sul server, e le due restano allineate.',
   'shell.prefs.look.saved': 'aspetto salvato',
   'shell.prefs.look.never': 'Su questo account l’aspetto non è mai stato scritto: quello che vedi sono i valori del server.',
   'shell.prefs.look.saved.once': 'Questi valori sono scritti sul server, non solo in questa finestra.',
@@ -356,6 +374,24 @@ export const en: Record<keyof typeof it, string> = {
   'shell.prefs.look.nicks': 'Coloured nicks',
   'shell.prefs.look.nicks.note':
     'Off, every nick reads in the text colour: the tint is the only thing that picks a person out without reading the name.',
+  'shell.prefs.look.time': 'Clock format',
+  'shell.prefs.look.time.note':
+    'With seconds (`hms`) or without (`hm`): the two values the server knows, and they hold on every device.',
+  'shell.prefs.look.time.hms': 'hours:minutes:seconds',
+  'shell.prefs.look.time.hm': 'hours:minutes',
+  'shell.prefs.look.date': 'Date format',
+  'shell.prefs.look.date.note':
+    'The order of the fields. “Like the system” lets the device language decide, and never slips into month-first English.',
+  'shell.prefs.look.date.auto': 'like the system',
+  'shell.prefs.look.date.dmy': 'day/month/year',
+  'shell.prefs.look.date.mdy': 'month/day/year',
+  'shell.prefs.look.date.ymd': 'year-month-day',
+  'shell.prefs.look.events': 'Badge for presence only',
+  'shell.prefs.look.events.note':
+    'Off, a channel where people only came and went shows no number: the counters stay, the badge is what is not drawn. This is the server’s own value.',
+  'shell.prefs.look.strip': 'Strip formatting codes',
+  'shell.prefs.look.strip.note':
+    'The same decision also lives in the local settings: this writes it to the server, and the two stay aligned.',
   'shell.prefs.look.saved': 'look saved',
   'shell.prefs.look.never': 'This account has never written its looks: what you see are the server’s values.',
   'shell.prefs.look.saved.once': 'These values are written on the server, not only in this window.',

@@ -31,7 +31,8 @@ import { emptyWatch, foldWatch, isWatched } from './watch';
 import type { WatchState } from './watch';
 import { NO_OFFERS, foldDcc } from './dcc';
 import { avatarKey, dataUrlOf } from './avatars';
-import { applyDisplayPrefs } from './displayPrefs';
+import { applyDisplayPrefs, DEFAULT_DISPLAY_PREFS, setLivePrefs } from './displayPrefs';
+import type { DisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
@@ -158,6 +159,14 @@ export function App() {
   const [room, setRoom] = useState<Room>({ windows: [], messages: [] });
   /** `/me`'s badge: the number the server counts, not one this client adds up. */
   const [badge, setBadge] = useState(0);
+  /**
+   * The server's display preferences, held as state so a change redraws the
+   * thread: the clock format is read at render time (`displayPrefs.formatClock`),
+   * and the store alone would change nothing already on screen.
+   */
+  const [prefs, setPrefs] = useState<DisplayPrefs>(DEFAULT_DISPLAY_PREFS);
+  /** Whether the server has ever stored a display map for this subject. */
+  const [prefsPersisted, setPrefsPersisted] = useState(false);
   /** Windows whose older page is being fetched, so the thread can say so. */
   const [loadingOlder, setLoadingOlder] = useState<string | null>(null);
   /** Windows whose scrollback has run out: no more «carica i precedenti». */
@@ -625,11 +634,35 @@ export function App() {
         /* an unknown protocol is not an old one: the gates stay open */
       });
     void fetchDisplayPrefs(sessionServer, sessionToken)
-      .then((answer) => applyDisplayPrefs(document.documentElement, answer.display_prefs))
+      .then((answer) => {
+        applyDisplayPrefs(document.documentElement, answer.display_prefs);
+        // The two formats are read at render time (`displayPrefs.formatClock`),
+        // so the tree has to re-render for a row already on screen to obey them:
+        // the store changes here, and this state is what redraws the thread.
+        setLivePrefs(answer.display_prefs);
+        setPrefs(answer.display_prefs);
+        setPrefsPersisted(answer.persisted);
+      })
       .catch(() => {
         /* the door and the thread keep the built-in look */
       });
   }, [sessionServer, sessionToken]);
+  /**
+   * `strip_formatting` seeds the local `display.format` once per session.
+   *
+   * The same decision has two keepers: the server's key, which every device
+   * reads, and this client's own `display.format`, which the thread consults per
+   * row. The server value **seeds** — and only when the subject has actually
+   * stored a display map (`persisted`), because an unstored default is not a
+   * choice anybody made. In between, the local value wins: it is the one the
+   * reader just moved, and the pane writes both so they cannot drift.
+   */
+  useEffect(() => {
+    if (!prefsPersisted) return;
+    const wanted = prefs.strip_formatting ? 'strip' : 'render';
+    setDisplay((current) => (current.format === wanted ? current : { ...current, format: wanted }));
+  }, [prefs, prefsPersisted]);
+
   useEffect(() => {
     if (sessionServer === null || sessionToken === null || sessionUser === null) return;
     // A new session starts from the nick the door was told, and every rename
@@ -1715,6 +1748,9 @@ export function App() {
       onDisconnect={leave}
       onAskTopic={askTopic}
       keepNick={keepNick}
+      onStrip={(strip) =>
+        setDisplay((current) => ({ ...current, format: strip ? 'strip' : 'render' }))
+      }
       // `POST /session/networks` answers 204: the network exists from the next
       // `/boot`, and this is the read that makes it a window.
       onAttached={resync}

@@ -36,6 +36,8 @@ interface Props {
    * waiting for its next read.
    */
   keepNick?: { slug: string; keepNick: boolean };
+  /** Move the local half of `strip_formatting` with the server's. */
+  onStrip?: (strip: boolean) => void;
 }
 
 /**
@@ -64,6 +66,7 @@ export function SettingsSheet({
   session,
   onAttached,
   keepNick,
+  onStrip,
 }: Props) {
   return (
     <SettingsDialog
@@ -105,6 +108,7 @@ export function SettingsSheet({
       session={session}
       onAttached={onAttached}
       keepNick={keepNick}
+      onStrip={onStrip}
     />
   );
 }

@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Message } from '../types';
+import { formatClock } from '../displayPrefs';
 import { useT } from '../i18n';
 import { systemLine } from '../systemLine';
 import { WhoisCard } from './WhoisCard';
@@ -225,7 +226,7 @@ export function MessageList({
                     <span className="notice-text">
                       <RichText text={message.body} onChannel={onChannel} strip={strip} />
                     </span>
-                    <time className="notice-time">{message.time}</time>
+                    <time className="notice-time">{formatClock(message.at, message.time)}</time>
                   </div>
                 ) : (
                   <Row
@@ -344,7 +345,7 @@ const Row = memo(function Row({
 
           <span className="bubble-meta">
             {message.e2e && <LockIcon size={12} className="meta-lock" />}
-            <time>{message.time}</time>
+            <time>{formatClock(message.at, message.time)}</time>
           </span>
         </div>
 

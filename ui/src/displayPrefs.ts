@@ -7,16 +7,24 @@
  * full-map `PUT` and a client that dropped what it did not understand would be
  * erasing another device's configuration.
  *
- * The five that stay carried, and why:
+ * What is honoured here, and how:
  *
- * - `time_format` (`hms`/`hm`) and `date_format` — a row's clock is a string the
- *   row was built with, so honouring these means storing every row's raw
- *   `server_time`; until that exists, the setting is grappa's and other clients'
- *   to read.
+ * - `time_format` (`hms`/`hm`) and `date_format` (`auto`/`dmy`/`mdy`/`ymd`) are
+ *   two closed sets the server spells, and they are applied to the clock and the
+ *   day label of every row — `formatClock` and `formatDay` below read the live
+ *   copy, and `Message.at` carries the row's raw `server_time` so the string is
+ *   built at render time rather than frozen into the row.
+ * - `show_event_badge` decides whether the lowest tier of unread (`severity:
+ *   "event"` — join/part churn) earns a badge at all.
+ * - `strip_formatting` is one decision with two keepers: it **seeds** the local
+ *   `display.format` when a session opens and the pane writes both, so the two
+ *   never drift (`stripsFormatting`).
+ *
+ * The two that stay carried, and why:
+ *
  * - `presence_filter` — the **server** filters presence rows with it; a client
  *   only has to not clobber it.
- * - `show_bottom_bar` and `show_event_badge` — this shell has neither a mobile
- *   window bar nor an event badge to hide.
+ * - `show_bottom_bar` — this shell has no mobile window bar to hide.
  */
 export interface DisplayPrefs {
   time_format: string;
@@ -86,4 +94,112 @@ export function applyDisplayPrefs(root: PrefRoot, prefs: DisplayPrefs): void {
  */
 export function stripsFormatting(local: string): boolean {
   return local === 'strip';
+}
+
+/**
+ * The live copy: what the session is drawing with, right now.
+ *
+ * A module singleton for the same reason `i18n.currentLocale()` is one: the
+ * clock of a row is read deep inside the thread, and threading a prop through
+ * five components to change a colon would put a preference on every row's own
+ * signature. The caller that changes it holds state too, so the tree re-renders
+ * and every `formatClock` runs again.
+ */
+let live: DisplayPrefs = DEFAULT_DISPLAY_PREFS;
+
+export function setLivePrefs(prefs: DisplayPrefs): void {
+  live = prefs;
+}
+
+export function livePrefs(): DisplayPrefs {
+  return live;
+}
+
+/** The closed set `time_format` is (`UserSettings.@display_time_formats`). */
+export type TimeFormat = 'hms' | 'hm';
+
+/** The closed set `date_format` is (issue 2270). `auto` is a real choice. */
+export type DateFormat = 'auto' | 'dmy' | 'mdy' | 'ymd';
+
+export function timeFormatOf(raw: unknown): TimeFormat {
+  return raw === 'hms' || raw === 'hm' ? raw : DEFAULT_DISPLAY_PREFS.time_format as TimeFormat;
+}
+
+export function dateFormatOf(raw: unknown): DateFormat {
+  return raw === 'auto' || raw === 'dmy' || raw === 'mdy' || raw === 'ymd'
+    ? raw
+    : (DEFAULT_DISPLAY_PREFS.date_format as DateFormat);
+}
+
+/** The row's instant in milliseconds: `server_time` is seconds, and both come. */
+export function instantOf(serverTime: number): number {
+  if (!Number.isFinite(serverTime) || serverTime <= 0) return 0;
+  return serverTime > 1e12 ? serverTime : serverTime * 1000;
+}
+
+function pad(value: number): string {
+  return value < 10 ? `0${value}` : String(value);
+}
+
+/**
+ * A row's clock, in the format the server stores.
+ *
+ * 24 hours on both languages, always: a 12-hour clock is not in the closed set,
+ * and `hms` means `HH:MM:SS` (§8a).
+ */
+export function renderClock(at: number, format: TimeFormat): string {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const when = new Date(at);
+  const base = `${pad(when.getHours())}:${pad(when.getMinutes())}`;
+  return format === 'hms' ? `${base}:${pad(when.getSeconds())}` : base;
+}
+
+/** A row's date label, in the notation the server stores. */
+export function renderDay(at: number, format: DateFormat, locale: string): string {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const when = new Date(at);
+  const day = pad(when.getDate());
+  const month = pad(when.getMonth() + 1);
+  const year = String(when.getFullYear());
+  switch (format) {
+    case 'dmy':
+      return `${day}/${month}/${year}`;
+    case 'mdy':
+      return `${month}/${day}/${year}`;
+    case 'ymd':
+      return `${year}-${month}-${day}`;
+    case 'auto':
+      // The viewer's own locale decides the order — and `en-GB`, not `en-US`, is
+      // what this client hands `Intl` for English, so a day-first viewer is never
+      // answered month-first (issue 2270's bug).
+      return new Intl.DateTimeFormat(locale, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(when);
+  }
+}
+
+/**
+ * The clock a row draws, from its raw instant when it has one.
+ *
+ * `fallback` is what the row was built with: rows that predate the instant (a
+ * folded mention digest, a local system line) keep their own string rather than
+ * losing it.
+ */
+export function formatClock(at: number | undefined, fallback: string): string {
+  if (at === undefined) return fallback;
+  const rendered = renderClock(at, timeFormatOf(live.time_format));
+  return rendered === '' ? fallback : rendered;
+}
+
+/**
+ * Whether the lowest tier of unread earns a badge.
+ *
+ * `false` is the server's own default (`show_event_badge`), and it is what makes
+ * a channel's join/part churn stop shouting: the counters still exist, the badge
+ * just does not draw for `event`.
+ */
+export function showsEventBadge(): boolean {
+  return live.show_event_badge;
 }

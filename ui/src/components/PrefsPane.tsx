@@ -5,13 +5,25 @@ import type { Key } from '../i18n';
 import type { Probe } from '../api';
 import { missingAt } from '../protocol';
 import type { FeatureName } from '../protocol';
-import { applyDisplayPrefs } from '../displayPrefs';
+import {
+  applyDisplayPrefs,
+  dateFormatOf,
+  setLivePrefs,
+  timeFormatOf,
+} from '../displayPrefs';
 import type { DisplayPrefs } from '../displayPrefs';
 import './network.css';
 
 interface Props {
   server: string;
   token: string;
+  /**
+   * The local half of `strip_formatting`, as a way to move it. The server's key
+   * and this client's `display.format` are one decision with two keepers, so the
+   * toggle writes both: leaving one behind is how the two drift and the next
+   * session seeds the wrong way.
+   */
+  onStripLocal?: (strip: boolean) => void;
 }
 
 /**
@@ -36,7 +48,7 @@ const TTL_LADDER: { seconds: number | null; label: Key }[] = [
   { seconds: 2_592_000, label: 'shell.prefs.ttl.month' },
 ];
 
-export function PrefsPane({ server, token }: Props) {
+export function PrefsPane({ server, token, onStripLocal }: Props) {
   const tr = useT();
   const [ttl, setTtl] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -214,6 +226,99 @@ export function PrefsPane({ server, token }: Props) {
               </label>
             );
           })}
+          {/* The two closed sets, as selects: the server spells the options
+              (`@display_time_formats` / `@display_date_formats`), and a free
+              text box would offer a value the changeset answers `422` to. */}
+          <label className="network-keep">
+            <span>
+              {tr('shell.prefs.look.time')}
+              <span className="settings-note">{tr('shell.prefs.look.time.note')}</span>
+            </span>
+            <select
+              value={timeFormatOf(look.time_format)}
+              onChange={(event) => {
+                const next: DisplayPrefs = { ...look, time_format: event.target.value };
+                write('shell.prefs.look.saved', displayPrefs(server, token, next), (answer) => {
+                  setLook(answer.display_prefs);
+                  setPersisted(answer.persisted);
+                  setLivePrefs(answer.display_prefs);
+                  applyDisplayPrefs(document.documentElement, answer.display_prefs);
+                });
+              }}
+            >
+              <option value="hms">{tr('shell.prefs.look.time.hms')}</option>
+              <option value="hm">{tr('shell.prefs.look.time.hm')}</option>
+            </select>
+          </label>
+
+          <label className="network-keep">
+            <span>
+              {tr('shell.prefs.look.date')}
+              <span className="settings-note">{tr('shell.prefs.look.date.note')}</span>
+            </span>
+            <select
+              value={dateFormatOf(look.date_format)}
+              onChange={(event) => {
+                const next: DisplayPrefs = { ...look, date_format: event.target.value };
+                write('shell.prefs.look.saved', displayPrefs(server, token, next), (answer) => {
+                  setLook(answer.display_prefs);
+                  setPersisted(answer.persisted);
+                  setLivePrefs(answer.display_prefs);
+                  applyDisplayPrefs(document.documentElement, answer.display_prefs);
+                });
+              }}
+            >
+              <option value="auto">{tr('shell.prefs.look.date.auto')}</option>
+              <option value="dmy">{tr('shell.prefs.look.date.dmy')}</option>
+              <option value="mdy">{tr('shell.prefs.look.date.mdy')}</option>
+              <option value="ymd">{tr('shell.prefs.look.date.ymd')}</option>
+            </select>
+          </label>
+
+          <label className="network-keep">
+            <input
+              type="checkbox"
+              checked={look.show_event_badge}
+              onChange={() => {
+                const next: DisplayPrefs = { ...look, show_event_badge: !look.show_event_badge };
+                write('shell.prefs.look.saved', displayPrefs(server, token, next), (answer) => {
+                  setLook(answer.display_prefs);
+                  setPersisted(answer.persisted);
+                  setLivePrefs(answer.display_prefs);
+                  applyDisplayPrefs(document.documentElement, answer.display_prefs);
+                });
+              }}
+            />
+            <span>
+              {tr('shell.prefs.look.events')}
+              <span className="settings-note">{tr('shell.prefs.look.events.note')}</span>
+            </span>
+          </label>
+
+          <label className="network-keep">
+            <input
+              type="checkbox"
+              checked={look.strip_formatting}
+              onChange={() => {
+                const strip = !look.strip_formatting;
+                const next: DisplayPrefs = { ...look, strip_formatting: strip };
+                write('shell.prefs.look.saved', displayPrefs(server, token, next), (answer) => {
+                  setLook(answer.display_prefs);
+                  setPersisted(answer.persisted);
+                  setLivePrefs(answer.display_prefs);
+                  applyDisplayPrefs(document.documentElement, answer.display_prefs);
+                });
+                // Both homes, in the same click: the thread reads the local one,
+                // and a write that left it behind would look like it did nothing.
+                onStripLocal?.(strip);
+              }}
+            />
+            <span>
+              {tr('shell.prefs.look.strip')}
+              <span className="settings-note">{tr('shell.prefs.look.strip.note')}</span>
+            </span>
+          </label>
+
           <p className="settings-note">
             {persisted ? tr('shell.prefs.look.saved.once') : tr('shell.prefs.look.never')}
           </p>

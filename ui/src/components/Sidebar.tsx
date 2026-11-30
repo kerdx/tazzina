@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import type { GrappaWindow } from '../types';
 import { tc, useT } from '../i18n';
+import { showsEventBadge } from '../displayPrefs';
 import { groupByNetwork, orderWindows } from '../settings';
 import { windowActions } from '../windowMenu';
 import { WindowMenu } from './WindowMenu';
@@ -218,7 +219,7 @@ export function Sidebar({
             {window.e2e && <LockIcon size={13} className="row-icon" />}
             {window.muted && <BellOffIcon size={13} className="row-icon" />}
           </span>
-          {window.unread > 0 ? (
+          {window.unread > 0 && (window.severity !== 'event' || showsEventBadge()) ? (
             // `@N` when the server counted mentions (#267): the number a reader
             // acts on, where the total is how much came in. The colour is the
             // server's `severity`, so `mention` and `message` are two inks
