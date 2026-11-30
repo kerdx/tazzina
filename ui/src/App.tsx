@@ -80,6 +80,7 @@ import { parseSlash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
 import { LUSERS_SECTIONS, systemLine } from './systemLine';
+import { lusersTarget } from './lusersTarget';
 import { THEME_KEY, applyTheme, initialTheme, themeMeta } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message, Room } from './types';
@@ -924,11 +925,16 @@ export function App() {
           if (applied.lusers) {
             // Twelve integers do not fit one row, so the snapshot is read as
             // three: who is here, what serves them, and the tallies.
-            const at = lastVerb.current;
-            if (at) {
-              const { counts } = applied.lusers;
+            //
+            // Two arrivals, one answer: a snapshot the reader asked for goes where
+            // they typed it, and the one grappa **pushes at connect** goes to that
+            // network's own window. Without the second half the push had nowhere
+            // to land and was dropped (`lusersTarget.ts`).
+            const { counts, network } = applied.lusers;
+            const to = lusersTarget(lastVerb.current, latest.current.windows, network);
+            if (to !== null) {
               const cards = LUSERS_SECTIONS.map((section) =>
-                answerRow(at.id, `lusers-${section}`, 'lusers', section, { section, counts }),
+                answerRow(to, `lusers-${section}`, 'lusers', section, { section, counts }),
               );
               setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
             }
