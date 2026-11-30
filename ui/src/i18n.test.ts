@@ -42,8 +42,15 @@ describe('catalogs', () => {
   it('leaves no Italian sentence in the English catalogue of the door', () => {
     // `tazzina`, `Token`, `Password` are the same word in both languages; any
     // other identical value is a translation that never happened — which is how
-    // the password field once said «la tua password» in English.
-    const sameWord = new Set(['door.wordmark', 'door.tokenLabel', 'door.passwordLabel']);
+    // the password field once said «la tua password» in English. A placeholder
+    // that is a URL shape says the same thing in both, because neither language
+    // translates `#`.
+    const sameWord = new Set([
+      'door.wordmark',
+      'door.tokenLabel',
+      'door.passwordLabel',
+      'door.sharePlaceholder',
+    ]);
     for (const [key, italian] of Object.entries(door.it)) {
       if (sameWord.has(key)) continue;
       expect((door.en as Record<string, string>)[key], `${key} is still Italian`).not.toBe(italian);

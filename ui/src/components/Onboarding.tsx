@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Display } from '../settings';
 import type { Identity } from '../types';
-import { boot, login, me, probe, totpVerify } from '../api';
+import { boot, login, me, probe, shareConsume, totpVerify } from '../api';
 import type { LoginReply } from '../api';
 import { conversationsFromBoot } from '../boot';
+import { tokenOfLink } from '../share';
 import { topicUserOf } from '../identity';
 import type { Conversation } from '../boot';
 import { t, tc, useT } from '../i18n';
@@ -106,13 +107,20 @@ export function Onboarding({
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The field that stopped the login, named while it is still empty: a caret
   // that jumps is the right ending, but silence is not an answer.
-  const [missing, setMissing] = useState<'address' | 'identifier' | 'secret' | 'code' | null>(null);
+  const [missing, setMissing] = useState<
+    'address' | 'identifier' | 'secret' | 'code' | 'link' | null
+  >(null);
   const [connecting, setConnecting] = useState(false);
   // A TOTP account: the login answered 202 with a challenge, and the door is
   // now asking the second question. Null means the credential step is showing.
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
+  // A share link: the second way in that is not a credential of your own. The
+  // token travels in the URL's **fragment** (`share_token_controller.ex` says
+  // why: a fragment is the one part a browser never sends), so what the reader
+  // pastes is the whole link and `tokenOfLink` takes it apart here.
+  const [link, setLink] = useState('');
   const serverInput = useRef<HTMLInputElement | null>(null);
   // The probe in flight, so the reader can stop it; and two flags it needs to
   // tell a timeout from a cancellation when the rejection arrives.
@@ -135,6 +143,7 @@ export function Onboarding({
   const identifierMissing = missing === 'identifier' && identifier.length === 0;
   const secretMissing = missing === 'secret' && secret.length === 0;
   const codeMissing = missing === 'code' && code.length === 0;
+  const linkMissing = missing === 'link' && tokenOfLink(link) === '';
   const missingText = addressMissing
     ? tr('door.missingAddress')
     : identifierMissing
@@ -143,7 +152,9 @@ export function Onboarding({
         ? tr(credential === 'token' ? 'door.missingToken' : 'door.missingSecret')
         : codeMissing
           ? tr('door.totpMissing')
-          : null;
+          : linkMissing
+            ? tr('door.missingLink')
+            : null;
   // `tr`, not `t`: the module-level language changes one render after this one,
   // and an error left on screen has to flip with the rest of the door.
   const secretBad = problemFrom === 'connect' && problem !== null && isCredentialRefusal(problem);
@@ -324,6 +335,46 @@ export function Onboarding({
       connectTimedOut.current = false;
       connectCancelled.current = false;
       if (connectAbort.current === controller) connectAbort.current = null;
+      setConnecting(false);
+    }
+  }
+
+  /**
+   * A share link, redeemed.
+   *
+   * It is a login without the questions: the link was minted by a session that
+   * had already cleared whatever second factor the identity carries, so there is
+   * no TOTP step here and the answer is the same envelope `login` gives — which
+   * is why it goes through the same `enterWith`. One shot: a link that has
+   * already been redeemed answers `410 share_token_consumed`, and the door shows
+   * the server's words rather than a login form that would ask for a password
+   * the reader does not have.
+   */
+  async function onShareLink() {
+    if (connecting) return;
+    if (normalise(server).length === 0) {
+      setMissing('address');
+      serverInput.current?.focus();
+      return;
+    }
+    const token = tokenOfLink(link);
+    if (token === '') {
+      setMissing('link');
+      return;
+    }
+    setMissing(null);
+    setProblem(null);
+    setConnecting(true);
+    try {
+      const base = normalise(server);
+      const info = await probe(base);
+      const reply = await shareConsume(base, token);
+      setLink('');
+      await enterWith(reply, info, base);
+    } catch (failure) {
+      setProblem(failure);
+      setProblemFrom('connect');
+    } finally {
       setConnecting(false);
     }
   }
@@ -569,6 +620,42 @@ export function Onboarding({
               )}
 
               <div className="door-divider" role="separator" />
+
+              {/* The other way in: not a credential of your own, a link someone
+                  sent. It stays folded — a reader with a password should not have
+                  to read past a second door — and the token it carries comes out
+                  of the URL's fragment, so the field asks for the whole link. */}
+              <details className="door-share">
+                <summary>{tr('door.shareSummary')}</summary>
+                <label className={`field ${linkMissing ? 'is-invalid' : ''}`}>
+                  <span className="field-label">{tr('door.shareLink')}</span>
+                  <div className="input-shell">
+                    <GlobeIcon size={17} className="input-icon" />
+                    <input
+                      id="door-share"
+                      value={link}
+                      aria-invalid={linkMissing || undefined}
+                      onChange={(event) => {
+                        setLink(event.target.value);
+                        if (linkMissing) setMissing(null);
+                      }}
+                      placeholder={tr('door.sharePlaceholder')}
+                      spellCheck={false}
+                      autoComplete="off"
+                      inputMode="url"
+                    />
+                  </div>
+                  <small>{tr('door.shareNote')}</small>
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={connecting}
+                  onClick={() => void onShareLink()}
+                >
+                  {tr('door.shareSubmit')}
+                </button>
+              </details>
 
               {challenge !== null && (
                 <div className="door-totp">

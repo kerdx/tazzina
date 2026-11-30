@@ -120,6 +120,27 @@ async fn totp_verify(
     })
 }
 
+/// `POST /auth/share/consume` — a share link redeemed for a session.
+///
+/// The answer is the **login** envelope, so it is shaped by the same
+/// `login_json` as the other two entrances: no second factor is asked, because
+/// the link was minted by a session that had already cleared one. The token
+/// arrives already extracted from the URL's fragment (`share.ts::tokenOfLink`):
+/// the fragment is the one part of a URL a browser never sends.
+#[tauri::command(rename_all = "snake_case")]
+async fn share_consume(server: String, token: String) -> Result<LoginReply, String> {
+    let rest = client(&server)?;
+    let reply = rest
+        .share_consume(&token)
+        .await
+        .map_err(|error| error.detail())?;
+    let value = login_json(&reply);
+    Ok(LoginReply {
+        token: value["token"].as_str().unwrap_or_default().to_string(),
+        subject: value["subject"].clone(),
+    })
+}
+
 /// Networks, channels and the newest page of each, in one request — the cold
 /// boot that must not fan out per channel.
 #[tauri::command(rename_all = "snake_case")]
@@ -1203,6 +1224,7 @@ pub fn run() {
             probe,
             login,
             totp_verify,
+            share_consume,
             boot,
             send,
             notice,

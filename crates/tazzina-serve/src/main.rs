@@ -527,6 +527,7 @@ async fn main() -> Result<()> {
         .route("/dev/probe", post(probe))
         .route("/dev/login", post(login))
         .route("/dev/totp_verify", post(totp_verify))
+        .route("/dev/share_consume", post(share_consume))
         .route("/dev/boot", post(boot))
         .route("/dev/send", post(send))
         .route("/dev/notice", post(notice))
@@ -625,6 +626,28 @@ async fn totp_verify(Json(args): Json<TotpArgs>) -> Result<Json<Value>, Failure>
         .await
         .map_err(Failure::rest)?;
     Ok(Json(login_json(&reply)))
+}
+
+/// `POST /auth/share/consume` — a share link redeemed for a session.
+///
+/// The answer is the **login** envelope, so it goes out through the same
+/// `login_json` the door's other two entrances use: a client that had to learn a
+/// second shape for sharing would be learning a shape the server does not have.
+/// Unauthenticated, one-shot, and the token comes from the URL's fragment — the
+/// door takes it already extracted (`share.ts::tokenOfLink`).
+async fn share_consume(Json(args): Json<ShareArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?;
+    let reply = rest
+        .share_consume(&args.token)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(login_json(&reply)))
+}
+
+#[derive(Deserialize)]
+struct ShareArgs {
+    server: String,
+    token: String,
 }
 
 async fn boot(Json(args): Json<BootArgs>) -> Result<Json<Boot>, Failure> {

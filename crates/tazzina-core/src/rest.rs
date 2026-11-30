@@ -662,6 +662,30 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `POST /auth/share/consume` — the visitor's half of a share link.
+    ///
+    /// Body `{token}`, answer `{token, subject}`: the **login envelope**, not a
+    /// second hand-rolled copy of it (`share_token_controller.ex`, whose
+    /// `mint_session/3` says so), which is why this decodes into [`Login`]. No
+    /// second factor is asked: the link was minted by a session that had already
+    /// cleared one, so the redeem door is a login without the questions.
+    ///
+    /// Unauthenticated on purpose — the link *is* the credential. The token
+    /// rides the URL **fragment** (`https://<host>/share#<token>`), never a
+    /// query: the fragment is the one part a browser keeps to itself.
+    ///
+    /// One-shot and short-lived. A token already redeemed answers `410
+    /// share_token_consumed`, an expired one `410 share_token_expired`, a forged
+    /// one `401 unauthorized`, a subject row gone `404`, and the per-address
+    /// failure window `429 too_many_attempts` (ten in fifteen minutes, the same
+    /// policy the other credential doors run).
+    pub async fn share_consume(&self, token: &str) -> Result<Login, RestError> {
+        let value = self
+            .post_value("/auth/share/consume", serde_json::json!({ "token": token }))
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// Everything a cold boot needs for unread state, in one request.
     pub async fn me(&self) -> Result<Value, RestError> {
         self.get_value("/me").await

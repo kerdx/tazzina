@@ -84,6 +84,18 @@ export const totpVerify = (
   signal?: AbortSignal,
 ) => call<LoginReply>('totp_verify', { server, challenge_token: challengeToken, code }, signal);
 
+/**
+ * `POST /auth/share/consume` — a share link redeemed for a session.
+ *
+ * The answer is the **login** envelope (`share_token_controller.ex` hands the
+ * verified payload to `AuthJSON.login/1`), so `LoginReply` is the type of both
+ * doors and a client cannot learn a second shape for sharing. No second factor:
+ * the link was minted by a session that had already cleared one. The token comes
+ * from the URL's fragment — `share.ts::tokenOfLink` — and is spent once.
+ */
+export const shareConsume = (server: string, token: string, signal?: AbortSignal) =>
+  call<LoginReply>('share_consume', { server, token }, signal);
+
 /** The answer of `POST /api/uploads`: the link to post, and its slug. */
 export interface UploadReply {
   url: string;
