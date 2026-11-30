@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { splitChannels } from '../channels';
+import { linkHref, linkLabel } from '../links';
+import { ExternalLink } from './ExternalLink';
 
 /**
  * The small subset of message formatting a chat actually shows: bold, italic,
@@ -72,15 +74,14 @@ export function RichText({ text, onChannel }: Props) {
             </code>
           );
         }
-        if (/^https?:\/\//.test(piece)) {
-          const [trailing] = piece.match(/[.,;:!?)]+$/) ?? [''];
-          const href = trailing ? piece.slice(0, -trailing.length) : piece;
+        const href = linkHref(piece);
+        if (href !== null) {
+          // Whatever `linkHref` trimmed was the sentence's punctuation, and it
+          // stays where it was.
           return keyed(
             <>
-              <a href={href} target="_blank" rel="noreferrer noopener">
-                {href.replace(/^https?:\/\//, '')}
-              </a>
-              {trailing}
+              <ExternalLink href={href}>{linkLabel(href)}</ExternalLink>
+              {piece.slice(href.length)}
             </>,
             index,
           );

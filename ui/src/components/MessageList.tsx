@@ -7,6 +7,7 @@ import { WhoisCard } from './WhoisCard';
 import { Avatar, authorColor } from './Avatar';
 import { ArrowDownIcon, CopyIcon, FileIcon, LockIcon, ReplyIcon } from './Icons';
 import { RichText } from './RichText';
+import { ExternalLink } from './ExternalLink';
 import { attachmentOf, uploadLinksOf } from '../upload';
 
 interface Props {
@@ -279,8 +280,8 @@ function AttachmentView({
     );
   if (!url) return body;
   return (
-    <a href={url} target="_blank" rel="noreferrer noopener" className="attachment-link">
+    <ExternalLink href={url} className="attachment-link">
       {body}
-    </a>
+    </ExternalLink>
   );
 }

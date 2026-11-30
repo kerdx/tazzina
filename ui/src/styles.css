@@ -3448,3 +3448,16 @@ kbd {
     max-width: 84%;
   }
 }
+
+/* A link in the topic reads like a link in the thread. The bubble scoped that
+   rule to `.bubble-text`, and the header has no bubble, so it says so itself —
+   otherwise the browser's default blue would be the one raw colour in a palette
+   that measures every other ink. */
+.chat-head-title a {
+  color: var(--accent-ink);
+  text-decoration: none;
+}
+
+.chat-head-title a:hover {
+  text-decoration: underline;
+}

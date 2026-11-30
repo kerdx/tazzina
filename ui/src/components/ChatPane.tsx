@@ -16,6 +16,7 @@ import {
   UsersIcon,
 } from './Icons';
 import { MessageList } from './MessageList';
+import { RichText } from './RichText';
 import { complete } from '../complete';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
@@ -143,17 +144,15 @@ export function ChatPane({
       ? tr('list.members.one', { n: members })
       : tr('list.members.other', { n: members });
   // Canale: il sottotitolo porta numero di utenti e topic insieme, di fianco al
-  // nome in cima alla finestra. Il topic è un assaggio: tronca con l'ellissi e
+  // nome in cima alla finestra. Il topic è un'assaggio: tronca con l'ellissi e
   // l'hover (title) dà il testo intero con chi l'ha impostato e quando.
-  const topicSnippet =
-    window.topic === undefined || window.topic === '' ? null : window.topic;
-  const subtitle = isChannel
-    ? [membersLabel, topicSnippet ?? (window.topic === '' ? tr('list.topicNone') : null)]
-        .filter((part) => part !== null)
-        .join(' · ')
-    : `${window.network}${window.e2e ? ` · ${tr('list.encrypted')}` : ''}${
-        window.presence === 'online' ? ` · ${tr('list.online')}` : ''
-      }`;
+  //
+  // Il topic è testo che qualcuno ha scritto, quindi si legge come il thread: un
+  // `#canale` dentro è un canale (col suo menu) e un URL è un link. Il numero di
+  // membri no: quello lo calcola il client.
+  const dmSubtitle = `${window.network}${window.e2e ? ` · ${tr('list.encrypted')}` : ''}${
+    window.presence === 'online' ? ` · ${tr('list.online')}` : ''
+  }`;
   // What the wire said about the topic, and when it said it: a topic read from
   // the last session is worth showing, but not worth pretending to be current.
   const topicNote =
@@ -185,7 +184,22 @@ export function ChatPane({
             {window.e2e && <LockIcon size={14} className="title-icon" />}
             {window.muted && <BellOffIcon size={14} className="title-icon" />}
           </h2>
-          <p title={isChannel ? topicTitle : undefined}>{subtitle}</p>
+          <p title={isChannel ? topicTitle : undefined}>
+            {isChannel ? (
+              <>
+                {membersLabel}
+                {window.topic === '' && ` · ${tr('list.topicNone')}`}
+                {window.topic ? (
+                  <>
+                    {' · '}
+                    <RichText text={window.topic} onChannel={onChannel} />
+                  </>
+                ) : null}
+              </>
+            ) : (
+              dmSubtitle
+            )}
+          </p>
         </div>
         <button
           className={`icon-button ${search !== null ? 'is-on' : ''}`}
