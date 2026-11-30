@@ -29,6 +29,7 @@ export type PreferenceId =
   | 'perform'
   | 'vhost'
   | 'aliases'
+  | 'prefs'
   | 'format';
 export type PreferenceGroupId =
   | 'look'
@@ -91,6 +92,7 @@ export interface Preference {
     | 'perform'
     | 'vhost'
     | 'aliases'
+    | 'prefs'
   | 'format';
   label: Key;
   note?: Key;
@@ -255,6 +257,16 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.aliases',
     note: 'shell.pref.aliases.note',
     icon: 'list',
+  },
+  {
+    // The account's own switches on the server — where they outlive this tab and
+    // follow the identity to another device.
+    id: 'prefs',
+    group: 'connection',
+    kind: 'prefs',
+    label: 'shell.pref.prefs',
+    note: 'shell.pref.prefs.note',
+    icon: 'server',
   },
   {
     id: 'servers',

@@ -542,6 +542,62 @@ async fn aliases(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
+/// The three per-identity switches of `/me/settings/*` a client can act on: the
+/// upload TTL, the pre-upload confirm, and the peer-profile opt-in.
+///
+/// One command with a `kind`, like the network's own writes. The read/write split
+/// follows the body: for the two booleans an absent key **reads** and a present
+/// one writes; for the TTL an absent key reads, `null` clears back to the host's
+/// default and a number pins it — so that field is a raw `Value` here and not an
+/// `Option<u32>`, because «absent» and «null» are different requests.
+#[tauri::command(rename_all = "snake_case")]
+async fn prefs(
+    server: String,
+    token: String,
+    kind: String,
+    upload_ttl_seconds: Option<Value>,
+    show_peer_profiles: Option<bool>,
+    upload_confirm_enabled: Option<bool>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    match kind.as_str() {
+        "ttl" => {
+            let answer = match upload_ttl_seconds {
+                None => rest.upload_ttl().await,
+                Some(Value::Null) => rest.upload_ttl_set(None).await,
+                Some(value) => {
+                    let seconds = value
+                        .as_u64()
+                        .and_then(|count| u32::try_from(count).ok())
+                        .ok_or("upload_ttl_seconds is a positive integer or null")?;
+                    rest.upload_ttl_set(Some(seconds)).await
+                }
+            }
+            .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "peer_profiles" => {
+            let answer = match show_peer_profiles {
+                None => rest.peer_profiles().await,
+                Some(enabled) => rest.peer_profiles_set(enabled).await,
+            }
+            .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        "upload_confirm" => {
+            let answer = match upload_confirm_enabled {
+                None => rest.upload_confirm().await,
+                Some(enabled) => rest.upload_confirm_set(enabled).await,
+            }
+            .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
+        other => Err(format!(
+            "unknown prefs kind `{other}`: ttl, peer_profiles or upload_confirm"
+        )),
+    }
+}
+
 /// `GET /me/settings/vhost`, and the `PUT` beside it when `selection` is set:
 /// what this identity may bind, and what it chose. Not per network — a vhost is
 /// a property of the subject, and `Some([])` is «nessuno», a real choice.
@@ -792,6 +848,37 @@ async fn socket_start(
     Ok(())
 }
 
+/// One frame as the line the reducer reads: the reply-or-frame word, the topic
+/// it rode, and the payload untouched.
+fn frame_line(frame: Frame) -> String {
+    let kind = if frame.reply().is_some() { "reply" } else { "frame" };
+    json!({
+        "type": kind,
+        "topic": frame.topic,
+        "event": frame.event,
+        "payload": frame.payload,
+        "ref": frame.reference,
+    })
+    .to_string()
+}
+
+/// The most frames one channel crossing carries. A bound, so one wakeup hands
+/// the webview a bounded string and a long replay arrives as a few crossings
+/// instead of one of any size.
+const BATCH_LIMIT: usize = 128;
+
+/// Many lines as one message: `[line,line,…]` is what the socket on the other
+/// side unfolds, so the webview wakes once per crossing instead of once per
+/// frame. A lone line keeps the shape it has always had — the array is a
+/// batch, not a new envelope every frame now travels in.
+fn batch_payload(lines: &mut Vec<String>) -> String {
+    if lines.len() == 1 {
+        lines.pop().expect("one line is one line")
+    } else {
+        format!("[{}]", lines.join(","))
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn relay(
     user: &str,
@@ -856,15 +943,28 @@ async fn relay(
             }
             frame = ws::next_frame(&mut frames) => {
                 let Some(Ok(frame)) = frame else { return Ended::Socket };
-                let kind = if frame.reply().is_some() { "reply" } else { "frame" };
-                let line = json!({
-                    "type": kind,
-                    "topic": frame.topic,
-                    "event": frame.event,
-                    "payload": frame.payload,
-                    "ref": frame.reference,
-                });
-                if on_line.send(line.to_string()).is_err() {
+                let mut lines = vec![frame_line(frame)];
+                // One crossing per wakeup, not one per frame: a replay can
+                // hold hundreds of rows that all arrived while the reader was
+                // not looking, and each of them used to cost the webview a
+                // wake and a `JSON.parse`. Only frames already sitting in the
+                // socket's buffer are taken — the zero timeout never waits, so
+                // a lone row still travels alone and nothing gains latency.
+                while lines.len() < BATCH_LIMIT {
+                    match tokio::time::timeout(Duration::ZERO, ws::next_frame(&mut frames)).await {
+                        Ok(Some(Ok(frame))) => lines.push(frame_line(frame)),
+                        Ok(_) => {
+                            // The socket ended or broke with lines unsent: say
+                            // them, then end the run as the lone frame did.
+                            if on_line.send(batch_payload(&mut lines)).is_err() {
+                                return Ended::Session;
+                            }
+                            return Ended::Socket;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                if on_line.send(batch_payload(&mut lines)).is_err() {
                     return Ended::Session;
                 }
             }
@@ -1237,6 +1337,15 @@ pub fn run() {
                 }
             }
         })
+        // The window is born hidden (`tauri.conf.json`) and shows itself when
+        // the webview has actually drawn a page: a window that appears before
+        // its content does is a white rectangle the reader cannot act on, and
+        // the first thing this app ever draws is the door.
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                let _ = webview.window().show();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             probe,
             login,
@@ -1267,6 +1376,7 @@ pub fn run() {
             perform,
             vhost,
             aliases,
+            prefs,
             network,
             networks,
             avatar,
@@ -1411,5 +1521,28 @@ mod dialing {
         assert_eq!(backoff(5), Duration::from_millis(15_000));
         assert_eq!(backoff(31), Duration::from_millis(15_000));
         assert_eq!(backoff(u32::MAX), Duration::from_millis(15_000));
+    }
+}
+
+#[cfg(test)]
+mod batches {
+    use super::batch_payload;
+
+    /// One crossing carries what the socket's buffer held. A lone line keeps
+    /// its own shape — every existing reader of the channel is a reader of one
+    /// line — and a batch is an array of those same lines, not a new envelope.
+    #[test]
+    fn a_lone_line_keeps_the_shape_it_always_had() {
+        let mut lines = vec!["{\"type\":\"frame\",\"event\":\"a\"}".to_string()];
+        assert_eq!(
+            batch_payload(&mut lines),
+            "{\"type\":\"frame\",\"event\":\"a\"}"
+        );
+    }
+
+    #[test]
+    fn many_lines_become_one_array_in_one_crossing() {
+        let mut lines = vec!["{\"a\":1}".to_string(), "{\"b\":2}".to_string()];
+        assert_eq!(batch_payload(&mut lines), "[{\"a\":1},{\"b\":2}]");
     }
 }

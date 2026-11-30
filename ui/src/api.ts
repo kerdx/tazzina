@@ -223,6 +223,58 @@ export const aliasesSave = (server: string, token: string, map: Record<string, s
   call<AliasMap>('aliases', { server, token, aliases: map });
 
 /**
+ * The three per-identity switches of `/me/settings/*` a client can act on.
+ *
+ * All three ride one door with a `kind`, because they are one family of small
+ * typed settings. Each read answers its own envelope, and the write returns the
+ * stored value — never an echo of what was asked.
+ */
+export interface UploadTtl {
+  /** `null` is the sentinel «use the host's default», not «unknown». */
+  upload_ttl_seconds: number | null;
+}
+
+export interface ShowPeerProfiles {
+  show_peer_profiles: boolean;
+}
+
+export interface UploadConfirm {
+  upload_confirm_enabled: boolean;
+}
+
+/**
+ * `GET /me/settings/upload-ttl-seconds`, and the `PUT` beside it when `seconds`
+ * is given — `null` clears back to the host's default, a number pins it.
+ *
+ * A positive integer up to a year; anything else (0 included) is a `422`.
+ */
+export const uploadTtl = (server: string, token: string, seconds?: number | null) =>
+  call<UploadTtl>('prefs', {
+    server,
+    token,
+    kind: 'ttl',
+    ...(seconds === undefined ? {} : { upload_ttl_seconds: seconds }),
+  });
+
+/** `GET/PUT /me/settings/show-peer-profiles` — takes effect at the next respawn. */
+export const peerProfiles = (server: string, token: string, enabled?: boolean) =>
+  call<ShowPeerProfiles>('prefs', {
+    server,
+    token,
+    kind: 'peer_profiles',
+    ...(enabled === undefined ? {} : { show_peer_profiles: enabled }),
+  });
+
+/** `GET/PUT /me/settings/upload-confirm-enabled` — read at the next upload. */
+export const uploadConfirm = (server: string, token: string, enabled?: boolean) =>
+  call<UploadConfirm>('prefs', {
+    server,
+    token,
+    kind: 'upload_confirm',
+    ...(enabled === undefined ? {} : { upload_confirm_enabled: enabled }),
+  });
+
+/**
  * One `(subject, network)` credential, as `credential_to_json/1` renders it.
  *
  * The same row `/boot` is built from, which is why every settings write answers

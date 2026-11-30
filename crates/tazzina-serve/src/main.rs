@@ -198,6 +198,78 @@ async fn aliases(Json(args): Json<AliasArgs>) -> Result<Json<Value>, Failure> {
     ))
 }
 
+/// The three per-identity switches of `/me/settings/*` a client can act on: the
+/// upload TTL, the pre-upload confirm, and the peer-profile opt-in.
+///
+/// One door with a `kind`, like the network's own writes, because they are one
+/// family of small typed settings. The read/write split follows the body: for the
+/// two booleans an absent key **reads** and a present one writes; for the TTL an
+/// absent key reads, `null` clears back to the host's default and a number pins
+/// it — which is why that field is a raw `Value` here and not an `Option<u32>`:
+/// «absent» and «null» are different requests.
+async fn prefs(Json(args): Json<PrefsArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    // Each arm answers its own typed struct, so each one is serialised where it
+    // is produced: one `Value` at the end, and no arm has to know the others.
+    let reply = match args.kind.as_str() {
+        "ttl" => {
+            let answer = match args.upload_ttl_seconds {
+                None => rest.upload_ttl().await,
+                Some(Value::Null) => rest.upload_ttl_set(None).await,
+                Some(value) => {
+                    let seconds = value
+                        .as_u64()
+                        .and_then(|count| u32::try_from(count).ok())
+                        .ok_or_else(|| {
+                            Failure::blunt("upload_ttl_seconds is a positive integer or null".into())
+                        })?;
+                    rest.upload_ttl_set(Some(seconds)).await
+                }
+            }
+            .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "peer_profiles" => {
+            let answer = match args.show_peer_profiles {
+                None => rest.peer_profiles().await,
+                Some(enabled) => rest.peer_profiles_set(enabled).await,
+            }
+            .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "upload_confirm" => {
+            let answer = match args.upload_confirm_enabled {
+                None => rest.upload_confirm().await,
+                Some(enabled) => rest.upload_confirm_set(enabled).await,
+            }
+            .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        other => {
+            return Err(Failure::blunt(format!(
+                "unknown prefs kind `{other}`: ttl, peer_profiles or upload_confirm"
+            )))
+        }
+    }
+    .map_err(|error| Failure::blunt(error.to_string()))?;
+    Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+struct PrefsArgs {
+    server: String,
+    token: String,
+    /// `ttl`, `peer_profiles` or `upload_confirm`.
+    kind: String,
+    /// Absent reads; `null` clears to the host's default; a number pins it.
+    #[serde(default)]
+    upload_ttl_seconds: Option<Value>,
+    #[serde(default)]
+    show_peer_profiles: Option<bool>,
+    #[serde(default)]
+    upload_confirm_enabled: Option<bool>,
+}
+
 /// `GET /networks` — the rows the settings screen opens on: identity, profile,
 /// keepnick and connection state of every network this subject holds.
 async fn networks(Json(args): Json<NetworksArgs>) -> Result<Json<Value>, Failure> {
@@ -555,6 +627,7 @@ async fn main() -> Result<()> {
         .route("/dev/perform", post(perform))
         .route("/dev/vhost", post(vhost))
         .route("/dev/aliases", post(aliases))
+        .route("/dev/prefs", post(prefs))
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))

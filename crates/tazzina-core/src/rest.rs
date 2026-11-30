@@ -384,6 +384,31 @@ pub struct ServerPass {
     pub server_pass_set: bool,
 }
 
+/// `GET/PUT /me/settings/upload-ttl-seconds` — `{upload_ttl_seconds}`.
+///
+/// `None` is not «unknown»: it is the sentinel that means «the host's default»,
+/// and it travels as a JSON `null` in both directions.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UploadTtl {
+    #[serde(default)]
+    pub upload_ttl_seconds: Option<u32>,
+}
+
+/// `GET/PUT /me/settings/show-peer-profiles` — one switch, and the server's own
+/// default is `false`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ShowPeerProfiles {
+    #[serde(default)]
+    pub show_peer_profiles: bool,
+}
+
+/// `GET/PUT /me/settings/upload-confirm-enabled` — one switch, default `false`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UploadConfirm {
+    #[serde(default)]
+    pub upload_confirm_enabled: bool,
+}
+
 /// The two fields `PUT …/perform` accepts. Separate from [`Perform`] because a
 /// secret is write-only: `oper_pass` goes out and never comes back, and `None`
 /// means "leave the stored one alone" while `Some("")` means "clear it".
@@ -1038,6 +1063,77 @@ impl Rest {
             escape_path(target)
         );
         self.delete_value(&path).await.map(|_| ())
+    }
+
+    /// `GET /me/settings/upload-ttl-seconds` — how long this identity wants its
+    /// uploads to live, in seconds.
+    ///
+    /// `null` is a **value here, not an absence**: it means «use the host's
+    /// default», and the server round-trips it as such (`user_settings_json.ex`
+    /// calls it the absence-of-preference sentinel). A client that turned `null`
+    /// into a number would quietly pin the account to a TTL nobody chose.
+    pub async fn upload_ttl(&self) -> Result<UploadTtl, RestError> {
+        let value = self.get_value("/me/settings/upload-ttl-seconds").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /me/settings/upload-ttl-seconds` — `None` clears back to the host's
+    /// default, `Some(seconds)` pins it.
+    ///
+    /// The server takes a positive integer up to a year (31 536 000) and answers
+    /// `422 field_errors.upload_ttl_seconds` to anything else — `0` included.
+    pub async fn upload_ttl_set(&self, seconds: Option<u32>) -> Result<UploadTtl, RestError> {
+        let value = self
+            .put_value(
+                "/me/settings/upload-ttl-seconds",
+                serde_json::json!({ "upload_ttl_seconds": seconds }),
+            )
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /me/settings/show-peer-profiles` — whether grappa may ask **other**
+    /// people for their CTCP USERINFO profile.
+    ///
+    /// Off by default, and it takes effect at the session's next (re)spawn: the
+    /// switch is on what the bouncer does upstream, not on what a client draws.
+    pub async fn peer_profiles(&self) -> Result<ShowPeerProfiles, RestError> {
+        let value = self.get_value("/me/settings/show-peer-profiles").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /me/settings/show-peer-profiles` — `{"show_peer_profiles": bool}`.
+    pub async fn peer_profiles_set(&self, enabled: bool) -> Result<ShowPeerProfiles, RestError> {
+        let value = self
+            .put_value(
+                "/me/settings/show-peer-profiles",
+                serde_json::json!({ "show_peer_profiles": enabled }),
+            )
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /me/settings/upload-confirm-enabled` — whether an upload asks before
+    /// it leaves the device.
+    ///
+    /// Off by default, and read by the client **at upload time**: a flip takes
+    /// effect on the next upload with no session involvement.
+    pub async fn upload_confirm(&self) -> Result<UploadConfirm, RestError> {
+        let value = self
+            .get_value("/me/settings/upload-confirm-enabled")
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /me/settings/upload-confirm-enabled` — `{"upload_confirm_enabled": bool}`.
+    pub async fn upload_confirm_set(&self, enabled: bool) -> Result<UploadConfirm, RestError> {
+        let value = self
+            .put_value(
+                "/me/settings/upload-confirm-enabled",
+                serde_json::json!({ "upload_confirm_enabled": enabled }),
+            )
+            .await?;
+        Ok(serde_json::from_value(value)?)
     }
 
     /// `GET /me/settings/aliases` — the command aliases of this identity.

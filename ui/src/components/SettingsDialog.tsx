@@ -13,6 +13,7 @@ import { IgnoreList } from './IgnoreList';
 import { AliasList } from './AliasList';
 import { PerformList } from './PerformList';
 import { NetworkPane } from './NetworkPane';
+import { PrefsPane } from './PrefsPane';
 import { VhostList } from './VhostList';
 import type { Theme } from '../theme';
 import type { WatchState } from '../watch';
@@ -246,6 +247,16 @@ export function SettingsDialog({
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.perform.away')}</p>
+                  )
+                ) : preference.kind === 'prefs' ? (
+                  // The account's settings on the server: read when the page
+                  // opens, written one at a time, and each answer is the stored
+                  // value. Two of the three only take effect later, and the pane
+                  // says so rather than pretending the switch is instant.
+                  session ? (
+                    <PrefsPane server={session.server} token={session.token} />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.prefs.away')}</p>
                   )
                 ) : preference.kind === 'aliases' ? (
                   // REST, and the whole identity's map: the expansion itself is
