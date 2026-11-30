@@ -8,16 +8,18 @@ import type { ReactNode } from 'react';
 interface Props {
   size?: number;
   className?: string;
+  /** `currentColor` fills the shape: one icon in the set is a solid mark. */
+  fill?: string;
 }
 
-function Frame({ children, size = 20, className }: Props & { children: ReactNode }) {
+function Frame({ children, size = 20, className, fill = 'none' }: Props & { children: ReactNode }) {
   return (
     <svg
       className={className}
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={fill}
       stroke="currentColor"
       strokeWidth={1.6}
       strokeLinecap="round"
@@ -138,6 +140,13 @@ export const PinIcon = (p: Props) => (
   <Frame {...p}>
     <path d="M9 4h6l-1 5 3.2 3.2H6.8L10 9 9 4Z" />
     <path d="M12 12.2V20" />
+  </Frame>
+);
+
+/** What the server recommends: a five-point star, closed so it fills at small sizes. */
+export const StarIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="m12 3.6 2.55 5.17 5.7.83-4.13 4.03.98 5.68L12 16.63 6.9 19.31l.98-5.68L3.75 9.6l5.7-.83L12 3.6Z" />
   </Frame>
 );
 

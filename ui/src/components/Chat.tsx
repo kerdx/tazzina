@@ -89,8 +89,8 @@ interface Props {
   /** Read a window's member list again. */
   onRefreshMembers: (window: GrappaWindow) => void;
   onRead: (window: GrappaWindow) => void;
-  /** Opens the channel directory of the network in view. */
-  onDirectory: () => void;
+  /** Opens the channel directory of one network — the row that asked knows which. */
+  onDirectory: (network: string) => void;
   /** Opens the archive of the network in view. */
   onArchive: () => void;
   onLoadOlder: (window: GrappaWindow) => void;
@@ -301,15 +301,6 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewport]);
 
-  const lastSaid = useMemo(() => {
-    const map = new Map<string, Message>();
-    for (const message of messages) {
-      if (message.kind === 'system') continue;
-      map.set(message.windowId, message);
-    }
-    return map;
-  }, [messages]);
-
   return (
     <div className="app">
       <TopBar
@@ -349,9 +340,7 @@ export function Chat({
           onQuery={setQuery}
           network={network}
           onNetwork={setNetwork}
-          lastSaid={lastSaid}
           searchRef={searchRef}
-          nick={identity.nick}
           order={display.order}
           layout={display.layout}
           onCommand={(window, command) => onSend(window, command)}

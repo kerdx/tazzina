@@ -344,19 +344,27 @@ kbd {
 
 /* ------------------------------------------------------- directory dei canali */
 
-.dir-panel {
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
+/* The panel keeps the size `.settings-panel` gives it — 880×620 — because that is
+ * the box this app opens dialogs in, and a directory that filled the window read
+ * as a second window. What it does *not* keep is the two-column body: see
+ * `.settings-body.dir-body` below, which is why these selectors are compounded at
+ * all (every `.settings-*` rule sits lower in this file and wins at equal
+ * specificity). */
 
-.dir-head {
+.settings-head.dir-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  /* No wrap: the header is three things — title, search, close — and a search
+     that falls to a second line moves under the pointer between two clicks. */
+  flex-wrap: nowrap;
 }
 
-.dir-head h2 {
+.settings-head.dir-head h2 {
   margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dir-networks {
@@ -386,12 +394,22 @@ kbd {
   border-radius: var(--radius-md);
   padding: 4px var(--space-2);
   font-size: var(--font-12);
+  flex: 0 1 280px;
   min-width: 140px;
 }
 
-.dir-body {
+/* `.settings-body` is the settings dialog's two columns — a 200px rail and the
+ * pane beside it. This body borrows the panel and the scroll, not that grid: a
+ * directory is one column, and inheriting the rail put the featured heading in a
+ * 200px box and the rows of the list in the other, one child per column. The
+ * compound selector is the point: `.settings-body` comes later in the file. */
+.settings-body.dir-body {
+  display: block;
   overflow-y: auto;
-  padding: var(--space-2) var(--space-3);
+  /* On a full-window panel the list cannot start at the very edge: 16px is the
+     frame the rows breathe in, and each row keeps its own 8px so a hover reads as
+     a card and not as a band painted to the border. */
+  padding: var(--space-2) var(--space-4) var(--space-4);
 }
 
 .dir-section {
@@ -399,7 +417,11 @@ kbd {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-tertiary);
-  margin: var(--space-2) 0 var(--space-1);
+  margin: var(--space-3) var(--space-2) var(--space-1);
+}
+
+.dir-section:first-child {
+  margin-top: var(--space-1);
 }
 
 .dir-rows {
@@ -408,29 +430,73 @@ kbd {
   padding: 0;
   display: flex;
   flex-direction: column;
+  gap: 1px;
 }
 
+/* One channel is two lines and one button.
+ *
+ * It used to be one line — the name and its topic squeezed together, the count,
+ * then a filled primary button — and a directory of sixty rows of that reads as a
+ * wall of blue with the topics truncated to nothing. The topic is what tells
+ * channels with the same name apart, so it gets its own line. */
 .dir-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border-radius: var(--radius-md);
+}
+
+.dir-row:hover {
+  background: var(--surface-hover);
+}
+
+/* The name owns the whole width up to the button: the count went down beside the
+ * topic, where it reads as part of the sentence about that channel instead of
+ * standing between the name and the one control the row has. */
+.dir-row-main {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dir-row-sub {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) 0;
-  border-bottom: 1px solid var(--divider);
+  min-width: 0;
 }
 
-.dir-row-main {
+/* The name on its line, with the server's own opinion in front of it when there is
+ * one: a star, in the accent, small enough to sit on the baseline of an 13px name
+ * without moving it. */
+.dir-row-title {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
+}
+
+/* A badge, not a hint: the star is filled, sits in an accent pill and is as tall as
+ * the name's line, so «which of these does the server recommend» is answered by a
+ * glance and not by reading. */
+.dir-row-star {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 .dir-row-name {
   font-size: var(--font-13);
   font-weight: 600;
   color: var(--text-primary);
-  flex: none;
+  min-width: 0;
 }
 
 .dir-row-topic {
@@ -444,19 +510,47 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  /* Always on the right end of the lower line: with a topic it follows the topic,
+     without one it would otherwise drop under the name and look like a different
+     kind of row. `auto` is what puts every count on the same edge. */
+  margin-left: auto;
   font-size: var(--font-11);
+  font-variant-numeric: tabular-nums;
   color: var(--text-tertiary);
   flex: none;
 }
 
+/* Entering a channel is the one thing a row does, so it keeps a ring — but it is
+   a quiet pill, not the accent fill of a primary action repeated sixty times. */
 .dir-join {
   flex: none;
-  padding: 3px var(--space-2);
+  padding: 3px var(--space-3);
+  border: 1px solid var(--divider-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--accent-ink);
   font-size: var(--font-12);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    color var(--fast) var(--ease),
+    background var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
+}
+
+.dir-join:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+.dir-join:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .dir-join:disabled {
-  opacity: 0.55;
+  color: var(--text-tertiary);
+  border-color: var(--divider);
   cursor: default;
 }
 
@@ -471,19 +565,49 @@ kbd {
   color: var(--danger);
 }
 
-.dir-foot {
+.settings-foot.dir-foot {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
-.dir-foot span {
+.settings-foot.dir-foot span {
   margin-right: auto;
+}
+
+/* The same height and radius as the primary beside it: two buttons on one
+   baseline, one of them the ordinary one. */
+.settings-foot.dir-foot .btn-quiet {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-13);
+  font-weight: 600;
 }
 
 .dir-open {
   flex: none;
 }
+
+/* The tab row and the one button that belongs to it: the directory of the tab
+ * that is on. It lives outside the `role="tablist"` because a tablist may hold
+ * tabs and nothing else. */
+.folders-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.folders-row .folders {
+  grid-column: auto;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The glyph that opens a network's channel list is styled with the name button it
+ * sits beside — see `.network-door` further down, where the two share a shape. */
 
 /* ------------------------------------------------------------- impostazioni */
 
@@ -887,28 +1011,6 @@ kbd {
   opacity: 0.72;
 }
 
-.chat-row[data-state] .chat-row-name::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-tertiary);
-}
-
-.chat-row[data-state='pending'] .chat-row-name::before {
-  background: var(--warning);
-}
-
-.chat-row[data-state='invited'] .chat-row-name::before {
-  background: var(--accent-ink);
-}
-
-.chat-row[data-state='failed'] .chat-row-name::before,
-.chat-row[data-state='kicked'] .chat-row-name::before {
-  background: var(--danger-ink);
-}
-
 .list-label {
   padding: var(--space-2) var(--space-2) 3px;
   font-size: var(--font-11);
@@ -916,6 +1018,92 @@ kbd {
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--text-tertiary);
+}
+
+/* The heading of a network in the grouped list. Same label, one step more
+ * presence — a hairline under it and the secondary ink — because it is a place in
+ * the list, not a caption over it. The count in parentheses is the channels
+ * below, which is the number a reader is asking for; the unread total keeps to
+ * the far edge, where the badges are. */
+.network-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: var(--space-3) var(--space-2) 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--divider);
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.network-name {
+  letter-spacing: 0.05em;
+}
+
+/* Two doors on the heading, and they look like it: the same chrome on both, side
+ * by side. The left one carries the network's name and opens the window the
+ * network keeps for itself — what the server says, as lines. The right one is the
+ * glyph that opens its list of channels. One silhouette, two jobs. */
+.network-door,
+.network-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--divider);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition:
+    color var(--fast) var(--ease),
+    background var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
+}
+
+.network-door:hover,
+.network-dir:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.network-door:focus-visible,
+.network-dir:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.network-door .network-name {
+  color: inherit;
+}
+
+.network-door .network-count {
+  color: inherit;
+  opacity: 0.8;
+}
+
+/* The glyph is a square of the same height: one button with a name, one button
+ * with an icon, both the same shape. */
+.network-dir {
+  width: 22px;
+  padding: 0;
+}
+
+.network-count {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-tertiary);
+  text-transform: none;
+}
+
+.network-label .folder-count {
+  margin-left: auto;
 }
 
 /* In the grouped layout the heading is the only thing that says which network a
@@ -1137,9 +1325,9 @@ kbd {
   width: 100%;
   min-width: 0;
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-columns: 6px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   height: var(--row);
   padding: 0 var(--space-2);
   border-radius: var(--radius-md);
@@ -1171,22 +1359,12 @@ kbd {
   font-weight: 700;
 }
 
-.chat-row.has-unread .chat-row-preview {
-  color: var(--text-primary);
-}
-
 /* Same ring as the member list, inset because the row is a rounded box. The list
    is a `listbox` and is walked with the arrow keys, so this is the only thing
    that says where the keyboard is. */
 .chat-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-.chat-row-main {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
 }
 
 .chat-row-head {
@@ -1205,8 +1383,7 @@ kbd {
    window that has a menu pays for it: a direct message has no PART and no
    actions, and its own 20px of dead space would put its time further from the
    edge than its neighbours'. */
-.chat-row.has-menu .chat-row-head,
-.chat-row.has-menu .chat-row-sub {
+.chat-row.has-menu .chat-row-head {
   padding-right: 20px;
 }
 
@@ -1247,13 +1424,52 @@ kbd {
   letter-spacing: -0.005em;
 }
 
+/* The whole left edge of the list is one dot and a name. It replaced a 30px
+ * monogram, which spelled the same two letters for #tazzina and #tavolo and
+ * spent forty pixels of a two-hundred-pixel column saying so. The dot is not
+ * decoration: it is the presence of a conversation, the state of a channel, and
+ * it takes the accent when there is something to read. */
+.chat-row-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  justify-self: center;
+}
+
+.chat-row-dot[data-unread='yes'] {
+  background: var(--accent-ink);
+}
+
+.chat-row-dot[data-presence='online'] {
+  background: var(--success);
+}
+
+.chat-row-dot[data-presence='offline'] {
+  background: var(--text-tertiary);
+}
+
+.chat-row-dot[data-state='pending'] {
+  background: var(--warning);
+}
+
+.chat-row-dot[data-state='invited'] {
+  background: var(--accent-ink);
+}
+
+.chat-row-dot[data-state='failed'],
+.chat-row-dot[data-state='kicked'] {
+  background: var(--danger-ink);
+}
+
+.chat-row-dot[data-state='left'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--text-tertiary);
+}
+
 .row-icon {
   color: var(--text-tertiary);
   flex: none;
-}
-
-.row-icon-end {
-  margin-left: auto;
 }
 
 .chat-row-time {
@@ -1294,27 +1510,6 @@ kbd {
 .chat-row-state[data-state='failed'],
 .chat-row-state[data-state='kicked'] {
   color: var(--danger-ink);
-}
-
-.chat-row-sub {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.chat-row-preview {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--font-12);
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.own-prefix {
-  color: var(--text-tertiary);
 }
 
 .unread {
@@ -1641,6 +1836,38 @@ kbd {
   background: color-mix(in srgb, var(--surface) 55%, transparent);
 }
 
+/* What the server says — or what a client answers it — is not a line somebody in
+ * the channel said. A bubble is a claim about who is talking, and the one shape
+ * this list must not wear is the shape of the people in it. */
+.notice-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: var(--bubble-gap);
+  padding: 0 var(--space-1);
+  font-size: var(--font-13);
+  color: var(--text-secondary);
+}
+
+.notice-author {
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice-time {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--font-11);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
 .unread-divider {
   display: flex;
   align-items: center;
@@ -1768,7 +1995,19 @@ kbd {
   display: block;
 }
 
+/* Text and clock on one line, as two boxes side by side: the clock takes its
+ * width from the bubble, never from the sentence — a float over the first line
+ * made «ciao the-linux-nerd» wrap at the hyphen, because a browser may break
+ * there and the float had left it four characters. */
+.bubble-line {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
 .bubble-text {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--font-14);
   line-height: var(--leading-body);
   white-space: pre-wrap;
@@ -1816,8 +2055,8 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  float: right;
-  margin: 3px 0 -3px var(--space-2);
+  flex: none;
+  margin: 0;
   font-size: var(--font-11);
   color: var(--text-tertiary);
   -webkit-user-select: none;
@@ -3574,4 +3813,58 @@ kbd {
 
 .chat-head-title a:hover {
   text-decoration: underline;
+}
+
+/* ------------------------------------------------------------- the last net */
+
+/* A crash used to leave a black window. This is the page that replaces it:
+ * centered, on the palette, with the message in mono so it can be read off the
+ * screen and reported. */
+.crash {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.crash h1 {
+  font-size: var(--font-20);
+  letter-spacing: -0.01em;
+}
+
+.crash p {
+  max-width: 56ch;
+  color: var(--text-secondary);
+  font-size: var(--font-14);
+}
+
+.crash code {
+  max-width: 72ch;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--font-12);
+  overflow-wrap: anywhere;
+}
+
+.crash button {
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: var(--font-13);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.crash button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

@@ -177,6 +177,11 @@ export function ChatPane({
 
   const shown = search === null ? messages : searchThread(messages, search);
   const isChannel = window.kind === 'channel';
+  const isServer = window.kind === 'server';
+  // A network's window is named `$server` on the wire — that is the key its
+  // history is filed under, not something to read. What a reader sees is the
+  // network it belongs to.
+  const title = isServer ? window.network : window.name;
   const members = window.members.length;
   const membersLabel =
     members === 1
@@ -216,10 +221,10 @@ export function ChatPane({
         <button className="icon-button back" aria-label={tr('list.back')}>
           <BackIcon size={20} />
         </button>
-        <Avatar name={window.name} size={40} presence={window.presence ?? null} />
+        <Avatar name={title} size={40} presence={window.presence ?? null} />
         <div className="chat-head-title">
           <h2>
-            <span className="truncate">{window.name}</span>
+            <span className="truncate">{title}</span>
             {window.e2e && <LockIcon size={14} className="title-icon" />}
             {window.muted && <BellOffIcon size={14} className="title-icon" />}
           </h2>
@@ -235,6 +240,8 @@ export function ChatPane({
                   </>
                 ) : null}
               </>
+            ) : isServer ? (
+              tr('list.networkSubtitle')
             ) : (
               dmSubtitle
             )}
@@ -387,7 +394,12 @@ export function ChatPane({
       <MessageList
         messages={shown}
         unread={window.unread}
-        note={note}
+        // A network's window is not a conversation: the boot note («33
+        // conversazioni · 1378 righe dallo scrollback») counts the whole room, and
+        // the sentence about the shape of the rows is about a scrollback this
+        // window does not have.
+        note={window.kind === 'server' ? tr('list.networkEmpty') : note}
+        emptyHint={window.kind === 'server' ? tr('list.networkEmptyHint') : undefined}
         theme={theme}
         strip={strip}
         loadingOlder={loadingOlder}
@@ -398,6 +410,10 @@ export function ChatPane({
       />
       )}
 
+      {/* A server window is read, not written: what arrives there is the
+          network talking about itself, and a composer would have to post a
+          message to a channel called like a network. */}
+      {window.kind !== 'server' && (
       <footer className="composer-area">
         <div className="composer">
           <button
@@ -564,6 +580,7 @@ export function ChatPane({
           <span className="composer-count">{draft.length > 0 ? draft.length : ''}</span>
         </div>
       </footer>
+      )}
     </section>
   );
 }

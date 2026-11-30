@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockOf, conversationsFromBoot } from './boot';
+import { clockOf, conversationsFromBoot, rowToMessage } from './boot';
 import type { WireBoot } from './boot';
 
 const boot: WireBoot = {
@@ -63,11 +63,15 @@ describe('conversationsFromBoot', () => {
     expect(windows.map((window) => window.id).sort()).toEqual([
       'azzurra/#it-opers',
       'azzurra/#rust',
+      'azzurra/$server',
       'azzurra/Guest87449',
     ]);
     const dm = windows.find((window) => window.id === 'azzurra/Guest87449');
     expect(dm?.kind).toBe('dm');
     expect(windows.find((window) => window.id === 'azzurra/#rust')?.kind).toBe('channel');
+    // The network keeps one window of its own: rows the server says about itself
+    // carry no channel, and this is where they land.
+    expect(windows.find((window) => window.id === 'azzurra/$server')?.kind).toBe('server');
   });
 
   it('maps rows into messages, knowing which ones are your own', () => {
@@ -130,7 +134,62 @@ describe('conversationsFromBoot', () => {
       channels: { libera: [{ name: '#rust' }] },
     });
     expect(nick).toBe('kerd');
-    expect(windows).toHaveLength(1);
+    // `#rust`, plus the window the network keeps for itself.
+    expect(windows).toHaveLength(2);
+    expect(windows.filter((window) => window.kind === 'server')).toHaveLength(1);
+  });
+
+  it('carries the history `/boot` keeps for `$server` into that window', () => {
+    // Nothing else can fill it: a network is not a channel, so there is no
+    // unread and no cursor — but the lines upstream already stored under
+    // `$server` are the network's own news, and leaving them out is why the
+    // window used to say there was nothing to read.
+    const { windows, messages } = conversationsFromBoot({
+      networks: [{ slug: 'azzurra', nick: 'vjt' }],
+      heads: {
+        azzurra: {
+          $server: [
+            { id: 90, network: 'azzurra', channel: '$server', server_time: 1795000300, kind: 'notice', sender: 'NickServ', body: 'identificati' },
+            { id: 91, network: 'azzurra', channel: '$server', server_time: 1795000400, kind: 'privmsg', sender: 'vjt', body: '/join #rust' },
+          ],
+        },
+      },
+    });
+    const server = windows.find((window) => window.kind === 'server');
+    expect(server?.name).toBe('$server');
+    const thread = messages.filter((message) => message.windowId === server?.id);
+    expect(thread).toHaveLength(2);
+    expect(thread[0].wire).toBe('notice');
+    expect(thread[1].body).toBe('/join #rust');
+    expect(server?.lastActivity).toBe(clockOf(1795000400));
+    // `$server` is not a conversation, so it never becomes a list row.
+    expect(windows.filter((window) => window.name === '$server')).toHaveLength(1);
+  });
+
+  it('draws the text a `server_event` carries, and drops the one that carries none', () => {
+    // Measured on a live grappa (`history '$server'`): the connect-time MOTD is
+    // filed as one `server_event` row per line, sender = the server's host and
+    // the line itself in `body`. A row with no body is a bare marker — the host's
+    // name and nothing else — and drawing it is a wall of the same line.
+    const { messages } = conversationsFromBoot({
+      networks: [{ slug: 'azzurra' }],
+      heads: {
+        azzurra: {
+          $server: [
+            { id: 90, network: 'azzurra', channel: '$server', server_time: 1795000250, kind: 'server_event', sender: 'ruby.azzurra.chat', body: null },
+            { id: 91, network: 'azzurra', channel: '$server', server_time: 1795000300, kind: 'server_event', sender: 'ruby.azzurra.chat', body: 'This is the default MOTD.' },
+            { id: 92, network: 'azzurra', channel: '$server', server_time: 1795000310, kind: 'notice', sender: 'NickServ', body: 'identificati' },
+          ],
+        },
+      },
+    });
+    expect(messages.map((message) => message.body)).toEqual([
+      'This is the default MOTD.',
+      'identificati',
+    ]);
+    // A line, not a bubble: nothing here was said by somebody in a channel.
+    expect(messages[0].kind).toBe('system');
+    expect(messages[0].author).toBe('');
   });
 
   it('keeps a row whose kind it has never heard of, if it carries text', () => {
@@ -207,7 +266,12 @@ describe('the order the windows come in', () => {
       },
     };
     const { windows } = conversationsFromBoot(touched);
-    expect(windows.map((window) => window.name)).toEqual(['#stamattina', '#stanotte']);
+    expect(
+      windows.filter((window) => window.kind !== 'server').map((window) => window.name),
+    ).toEqual(['#stamattina', '#stanotte']);
+    // The network's own window has no `lastAt` — nobody said anything in it — so it
+    // sorts last and never disturbs the order of the conversations.
+    expect(windows[windows.length - 1].kind).toBe('server');
   });
 });
 
@@ -222,5 +286,34 @@ describe('clockOf', () => {
   it('says nothing rather than 1970 for a missing stamp', () => {
     expect(clockOf(0)).toBe('');
     expect(clockOf(Number.NaN)).toBe('');
+  });
+});
+
+describe('the wire kind that travels with a row', () => {
+  const line = (over: Partial<Parameters<typeof rowToMessage>[0]>) => ({
+    id: 1,
+    network: 'azzurra',
+    channel: '#tazzina',
+    server_time: 1795000000,
+    ...over,
+  });
+
+  it('marks a notice, so the thread can draw it as a line and not a bubble', () => {
+    const message = rowToMessage(
+      line({ kind: 'notice', sender: 'irc.example', body: 'Looking up your hostname' }),
+      'azzurra/#tazzina',
+      'tazzina',
+    );
+    expect(message.kind).toBe('message');
+    expect(message.wire).toBe('notice');
+  });
+
+  it('says nothing extra about a plain line, which is the common case', () => {
+    const message = rowToMessage(
+      line({ kind: 'privmsg', sender: 'Sonic', body: 'buongiorno' }),
+      'azzurra/#tazzina',
+      'tazzina',
+    );
+    expect(message.wire).toBeUndefined();
   });
 });

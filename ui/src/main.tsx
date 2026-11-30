@@ -5,6 +5,7 @@ import './tokens.css';
 import './styles.css';
 import './theme.css';
 import { App } from './App';
+import { Crash } from './components/Crash';
 
 // The webview's own menu offers Reload, Back and Inspect: Reload throws the
 // session away and lands on the door, so a right-click on a channel used to log
@@ -18,6 +19,8 @@ document.addEventListener('contextmenu', (event) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Crash>
+      <App />
+    </Crash>
   </StrictMode>,
 );

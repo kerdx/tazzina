@@ -7,7 +7,7 @@
  * either a row in a window or a change to its member list — and that mapping is
  * a pure function, so it is testable without a browser or a server.
  */
-import { clockOf, rowToMessage } from './boot';
+import { clockOf, readableRow, rowToMessage, SERVER_WINDOW } from './boot';
 import { t } from './i18n';
 import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
@@ -235,8 +235,11 @@ function applyRow(
   const row = payload.message as WireRow | undefined;
   // A row with no channel is the server talking about itself — a notice before the
   // first join, a `server_event`. Its window is the one the network owns, which is
-  // the only place those lines are not thrown away.
+  // the only place those lines are not thrown away. The ones with nothing to say
+  // (a bare `server_event`, whose only content is the server's host) are not drawn
+  // at all: `readableRow` says which.
   if (row && !row.channel) {
+    if (!readableRow(row)) return untouched(windows);
     const server = windows.findIndex(
       (window) => window.kind === 'server' && window.network === row.network,
     );
@@ -480,7 +483,7 @@ function applyEvent(
           window.network === network &&
           window.kind === 'dm' &&
           window.name.toLowerCase() === lower,
-      ) ?? windows.find((window) => window.network === network && window.name === '$server');
+      ) ?? windows.find((window) => window.network === network && window.name === SERVER_WINDOW);
     if (!target) return untouched(windows);
     return {
       windows,
@@ -502,7 +505,7 @@ function applyEvent(
     // upstream, so there is nothing to filter here. It lands in `$server`,
     // which is the window a network's own news already uses.
     const target = windows.find(
-      (window) => window.network === network && window.name === '$server',
+      (window) => window.network === network && window.name === SERVER_WINDOW,
     );
     if (!target) return untouched(windows);
     const stamp = (value: unknown): string => {
@@ -563,7 +566,7 @@ function applyEvent(
     const state = typeof payload.state === 'string' ? payload.state : '';
     if (state !== 'present' && state !== 'away') return untouched(windows);
     const target = windows.find(
-      (window) => window.network === network && window.name === '$server',
+      (window) => window.network === network && window.name === SERVER_WINDOW,
     );
     if (!target) return untouched(windows);
     return {
@@ -613,7 +616,7 @@ function applyEvent(
     // topology is a legitimate answer — so the empty case has to say something
     // rather than leave the window silent.
     const target = windows.find(
-      (window) => window.network === network && window.name === '$server',
+      (window) => window.network === network && window.name === SERVER_WINDOW,
     );
     if (!target) return untouched(windows);
     const entries = Array.isArray(payload.entries)
@@ -674,7 +677,7 @@ function applyEvent(
       : [];
     if (source === '' || lines.length === 0) return untouched(windows);
     const target = windows.find(
-      (window) => window.network === network && window.name === '$server',
+      (window) => window.network === network && window.name === SERVER_WINDOW,
     );
     if (!target) return untouched(windows);
     const stamp = clockOf(Date.now());
@@ -707,7 +710,7 @@ function applyEvent(
     const slug =
       (id === null ? undefined : networks?.find((ref) => ref.id === id)?.slug) ?? network;
     const target = windows.find(
-      (window) => window.network === slug && window.name === '$server',
+      (window) => window.network === slug && window.name === SERVER_WINDOW,
     );
     const modes = Array.isArray(payload.modes)
       ? payload.modes.filter((mode): mode is string => typeof mode === 'string')

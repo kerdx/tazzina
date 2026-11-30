@@ -3,13 +3,12 @@ import { directory as fetchDirectory, featured as fetchFeatured } from '../api';
 import type { DirectoryEntry } from '../api';
 import { useT } from '../i18n';
 import type { GrappaWindow } from '../types';
-import { CloseIcon, GlobeIcon, UsersIcon } from './Icons';
+import { CloseIcon, GlobeIcon, StarIcon, UsersIcon } from './Icons';
 
 interface Props {
   server: string;
   token: string;
-  /** The network slugs the session knows, in `/boot` order. */
-  networks: string[];
+  /** The one network whose channels this pane lists: the row that opened it. */
   network: string;
   windows: GrappaWindow[];
   /** Join a channel from the list: the same door `/join` uses. */
@@ -27,10 +26,9 @@ const PAGE = 50;
  * the door to it. Rows already drawn as windows say so instead of offering a
  * second join.
  */
-export function DirectoryDialog({ server, token, networks, network, windows, onJoin, onClose }: Props) {
+export function DirectoryDialog({ server, token, network, windows, onJoin, onClose }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
-  const [slug, setSlug] = useState(network);
   const [query, setQuery] = useState('');
   const [entries, setEntries] = useState<DirectoryEntry[]>([]);
   const [featured, setFeatured] = useState<DirectoryEntry[]>([]);
@@ -39,11 +37,13 @@ export function DirectoryDialog({ server, token, networks, network, windows, onJ
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // One network for the whole pane: it is the one whose heading was pressed, so
+  // there is nothing to switch and `network` is a constant of this mount.
   const load = useCallback(
-    (networkSlug: string, next: string | null, append: boolean) => {
+    (next: string | null, append: boolean) => {
       setLoading(true);
       setError(null);
-      void fetchDirectory(server, token, networkSlug, { limit: PAGE, cursor: next ?? undefined })
+      void fetchDirectory(server, token, network, { limit: PAGE, cursor: next ?? undefined })
         .then((page) => {
           setEntries((current) => (append ? [...current, ...(page.entries ?? [])] : page.entries ?? []));
           setTotal(page.total ?? null);
@@ -54,18 +54,17 @@ export function DirectoryDialog({ server, token, networks, network, windows, onJ
         })
         .finally(() => setLoading(false));
     },
-    [server, token],
+    [server, token, network],
   );
 
   useEffect(() => {
     setEntries([]);
     setCursor(null);
-    load(slug, null, false);
-    void fetchFeatured(server, token, slug)
+    load(null, false);
+    void fetchFeatured(server, token, network)
       .then((reply) => setFeatured(reply.channels ?? []))
       .catch(() => setFeatured([]));
-    // A network change is a new list, not a page of the old one.
-  }, [slug, load, server, token]);
+  }, [load, server, token, network]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -85,31 +84,70 @@ export function DirectoryDialog({ server, token, networks, network, windows, onJ
 
   const needle = query.trim().toLowerCase();
   const known = (entry: DirectoryEntry) =>
-    windows.some((window) => window.network === slug && window.name === entry.name);
-  const shown = entries.filter(
-    (entry) => needle === '' || entry.name.toLowerCase().includes(needle),
-  );
+    windows.some((window) => window.network === network && window.name === entry.name);
   const shownFeatured = featured.filter(
     (entry) => needle === '' || entry.name.toLowerCase().includes(needle),
   );
+  // A featured channel is offered once, above: the list below is everything else,
+  // which is what the pane looked like it said before and did not.
+  const offered = new Set(shownFeatured.map((entry) => entry.name));
+  const shown = entries.filter(
+    (entry) =>
+      !offered.has(entry.name) &&
+      (needle === '' || entry.name.toLowerCase().includes(needle)),
+  );
 
-  const row = (entry: DirectoryEntry) => {
+  // What the scan knows about a channel, by name.
+  //
+  // `/featured` answers rows of the same shape as `/directory` but without the LIST
+  // scan behind them, so its `topic` and `user_count` are the serde defaults — empty
+  // and zero. A featured channel drawn from that alone shows neither. When the page
+  // we have already loaded mentions the same channel, that is the real one, and the
+  // featured row borrows it.
+  const scanned = new Map(entries.map((entry) => [entry.name, entry]));
+
+  /**
+   * `recommended` is what the section above already says: a row drawn under «In
+   * evidenza» is featured by construction, whether or not the server bothered to
+   * set its `featured` flag — the field arrives false on those rows, so trusting it
+   * alone meant the star never appeared.
+   */
+  const row = (entry: DirectoryEntry, recommended = false) => {
     const open = known(entry);
+    const scan = scanned.get(entry.name);
+    const users = entry.user_count || scan?.user_count || 0;
+    const topic = entry.topic || scan?.topic || '';
+    // Featuring is the server's opinion, and it travels with the row: a star says
+    // it on the list below too, not only under the heading that already says it.
+    const featured = recommended || entry.featured || scan?.featured || false;
     return (
       <li key={entry.name} className="dir-row">
         <div className="dir-row-main">
-          <span className="dir-row-name truncate">{entry.name}</span>
-          {entry.topic ? <span className="dir-row-topic truncate">{entry.topic}</span> : null}
+          <span className="dir-row-title">
+            {featured && (
+              <span className="dir-row-star" title={tr('list.directoryFeatured')}>
+                <StarIcon size={12} fill="currentColor" />
+              </span>
+            )}
+            <span className="dir-row-name truncate">{entry.name}</span>
+          </span>
+          <span className="dir-row-sub">
+            {topic ? <span className="dir-row-topic truncate">{topic}</span> : null}
+            {/* Nothing rather than a zero: a count nobody sent is not «empty
+                channel». */}
+            {users > 0 && (
+              <span className="dir-row-meta">
+                <UsersIcon size={12} />
+                {users}
+              </span>
+            )}
+          </span>
         </div>
-        <span className="dir-row-meta">
-          <UsersIcon size={13} />
-          {entry.user_count ?? 0}
-        </span>
         <button
           type="button"
-          className="btn-primary dir-join"
+          className="dir-join"
           disabled={open}
-          onClick={() => onJoin(slug, entry.name)}
+          onClick={() => onJoin(network, entry.name)}
         >
           {open ? tr('list.directoryJoined') : tr('list.directoryJoin')}
         </button>
@@ -124,27 +162,13 @@ export function DirectoryDialog({ server, token, networks, network, windows, onJ
         className="settings-panel dir-panel"
         role="dialog"
         aria-modal="true"
-        aria-label={tr('list.directoryTitle', { network: slug })}
+        aria-label={tr('list.directoryTitle', { network: network })}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="settings-head dir-head">
           <GlobeIcon size={18} />
-          <h2>{tr('list.directoryTitle', { network: slug })}</h2>
-          <div className="dir-networks" role="tablist" aria-label={tr('list.networks')}>
-            {networks.map((name) => (
-              <button
-                key={name}
-                type="button"
-                role="tab"
-                aria-selected={name === slug}
-                className={name === slug ? 'is-on' : ''}
-                onClick={() => setSlug(name)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+          <h2>{tr('list.directoryTitle', { network })}</h2>
           <input
             className="dir-search"
             value={query}
@@ -163,15 +187,15 @@ export function DirectoryDialog({ server, token, networks, network, windows, onJ
           {shownFeatured.length > 0 && (
             <>
               <h3 className="dir-section">{tr('list.directoryFeatured')}</h3>
-              <ul className="dir-rows">{shownFeatured.map(row)}</ul>
+              <ul className="dir-rows">{shownFeatured.map((entry) => row(entry, true))}</ul>
             </>
           )}
           {loading && entries.length === 0 ? (
             <p className="dir-status">{tr('list.directoryLoading')}</p>
-          ) : shown.length === 0 && !loading ? (
+          ) : shown.length === 0 && shownFeatured.length === 0 && !loading ? (
             <p className="dir-status">{tr('list.directoryEmpty')}</p>
           ) : (
-            <ul className="dir-rows">{shown.map(row)}</ul>
+            shown.length > 0 && <ul className="dir-rows">{shown.map((entry) => row(entry))}</ul>
           )}
         </div>
 
@@ -180,9 +204,9 @@ export function DirectoryDialog({ server, token, networks, network, windows, onJ
           {cursor !== null && (
             <button
               type="button"
-              className="btn-primary"
+              className="btn-quiet"
               disabled={loading}
-              onClick={() => load(slug, cursor, true)}
+              onClick={() => load(cursor, true)}
             >
               {tr('list.directoryMore')}
             </button>

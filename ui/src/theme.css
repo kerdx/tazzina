@@ -177,11 +177,6 @@
 
 [data-skin='macos'] .chat-row.is-active .chat-row-name,
 [data-skin='macos'] .chat-row.is-active .row-icon,
-[data-skin='macos'] .chat-row.is-active .own-prefix {
-  color: var(--text-on-accent);
-}
-
-[data-skin='macos'] .chat-row.is-active .chat-row-preview,
 [data-skin='macos'] .chat-row.is-active .chat-row-time {
   /* 0.78 of white on the fill was 4.0:1 in the dark theme; 0.95 is 4.6:1 there
      and 5.1:1 in the light one, and still reads quieter than the name. */
@@ -634,11 +629,6 @@
   font-size: var(--font-13);
 }
 
-[data-skin='irssi'] .chat-row-preview {
-  font-size: var(--font-11);
-  color: var(--text-tertiary);
-}
-
 [data-skin='irssi'] .chat-row-time {
   font-size: var(--font-11);
 }
@@ -733,6 +723,14 @@
 
 [data-skin='irssi'] .row-line.is-mention .bubble {
   background: var(--accent-soft);
+}
+
+/* The bubble skins wrap text and clock in one box so the clock cannot squeeze the
+ * first line. This skin is a log: `clock <nick> text` on one line, and that order
+ * is expressed on the children of `.bubble` — so the wrapper stops being a box and
+ * lets its two children take their place in the flex row again. */
+[data-skin='irssi'] .bubble-line {
+  display: contents;
 }
 
 [data-skin='irssi'] .bubble-meta,

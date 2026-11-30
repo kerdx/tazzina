@@ -1,6 +1,6 @@
 import type { Isupport } from './isupport';
 
-export type WindowKind = 'channel' | 'dm';
+export type WindowKind = 'channel' | 'dm' | 'server';
 
 /**
  * What the user topic says about a window (§4). `pending` and `invited` are

@@ -84,6 +84,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `open_query_window` and `close_query_window` are both `{network_id, target_nick}` on the user topic, answered `{:reply, :ok}`, and **each is followed by a fresh `query_windows_list`** — the server's own list is what every client draws | `tests/live_query.rs`: after the open the list carries the nick, after the close it does not | `command.rs::OpenQuery`/`CloseQuery`, `slash.ts::/close`, `thread.ts::markClosed` | `live_query.rs`, `slash.test.ts`, `windowMenu.test.ts` |
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
 | the four read-only server queries are `info` and `version` with `{network_id}` and nothing else, and `motd`/`admin` with the same plus an **optional** `{target}` server (a blank one is dropped here, not sent to earn a 402). Each answer is ONE ephemeral `server_reply` on the user topic — `{network, source, lines}` — where `source` is the verb that asked and `lines` are the server's own text in wire order, **blank lines included** (INFO art and MOTDs are made of them). This is the one event of the family that names the network by **slug**, and it fires only for an explicit query: the connect-time MOTD stays on `$server` | `tests/live_server_reply.rs`: `info` answered 50 lines of Ergo's banner (with the empty ones), `version` one line, each with `source` matching the verb | `command.rs::Info`/`Version`/`Motd`/`Admin`, `slash.ts` (`/info`, `/version`, `/motd [server]`, `/admin [server]`), `live.ts` (the burst becomes a block in `$server`) | `live_server_reply.rs`, `slash.test.ts`, `live.test.ts`, `command::tests` |
+| `/boot` carries **no `$server` key**: `heads` lists the channels with history and nothing else. The network's own scrollback is behind `GET /networks/:slug/channels/%24server/messages`, and the connect-time MOTD is *stored there*, one row per line, as `kind: "server_event"`, `sender` = the server's host and **the line in `body`** — alongside bare `server_event` markers with no body. `rowToMessage` therefore reads a `server_event` with a body as the server's own text (a system line, no bubble) instead of composing a sentence from the sender, which put the host's name on screen once per MOTD line and threw the words away | `cargo run -p tazzina -- --server http://localhost:4000 history '$server' --limit 12` on the harness: 36 rows of Ergo's banner (`ergo.test`), then the markers; `/boot` on the same instance answers `heads: {azzurra: {"#tazzina": …}}` and no `$server` | `boot.ts::SERVER_WINDOW`/`readableRow`/`rowToMessage`, `thread.ts::threadPage`, `App.tsx` (the newest page is asked for when the window opens) | `boot.test.ts` (the MOTD's text is kept, the bare marker is dropped), `live.test.ts` |
 | `POST /networks/:slug/nick` takes `{"nick": "…"}` and answers `202 {"ok": true}` — a promise that the frame went out, **not** the rename: the ircd decides, and it confirms with `own_nick_changed {kind, network_id, nick}` on the user topic (by **id**, not by slug). The rename touches the session and not the credential, so the `nick` column of `GET /networks` — the live one while a session is up — follows the rename while the stored row does not; a session that has not registered answers `503 not_registered`, a `CR`/`LF`/`NUL` byte `400 invalid_line` | `tests/live_nick.rs`: `azzurra` answered the ack, the push named `tazzina_rn` with `network_id: 1`, the next `GET /networks` reported the new nick in use, and the rename back restored the starting one | `rest::nick_set`, the `nick` door in both shells, `api.ts::nickSet`, `NetworkPane.tsx` («Rinomina ora»), `network.test.ts` | `live_nick.rs`, `nick.test.ts` |
 | `POST /auth/share/consume` is the **consume** half of session sharing, and it is unauthenticated on purpose (the link *is* the credential). Body `{token}`; the answer is the **login envelope** `{token, subject}` (`share_token_controller.ex`'s `mint_session/3` hands the verified payload to `AuthJSON.login/1`), with no second factor asked because the link was minted by a session that had already cleared one. The token rides the URL **fragment** (`https://<host>/share#<token>`) — the fragment is the one part a browser never sends, which is why it is not a query parameter. Refusals measured: a forged signature is `401 unauthorized`, a blank token `400 bad_request`; the door also answers `410 share_token_expired`/`share_token_consumed` and the per-address failure window `429 too_many_attempts` (ten in fifteen minutes). Minting (`POST /me/share-token`, 371) is `:full_session`, so no client of ours can mint one | `tests/live_share.rs` (the two refusals a client can reach) | `rest::share_consume`, the `share_consume` door in both shells, `api.ts::shareConsume`, `share.ts::tokenOfLink`, the door's folded «Ho un link di condivisione» | `live_share.rs`, `share.test.ts` |
 | the two write-only secrets of a network are addressed differently and neither is ever read back. `PUT /networks/:slug/password` takes `{password}`, **required and non-empty** — a blank one is a 400, not «erase», so leave-blank-to-keep is the client's rule and not the server's — and answers the credential. `GET /networks/:slug/server_pass` answers `{server_pass_set}` alone, and `PUT …/server_pass` reads the **presence of the key** as the verb: absent reads, `""` clears, a value sets; a value that is not a single wire token (a space, CR, LF, NUL) is a 422 and stores nothing | `tests/live_password.rs`: the read said `false`, `""` answered `false` again (an innocuous clear), `"a b"` was refused 422 and the read after it was unchanged. `PUT …/password` is deliberately never called: it would change the account's own password and log every later live test out | `rest::ServerPass`/`password_set`/`server_pass`/`server_pass_set`, the `password` branch of the `network` door and the `server_pass` door in both shells, `NetworkPane.tsx`, `api.ts` (`networkPassword`, `serverPass`) | `live_password.rs`, `secrets.test.ts`, `rest::tests` |
@@ -182,12 +183,18 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     announced with no `channel` — the pre-join notices, `server_event` — used to be dropped in
     `live.ts::applyRow` (`if (!row?.channel) return untouched(…)`), so the one voice that
     explains why a connection is not working had nowhere to be read. `conversationsFromBoot`
-    now pushes one window per network (`${slug}/$server`, `kind: 'server'`, `name` = the slug),
-    `applyRow` routes the channel-less row into it, and it is *not* a row in the list: the
-    network heading's name is its door (a button), next to the glyph that opens the channel
-    directory — two doors, two jobs. It has no history to fetch, no cursor to write
-    (`writeCursor` returns for it: a read cursor on a network is a 404) and no composer
-    (`ChatPane` leaves it out), because a network is not a channel. In the tabs layout there is
+    now pushes one window per network with **the name the wire uses**: `$server`
+    (`SERVER_WINDOW`, `id` `${slug}/$server`, `kind: 'server'`). Not the slug — an earlier cut
+    named it after the network, and everything the shell subscribes to under `$server`
+    (`live.ts` looks it up by that name for `server_reply`, `mentions_bundle`, `away_confirmed`
+    and the digests, and `src-tauri/src/lib.rs` joins that topic) landed nowhere. `applyRow`
+    routes the channel-less row into it, and it is *not* a row in the list: the network
+    heading's name is its door (a button), next to the glyph that opens the channel directory —
+    two doors, two jobs. It has no cursor to write (`writeCursor` returns for it: a read cursor
+    on a network is a 404) and no composer (`ChatPane` leaves it out), because a network is not
+    a channel. Its thread is filled on open: `/boot` has **no `$server` key at all** (§3), so the
+    newest page comes from `history` the way a query window's does, and «carica i precedenti»
+    pages back from there. In the tabs layout there is
     no heading, so the window is reachable only from the grouped one — the open end.
 
 ## 5. Bugs already paid for — do not re-introduce them
@@ -794,8 +801,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 
 ## 8. Unknowns worth resolving first
 
-- Does `/boot.heads` list every window, or only those with history? (Observed: only `#tazzina`,
-  which was also the only channel.)
+- ~~Does `/boot.heads` list every window, or only those with history?~~ **Answered** (§3): only
+  the channels that have history. `$server` is not there at all, so a network's window asks
+  `history` for its newest page when it opens.
 - What exactly do `window_counts.severity` values mean, and how do DMs count versus channels?
 - Pagination: `?before=` / `?after=` shapes, and `/messages/count` thresholds — contract §5i/§5e.
 - ~~The upload door~~ **Answered**: multipart field `file` + optional `expire` (seconds, default
@@ -811,7 +819,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 83 tests: 77 core + 6 CLI; the twenty live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 468 UI cases, 45 files
+npm --prefix ui test                         # 469 UI cases, 45 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch

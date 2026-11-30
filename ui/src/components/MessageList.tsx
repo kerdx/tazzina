@@ -15,6 +15,12 @@ interface Props {
   messages: Message[];
   unread: number;
   note: string;
+  /**
+   * What to say under the note when the thread is empty, when the window is not a
+   * conversation at all: a network's own window has no scrollback to be missing,
+   * and the sentence about the shape of the rows would be a lie there.
+   */
+  emptyHint?: string;
   theme: Theme;
   /** True while the page before the oldest row is in flight. */
   loadingOlder?: boolean;
@@ -47,6 +53,7 @@ export function MessageList({
   messages,
   unread,
   note,
+  emptyHint,
   theme,
   loadingOlder = false,
   hasOlder = true,
@@ -158,7 +165,7 @@ export function MessageList({
           {messages.length === 0 && (
             <div className="thread-empty">
               <strong>{note}</strong>
-              <p>{tr('list.emptyThread')}</p>
+              <p>{emptyHint ?? tr('list.emptyThread')}</p>
             </div>
           )}
 
@@ -184,6 +191,17 @@ export function MessageList({
                 ) : message.kind === 'system' ? (
                   <div className="system-line">
                     <span>{systemText(message)}</span>
+                  </div>
+                ) : message.wire === 'notice' ? (
+                  // A notice is the server talking, or a client answering it — the
+                  // bubble is a claim about who is in the conversation, and a
+                  // bubble-shaped `-irc.example-` claims it wrong.
+                  <div className="notice-line">
+                    <span className="notice-author">-{message.author}-</span>
+                    <span className="notice-text">
+                      <RichText text={message.body} onChannel={onChannel} strip={strip} />
+                    </span>
+                    <time className="notice-time">{message.time}</time>
                   </div>
                 ) : (
                   <Row
@@ -288,16 +306,23 @@ const Row = memo(function Row({
 
         {attachment && <AttachmentView attachment={attachment} url={link?.url} />}
 
-        {message.body && message.body !== attachment?.name && (
-          <p className="bubble-text">
-            <RichText text={message.body} onChannel={onChannel} strip={strip} />
-          </p>
-        )}
+        {/* The clock is a sibling of the text, not a float over it: a float takes
+            its width out of the *first* line, and a hyphen is a place a browser is
+            allowed to break — «ciao the-linux-nerd» came out as two rows for that
+            reason alone. As a column of its own it can push the bubble wider, not
+            squeeze the sentence. */}
+        <div className="bubble-line">
+          {message.body && message.body !== attachment?.name && (
+            <p className="bubble-text">
+              <RichText text={message.body} onChannel={onChannel} strip={strip} />
+            </p>
+          )}
 
-        <span className="bubble-meta">
-          {message.e2e && <LockIcon size={12} className="meta-lock" />}
-          <time>{message.time}</time>
-        </span>
+          <span className="bubble-meta">
+            {message.e2e && <LockIcon size={12} className="meta-lock" />}
+            <time>{message.time}</time>
+          </span>
+        </div>
 
         <span className="bubble-actions">
           <button

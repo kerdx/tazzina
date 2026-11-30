@@ -1100,3 +1100,35 @@ describe('explicit away', () => {
     expect(nowhere.row).toBeNull();
   });
 });
+
+describe('the window a network keeps for itself', () => {
+  const server = room({ id: 'azzurra/$server', name: 'azzurra', kind: 'server', lastActivity: '' });
+
+  const notice = (): LiveLine => ({
+    type: 'frame',
+    event: 'event',
+    payload: {
+      kind: 'message',
+      message: {
+        id: 9,
+        network: 'azzurra',
+        kind: 'notice',
+        sender: 'irc.example',
+        body: 'gateway down',
+        server_time: 1795000000,
+      },
+    },
+  });
+
+  it('takes the row with no channel, which used to be thrown away', () => {
+    const applied = applyLive(notice(), [room(), server], 'kerd');
+    expect(applied.row?.windowId).toBe('azzurra/$server');
+    expect(applied.row?.wire).toBe('notice');
+  });
+
+  it('throws it away when the network has no window of its own', () => {
+    const applied = applyLive(notice(), [room()], 'kerd');
+    expect(applied.row).toBeNull();
+    expect(applied.changed).toBe(false);
+  });
+});

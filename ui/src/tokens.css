@@ -473,7 +473,7 @@
      (see the blocks below and `settings.ts`): `--row-base` from the density,
      `--type-scale` from the text size. The row is the product of the two, so
      bigger text never lands in a row that was measured for smaller text. */
-  --row-base: 48px;
+  --row-base: 34px;
   --type-scale: 1;
   --row: calc(var(--row-base) * var(--type-scale));
   /* The bubble's own three numbers, from the same dial as the row: a density
@@ -497,26 +497,26 @@
  * The text only goes up. At 11px the tertiary ink is already at the floor of
  * what passes AA on these surfaces — the palette comments in this file measure
  * it — so a «smaller» step would be a setting that makes the app harder to read
- * than the one it replaced. The row heights are the three that were tried by
- * hand before this setting existed: 44 presses the two lines together, 48 is the
- * one the list is drawn for, 56 is air.
+ * than the one it replaced. The row heights are three for a list that draws one
+ * line per conversation: the preview went away, so 30 is tight, 34 is the height
+ * the list is drawn for, 40 is air.
  */
 [data-density='compact'] {
-  --row-base: 44px;
+  --row-base: 30px;
   --bubble-pad-y: 3px;
   --bubble-pad-x: 9px;
   --bubble-gap: 1px;
 }
 
 [data-density='normal'] {
-  --row-base: 48px;
+  --row-base: 34px;
   --bubble-pad-y: 4px;
   --bubble-pad-x: 10px;
   --bubble-gap: 4px;
 }
 
 [data-density='roomy'] {
-  --row-base: 56px;
+  --row-base: 40px;
   --bubble-pad-y: 7px;
   --bubble-pad-x: 12px;
   --bubble-gap: 8px;

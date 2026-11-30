@@ -25,7 +25,7 @@ import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
 import type { WatchState } from './watch';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
-import { conversationsFromBoot, rowToMessage } from './boot';
+import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
 import { rejoin } from './rejoin';
 import { mergeBoot } from './resync';
@@ -155,6 +155,8 @@ export function App() {
   const [noOlder, setNoOlder] = useState<Record<string, boolean>>({});
   /** The channel directory pane is open. */
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  /** Which network it was opened from: the row that asked, not a guess. */
+  const [directoryNetwork, setDirectoryNetwork] = useState<string | null>(null);
   /** The archive pane is open: what a network keeps and no longer shows. */
   const [archiveOpen, setArchiveOpen] = useState(false);
   /** Windows whose first page of scrollback has been asked for already. */
@@ -713,6 +715,9 @@ export function App() {
   const writeCursor = useCallback(
     (window: GrappaWindow, newest: number | null) => {
       if (stage.at !== 'chat' || !stage.token) return;
+      // A network is not a channel: `/read-cursor` on it would be a 404 with a
+      // window's name on it, and a server window has no unread to clear anyway.
+      if (window.kind === 'server') return;
       const id = nextCursor(cursors.current, window.id, newest);
       if (id === null) return;
       cursors.current.set(window.id, id);
@@ -741,13 +746,19 @@ export function App() {
       // A window you cannot see is not being read: no badge is cleared and no
       // cursor moves while the app sits behind another one.
       if (document.hidden) return;
-      // A list read half a minute ago is still true enough: the socket carries
-      // the changes, and asking on every click would be a request per click.
-      const read = memberAge.current.get(window.id) ?? 0;
-      if (Date.now() - read > 30_000) loadMembers(window);
-      setRoom((current) => ({ ...current, windows: markRead(current.windows, window.id) }));
-      setBadge((count) => Math.max(0, count - window.unread));
-      writeCursor(window, newestId(latest.current.messages, window.id));
+      // A network is not a channel: there is nobody in it to list, nothing to
+      // mark read and no cursor to move. Its thread is still asked for below —
+      // that is where the server's own news lives — but nothing else about it is
+      // a conversation.
+      if (window.kind !== 'server') {
+        // A list read half a minute ago is still true enough: the socket carries
+        // the changes, and asking on every click would be a request per click.
+        const read = memberAge.current.get(window.id) ?? 0;
+        if (Date.now() - read > 30_000) loadMembers(window);
+        setRoom((current) => ({ ...current, windows: markRead(current.windows, window.id) }));
+        setBadge((count) => Math.max(0, count - window.unread));
+        writeCursor(window, newestId(latest.current.messages, window.id));
+      }
       // A window the query list drew has no row in the room yet, and `/boot`
       // does not carry them: the newest page is the only thing that can fill
       // the thread. Asked once per window, on the same request the scrollback
@@ -772,7 +783,6 @@ export function App() {
     },
     [loadMembers, noOlder, stage, writeCursor],
   );
-
   // Every row that arrives in the window being read moves its cursor: a window
   // opened empty gets its write when history lands, and a channel that keeps
   // talking keeps its count at zero without another click.
@@ -1001,7 +1011,7 @@ export function App() {
       if (stage.at !== 'chat') return;
       const from =
         latest.current.windows.find(
-          (window) => window.network === network && window.name === '$server',
+          (window) => window.network === network && window.name === SERVER_WINDOW,
         ) ??
         latest.current.windows.find((window) => window.network === network) ??
         latest.current.windows[0];
@@ -1275,7 +1285,10 @@ export function App() {
       focus={focus}
       onRead={onRead}
       onLoadOlder={onLoadOlder}
-      onDirectory={() => setDirectoryOpen(true)}
+      onDirectory={(network) => {
+        setDirectoryNetwork(network);
+        setDirectoryOpen(true);
+      }}
       onArchive={() => setArchiveOpen(true)}
       onDisconnect={() => setStage({ at: 'door' })}
       onAskTopic={askTopic}
@@ -1284,9 +1297,11 @@ export function App() {
       <DirectoryDialog
         server={stage.identity.server}
         token={stage.token ?? ''}
-        networks={networks.current.map((ref) => ref.slug ?? '')}
         network={
-          latest.current.windows[0]?.network ?? networks.current[0]?.slug ?? ''
+          directoryNetwork ??
+          latest.current.windows[0]?.network ??
+          networks.current[0]?.slug ??
+          ''
         }
         windows={room.windows}
         onJoin={onDirectoryJoin}
