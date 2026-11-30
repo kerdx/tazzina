@@ -25,6 +25,7 @@ import { DccBanner } from './DccBanner';
 import { FLOORS, speaks } from '../protocol';
 import type { DccOffer } from '../api';
 import { ModeDialog } from './ModeDialog';
+import { UmodeDialog } from './UmodeDialog';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
 
@@ -137,6 +138,8 @@ export function ChatPane({
   const [namesOpen, setNamesOpen] = useState(false);
   /** The channel's mode dialog: letters from the network, state from the server. */
   const [modeOpen, setModeOpen] = useState(false);
+  /** Our own modes: the network's letters, on the `$server` window. */
+  const [umodeOpen, setUmodeOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const searchField = useRef<HTMLInputElement | null>(null);
   /** The picker behind the paperclip: opened by the button, filled by the OS. */
@@ -343,6 +346,17 @@ export function ChatPane({
               <button
                 type="button"
                 role="menuitem"
+                disabled={!isServer}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setUmodeOpen(true);
+                }}
+              >
+                {tr('shell.umodeMenu')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
                   onRefreshMembers();
@@ -371,6 +385,16 @@ export function ChatPane({
           window={window}
           onAsk={onAskNames}
           onClose={() => setNamesOpen(false)}
+        />
+      )}
+
+      {umodeOpen && (
+        // The dialog computes the set (`umodes.ts`), the composer sends it: a
+        // MODE on our own nick is a verb, and `/umode` is its name.
+        <UmodeDialog
+          window={window}
+          onClose={() => setUmodeOpen(false)}
+          onApply={(modes) => onSend(`/umode ${modes}`)}
         />
       )}
 

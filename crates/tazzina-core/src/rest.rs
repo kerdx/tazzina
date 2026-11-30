@@ -646,6 +646,20 @@ pub struct DccOffer {
     pub network: Option<String>,
 }
 
+/// `GET`/`PUT …/dcc-auto-accept` — the per-network opt-in of `CLIENT_PROTOCOL.md`
+/// §4c.
+///
+/// One key, and it is not the whole gate: `enabled` means *auto-accept from peers
+/// this network already has a conversation with*, and the server holds the other
+/// half. A client that drew the switch as «accept every file» would be promising
+/// something the wire never offered, so the copy around it has to say which
+/// peers qualify.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DccAutoAccept {
+    #[serde(default)]
+    pub enabled: bool,
+}
+
 /// The two fields `PUT …/perform` accepts. Separate from [`Perform`] because a
 /// secret is write-only: `oper_pass` goes out and never comes back, and `None`
 /// means "leave the stored one alone" while `Some("")` means "clear it".
@@ -1330,6 +1344,37 @@ impl Rest {
             escape_path(offer_id)
         );
         self.delete_value(&path).await
+    }
+
+    /// `GET /networks/:slug/dcc-auto-accept` — whether this network auto-accepts
+    /// offers from peers it already talks to (`CLIENT_PROTOCOL.md` §4c).
+    ///
+    /// Per network, like `/ignores`, because the gate is about the peers on *this*
+    /// network. A network that is down still answers the stored flag: the setting
+    /// outlives the connection it applies to.
+    pub async fn dcc_auto_accept(&self, network: &str) -> Result<DccAutoAccept, RestError> {
+        let path = format!("/networks/{}/dcc-auto-accept", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /networks/:slug/dcc-auto-accept` — `{"enabled": bool}`, answered with
+    /// the stored value.
+    ///
+    /// The answer, not the request, is what the switch should draw: the write is a
+    /// replacement, and a client that assumed its own body was stored would show a
+    /// position the server never took. `protocol_version >= 22` — an older server
+    /// 404s both routes, which is a fine «the feature is not here».
+    pub async fn dcc_auto_accept_set(
+        &self,
+        network: &str,
+        enabled: bool,
+    ) -> Result<DccAutoAccept, RestError> {
+        let path = format!("/networks/{}/dcc-auto-accept", escape_path(network));
+        let value = self
+            .put_value(&path, serde_json::json!({ "enabled": enabled }))
+            .await?;
+        Ok(serde_json::from_value(value)?)
     }
 
     /// `POST /networks/:slug/channels` — `{"name": "#chan", "key": null}`, a

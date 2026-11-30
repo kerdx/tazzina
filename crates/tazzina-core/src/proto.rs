@@ -40,6 +40,10 @@ pub const FEATURES: &[Feature] = &[
         since: 19,
     },
     Feature {
+        name: "the per-network DCC auto-accept switch",
+        since: 22,
+    },
+    Feature {
         name: "dm_with on scrollback rows",
         since: 36,
     },
@@ -93,7 +97,7 @@ mod tests {
         assert_eq!(config.push_content_encoding, None);
         assert_eq!(
             config.missing().iter().map(|f| f.since).collect::<Vec<_>>(),
-            vec![7, 19, 36, 63]
+            vec![7, 19, 22, 36, 63]
         );
     }
 

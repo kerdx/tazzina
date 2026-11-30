@@ -424,6 +424,37 @@ export const dccRefuse = (server: string, token: string, network: string, offerI
   call<{ ok?: boolean }>('dcc', { server, token, network, kind: 'refuse', offer_id: offerId });
 
 /**
+ * `GET …/dcc-auto-accept` — the per-network opt-in of §4c.
+ *
+ * `enabled` is not «accept everything»: the server only auto-takes offers from
+ * peers this network already has a conversation with, and every other offer still
+ * draws the banner. A server older than protocol 22 answers 404, which is the
+ * honest «this switch does not exist here».
+ */
+export interface DccAutoAccept {
+  enabled: boolean;
+}
+
+/** The read: what the box holds today, whether or not a session is up. */
+export const dccAutoAccept = (server: string, token: string, network: string) =>
+  call<DccAutoAccept>('dcc_auto_accept', { server, token, network, kind: 'status' });
+
+/** The write, answered with the **stored** value — not with what was asked for. */
+export const dccAutoAcceptSet = (
+  server: string,
+  token: string,
+  network: string,
+  enabled: boolean,
+) =>
+  call<DccAutoAccept>('dcc_auto_accept', {
+    server,
+    token,
+    network,
+    kind: 'apply',
+    enabled,
+  });
+
+/**
  * One `(subject, network)` credential, as `credential_to_json/1` renders it.
  *
  * The same row `/boot` is built from, which is why every settings write answers

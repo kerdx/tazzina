@@ -772,6 +772,7 @@ async fn main() -> Result<()> {
         .route("/dev/aliases", post(aliases))
         .route("/dev/prefs", post(prefs))
         .route("/dev/dcc", post(dcc))
+        .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))
@@ -1058,6 +1059,54 @@ async fn dcc_reply(rest: &Rest, args: &DccArgs) -> Result<Value, Failure> {
             "unknown dcc kind `{other}`: list, accept or refuse"
         ))),
     }
+}
+
+/// `GET`/`PUT …/dcc-auto-accept` — the per-network opt-in of §4c.
+///
+/// `status` reads it, `apply` writes `enabled` and answers the stored value. The
+/// door carries both because the switch is one subject, and because a CLI that
+/// could only set it would have no way to say what the box holds today.
+async fn dcc_auto_accept(Json(args): Json<AutoAcceptArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    match args.kind.as_str() {
+        "status" => {
+            let state = rest
+                .dcc_auto_accept(&args.network)
+                .await
+                .map_err(Failure::rest)?;
+            let value = serde_json::to_value(state)
+                .map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(value))
+        }
+        "apply" => {
+            let enabled = args
+                .enabled
+                .ok_or_else(|| Failure::blunt("enabled is required to apply the switch".into()))?;
+            let state = rest
+                .dcc_auto_accept_set(&args.network, enabled)
+                .await
+                .map_err(Failure::rest)?;
+            let value = serde_json::to_value(state)
+                .map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(value))
+        }
+        other => Err(Failure::blunt(format!(
+            "unknown dcc_auto_accept kind `{other}`: status or apply"
+        ))),
+    }
+}
+
+#[derive(Deserialize)]
+struct AutoAcceptArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// `status` or `apply`.
+    kind: String,
+    /// Only `apply` reads it, and a missing one is a refusal: the write replaces
+    /// what is stored, so a silence must not be taken as `false`.
+    #[serde(default)]
+    enabled: Option<bool>,
 }
 
 #[derive(Deserialize)]

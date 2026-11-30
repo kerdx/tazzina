@@ -928,10 +928,23 @@ function applyEvent(
     const modes = Array.isArray(payload.modes)
       ? payload.modes.filter((mode): mode is string => typeof mode === 'string')
       : [];
-    if (!target || modes.length === 0) return untouched(windows);
-    if (kind === 'supported_umodes_changed') return untouched(windows);
+    if (!target) return untouched(windows);
+    // Both events land on the window, because the umode dialog needs both: the
+    // supported list to know which switches exist and this one to know which are
+    // on. Neither is a message, so `changed` is what makes them redraw.
+    if (kind === 'supported_umodes_changed') {
+      return {
+        windows: windows.map((window) =>
+          window.id === target.id ? { ...window, supportedUmodes: modes } : window,
+        ),
+        row: null,
+        changed: true,
+      };
+    }
     return {
-      windows,
+      windows: windows.map((window) =>
+        window.id === target.id ? { ...window, umodes: modes } : window,
+      ),
       changed: false,
       row: {
         id: `umode-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,

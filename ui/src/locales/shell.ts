@@ -234,6 +234,15 @@ export const it = {
   'shell.network.nick.note':
     '«Salva» scrive il nick sulla credenziale e vale dal prossimo collegamento; «Rinomina ora» lo cambia sulla sessione aperta, senza riconnettere.',
   'shell.modeMenu': 'Modi del canale',
+  'shell.umodeMenu': 'I tuoi modi',
+  'shell.umodeTitle': 'I tuoi modi',
+  'shell.umodeTable': 'Questa rete accetta {n} modi: quelli che accendi qui valgono per te, non per un canale.',
+  'shell.umodeNoTable':
+    'La rete non ha ancora detto quali modi accetta: qui ci sono solo quelli che hai addosso, e si possono togliere.',
+  'shell.umodeNothing':
+    'Nessun modo da mostrare: la rete non ha ancora detto i suoi, e non ne hai nessuno acceso.',
+  'shell.umodeNothingToDo': 'Nessuna modifica',
+  'shell.umodeApply': 'Applica {modes}',
   'shell.modeTitle': 'Modi di {name}',
   'shell.modeNoTable': 'Questa rete non ha ancora detto quali modi ha: il dialogo si popola quando arriva il suo ISUPPORT.',
   'shell.modeUnknown': 'Lo stato del canale non è ancora arrivato: le caselle partono da spente.',
@@ -301,6 +310,13 @@ export const it = {
   'shell.pref.ignores.note':
     'Il server scarta le righe che combaciano, prima che arrivino qui: la maschera da sola, o con il testo che deve comparire.',
   'shell.pref.ignores.away': 'Si popola quando sei dentro un server.',
+  'shell.pref.dccAutoAccept': 'File dagli amici (DCC)',
+  'shell.pref.dccAutoAccept.note':
+    'Chi ti manda un file passa sempre da un permesso. Con questo interruttore il server prende da solo i file di chi hai già in conversazione su questa rete; uno sconosciuto resta una domanda.',
+  'shell.dcc.reading': 'Leggo dal server…',
+  'shell.dcc.enabled': 'Accetta i file di chi conosco',
+  'shell.dcc.enabled.note':
+    'Vale per questa rete. Non è «accetta tutto»: il server decide chi qualifica, e ogni offerta presa da sola arriva lo stesso come riga nella finestra.',
   'shell.settings.search': 'Cerca nelle impostazioni',
   'shell.settings.empty': 'Nessuna impostazione per «{query}».',
   'shell.settings.count': '{n} impostazioni',
@@ -585,6 +601,16 @@ export const en: Record<keyof typeof it, string> = {
   'shell.network.nick.note':
     'Save writes the nick to the credential and it takes effect at the next connect; Rename now changes it on the session that is up, without reconnecting.',
   'shell.modeMenu': 'Channel modes',
+  'shell.umodeMenu': 'Your modes',
+  'shell.umodeTitle': 'Your modes',
+  'shell.umodeTable':
+    "This network accepts {n} modes: the ones you turn on here are yours, not a channel's.",
+  'shell.umodeNoTable':
+    'The network has not said which modes it accepts yet: only the ones you are carrying are here, and they can be taken off.',
+  'shell.umodeNothing':
+    'No mode to show: the network has not named its own, and you have none set.',
+  'shell.umodeNothingToDo': 'No change',
+  'shell.umodeApply': 'Apply {modes}',
   'shell.modeTitle': 'Modes of {name}',
   'shell.modeNoTable': 'This network has not said which modes it has yet: the dialog fills in when its ISUPPORT arrives.',
   'shell.modeUnknown': 'The channel state has not arrived yet: the switches start off.',
@@ -652,6 +678,13 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.ignores.note':
     'The server drops matching lines before they arrive here: the mask alone, or with the text that has to appear in the line.',
   'shell.pref.ignores.away': 'Filled in once you are inside a server.',
+  'shell.pref.dccAutoAccept': 'Files from friends (DCC)',
+  'shell.pref.dccAutoAccept.note':
+    "A peer's file always goes through a permission. With this switch the server takes the files of peers you already talk to on this network on its own; a stranger's offer stays a question.",
+  'shell.dcc.reading': 'Reading from the server…',
+  'shell.dcc.enabled': 'Take files from peers I know',
+  'shell.dcc.enabled.note':
+    'This network only. It is not «accept everything»: the server decides who qualifies, and every auto-taken offer still arrives as a row in the window.',
   'shell.settings.search': 'Search settings',
   'shell.settings.empty': 'No setting matches «{query}».',
   'shell.settings.count': '{n} settings',

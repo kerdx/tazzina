@@ -10,6 +10,7 @@ import { ThemeSwatch } from './ThemeSwatch';
 import { ThemeGallery } from './ThemeGallery';
 import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
+import { DccAutoAcceptPane } from './DccAutoAcceptPane';
 import { IgnoreList } from './IgnoreList';
 import { AliasList } from './AliasList';
 import { PerformList } from './PerformList';
@@ -244,6 +245,19 @@ export function SettingsDialog({
                   // broadcasts a change, so this page fetches its own answer.
                   session && watchNetworks && watchNetworks.length > 0 ? (
                     <IgnoreList
+                      server={session.server}
+                      token={session.token}
+                      networks={watchNetworks}
+                    />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
+                  )
+                ) : preference.kind === 'dccAutoAccept' ? (
+                  // REST, per network, read when the page opens: the switch is
+                  // the server's stored flag, so this page asks rather than
+                  // guessing from what the session is doing.
+                  session && watchNetworks && watchNetworks.length > 0 ? (
+                    <DccAutoAcceptPane
                       server={session.server}
                       token={session.token}
                       networks={watchNetworks}

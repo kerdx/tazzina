@@ -64,6 +64,18 @@ export interface GrappaWindow {
    * modeless channel — which is why this is not the same thing as undefined.
    */
   channelModes?: { letters: string[]; params: Record<string, string | null> };
+  /**
+   * Our own user modes, per network, as `umode_changed` reports the set that is
+   * **on**. Landed on the `$server` window because they are the network's, not a
+   * channel's, and because that is where «i tuoi modi» is drawn.
+   */
+  umodes?: string[];
+  /**
+   * The letters the network says it would accept (`supported_umodes_changed`).
+   * Absent until it says so: the dialog then shows only the modes we are in,
+   * rather than a list of guesses.
+   */
+  supportedUmodes?: string[];
   members: Member[];
 }
 

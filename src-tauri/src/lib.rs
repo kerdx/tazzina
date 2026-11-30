@@ -811,6 +811,43 @@ async fn dcc(
     }
 }
 
+/// `GET`/`PUT …/dcc-auto-accept` — the per-network opt-in of §4c.
+///
+/// `status` reads it, `apply` writes it and answers the stored value: the write is
+/// a replacement, so a client that drew its own body would show a position the
+/// server never took. `enabled: true` is «peers I already talk to on this
+/// network», not «accept everything» — the server decides who qualifies.
+#[tauri::command(rename_all = "snake_case")]
+async fn dcc_auto_accept(
+    server: String,
+    token: String,
+    network: String,
+    kind: String,
+    enabled: Option<bool>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    match kind.as_str() {
+        "status" => {
+            let state = rest
+                .dcc_auto_accept(&network)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(state).map_err(|error| error.to_string())
+        }
+        "apply" => {
+            let wanted = enabled.ok_or("enabled is required to apply the switch")?;
+            let state = rest
+                .dcc_auto_accept_set(&network, wanted)
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(state).map_err(|error| error.to_string())
+        }
+        other => Err(format!(
+            "unknown dcc_auto_accept kind `{other}`: status or apply"
+        )),
+    }
+}
+
 /// `DELETE /networks/:slug/notify/:nick`, or the bare path to clear the list.
 #[tauri::command(rename_all = "snake_case")]
 async fn notify_remove(
@@ -1585,6 +1622,7 @@ pub fn run() {
             aliases,
             prefs,
             dcc,
+            dcc_auto_accept,
             network,
             networks,
             avatar,

@@ -25,6 +25,7 @@ export type PreferenceId =
   | 'watchlist'
   | 'highlight'
   | 'ignores'
+  | 'dccAutoAccept'
   | 'network'
   | 'perform'
   | 'vhost'
@@ -88,6 +89,7 @@ export interface Preference {
     | 'watch'
     | 'highlight'
     | 'ignores'
+    | 'dccAutoAccept'
     | 'network'
     | 'perform'
     | 'vhost'
@@ -218,6 +220,17 @@ export const PREFERENCES: Preference[] = [
     kind: 'ignores',
     label: 'shell.pref.ignores',
     note: 'shell.pref.ignores.note',
+    icon: 'ignore',
+  },
+  {
+    // Beside the ignore list, and for the same reason: both are the network's
+    // own rules about who gets through. The switch is half a gate — the server
+    // owns the other half — so its copy names the peers it applies to.
+    id: 'dccAutoAccept',
+    group: 'ignore',
+    kind: 'dccAutoAccept',
+    label: 'shell.pref.dccAutoAccept',
+    note: 'shell.pref.dccAutoAccept.note',
     icon: 'ignore',
   },
   {
