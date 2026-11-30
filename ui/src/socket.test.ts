@@ -116,6 +116,33 @@ describe('openSocket in Tauri', () => {
     opened.close();
   });
 
+  it('unfolds a batch as many frames, so one crossing is one wake', async () => {
+    // A replay can buffer hundreds of frames while the reader is not looking:
+    // the shell sends them as one array instead of one message each, and the
+    // array is frames — never transport facts, which keep their own messages —
+    // but every element goes through the same routing either way.
+    const lines: unknown[] = [];
+    const callback = install();
+
+    const opened = openSocket(
+      { server: 'http://localhost:4000', token: 't', user: 'tazzina' },
+      { onLine: (line) => lines.push(line) },
+    );
+    await Promise.resolve();
+
+    const first = { type: 'frame', event: 'a', payload: { kind: 'message' } };
+    const second = { type: 'frame', event: 'b', payload: { kind: 'topic_changed' } };
+    callback()?.(JSON.stringify([first, second]));
+    callback()?.(JSON.stringify({ type: 'frame', event: 'c', payload: {} }));
+
+    expect(lines).toEqual([
+      first,
+      second,
+      { type: 'frame', event: 'c', payload: {} },
+    ]);
+    opened.close();
+  });
+
   it('dials again when the first socket_start fails', async () => {
     // The shell re-dials only a socket it has already opened: a first dial that
     // failed left the session deaf for as long as the window stayed open — no
@@ -180,6 +207,10 @@ describe('openSocket in Tauri', () => {
         },
       },
     };
+    // TypeScript keeps the `null` a `let` was born with even across the calls
+    // that hand it a value: the indirection returns the declared type, the
+    // same shape `install()` already hands back.
+    const delivered = (): ((data: unknown) => void) | null => callback;
 
     const opened = openSocket(
       { server: 'http://localhost:4000', token: 't', user: 'tazzina' },
@@ -197,7 +228,7 @@ describe('openSocket in Tauri', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(verbs).toEqual(['op']);
 
-    callback?.({ index: 7, message: JSON.stringify({ type: 'closed' }) });
+    delivered()?.({ index: 7, message: JSON.stringify({ type: 'closed' }) });
     expect(opened.send(line)).toBe(false);
     await vi.advanceTimersByTimeAsync(0);
     expect(verbs).toEqual(['op']);

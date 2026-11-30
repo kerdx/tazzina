@@ -19,6 +19,7 @@
         "minWidth": 900,
         "minHeight": 560,
         "theme": "Dark",
+        "visible": false,
         "titleBarStyle": "Visible"
       }
     ],

@@ -37,3 +37,12 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = [
     "rustls-tls-webpki-roots",
 ] }
 clap = { version = "4", features = ["derive", "env"] }
+
+# The builds the reader runs: `thin` LTO and one codegen unit make the
+# binaries smaller (fewer duplicate generic instantiations across crates),
+# `strip` takes the symbols out of the shipped file. The debug build that
+# STATE §3 measures is untouched by this table.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

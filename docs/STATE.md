@@ -107,7 +107,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | the mIRC codes **do** arrive in bodies, and the parser is `mirc.ts`: `\x02`/`\x1d`/`\x1f`/`\x1e`/`\x11`/`\x16` toggle, `\x0f` resets, `\x03[fg[,bg]]` reads the 99-colour palette (`99` = default, no digits = both back), `\x04[rrggbb[,rrggbb]]` reads hex and refuses a partial one, `\x01` stays text. Colours resolve to `#rrggbb` here, so `RichText.tsx` never learns the palette; `mircPlainText` feeds the clipboard and the quote | `mirc.test.ts` — the toggles, the independent attributes, reset, palette and `99`, background after the comma, hex and its refusal, CTCP left alone, no empty run; the palette is 99 resolved colours | `mirc.ts`, `RichText.tsx`, `Display.format` in `settings.ts`, the preference in `preferences.ts` | `mirc.test.ts`, `quote.test.ts`, `messageMenu.test.ts`, `settings.test.ts` |
 | the roster needs no request: grappa keeps it live (`members_seeded` on 366, then one event per join/part/quit/mode), so the NAMES dialog is a **view** of `window.members` — grouped by prefix in `RANKS` order, alphabetical and case-insensitive inside a group, with a search whose leading `@`/`%`/`+`/`&`/`~` means the rank | `names.test.ts` — the rank order, the case-insensitive sort, the dropped duplicate and empty nick, the rank-aware search | `names.ts`, `NamesDialog.tsx`, the head menu's «Chi c'è» | `names.test.ts` |
 | a TOTP login is **two requests**: `POST /auth/login` answers **202** `{"two_factor_required": true, "challenge_token": "…"}` — no `error` field — and `POST /auth/totp/verify {"challenge_token": …, "code": …}` answers 200 `{token, subject}`. A wrong code is 401 `invalid_two_factor` **and burns the challenge** (a retry needs a fresh login), and the challenge is bound to the `x-grappa-client-id` of the login that asked: a verify under a different id answers 401 even with the right code | the local grappa with TOTP enrolled on the harness account (`POST /me/totp/enrollment` + `…/enrollment/confirm`, removed again with `DELETE /me/totp` so plain logins keep working); a relay that minted a fresh client id per request could never verify its own challenge | `rest::login_step` / `rest::totp_verify`, `rest::installation_id` (one id per shell process), the door's code step (`Onboarding.tsx`) | `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `doorError.test.ts` |
-| the shell is **not** where the memory is: a `target/debug` build sits at **~166 MB** of PSS with the door on screen and ~330 MB after a login (guscio 91, `WebKitWebProcess` 217, rete 19), against Firefox's 667 MB on the same account. **`WEBKIT_DISABLE_COMPOSITING_MODE=1` is not a lever**: 162 MB against 166 MB, noise | two throwaway instances of the same binary, 8 s each, PSS of the whole tree from `/proc/<pid>/smaps_rollup` | `thread.ts::THREAD_LIMIT` — the scrollback is the only thing we control that grows | `thread.test.ts` |
+| the shell is **not** where the memory is: a `target/debug` build sits at **~166 MB** of PSS with the door on screen and ~330 MB after a login (guscio 91, `WebKitWebProcess` 217, rete 19), against Firefox's 667 MB on the same account. **`WEBKIT_DISABLE_COMPOSITING_MODE=1` is not a lever**: 162 MB against 166 MB, noise. **The release profile is not one either**: `thin` LTO, one codegen unit and `strip` (`src-tauri/Cargo.toml`) take the file from **322 MB to 15.6 MB**, and the door still sits at **160 MB** against the debug build's 164 MB — the symbols live on the disk, not in RAM | two throwaway instances of the same binary, 8 s each, PSS of the whole tree from `/proc/<pid>/smaps_rollup`; the release half is the same run on `target/release/tazzina` (§9) | `thread.ts::THREAD_LIMIT` — the scrollback is the only thing we control that grows | `thread.test.ts` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
 `bundle_hash`, `server_settings_changed`, `umode_changed`,
@@ -418,6 +418,16 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     violating §4.6 in the one place it decides which window opens first (`windows[0]`).
     Fix: the sort is on `lastAt` (the row's `server_time`), with `orderWindows`' tie-break,
     and a fixture across midnight pins it.
+
+43. **A green `vitest` is not a green `tsc`.** The five-bug commit (`f513a62`) shipped
+    two type errors its own tests never saw: `refused.window.toLowerCase()` inside a
+    `find` closure (a narrowing made before the closure does not survive into it) and a
+    `let … = null` that the flow analysis still read as `null` at the call —
+    `callback?.()`, type `never`. Both were caught by `npm --prefix ui run build`
+    (`tsc --noEmit`), which `vitest` never runs: the two §9 checks cover different
+    halves of the same code, and only one of them sees types. Fix: the narrowing
+    travels as locals, and the nullable callback is read through an indirection that
+    returns the declared type.
 
 
 
@@ -831,6 +841,10 @@ npm --prefix ui run build                    # tsc --noEmit + vite
 tree() { local out="$1"; for c in $(ps -o pid= --ppid "$1"); do out="$out $c"; tree "$c"; done; echo "$out"; }
 pss()  { for p in $(echo $(tree "$1") | tr ' ' '\n' | sort -u); do
            awk '/^Pss:/{print $2}' /proc/$p/smaps_rollup 2>/dev/null; done | awk '{s+=$1} END {printf "%.0f MB\n", s/1024}'; }
+
+# the §3 release half: the same two functions, on the built-and-stripped binary
+npm --prefix ui run build && cd src-tauri && cargo build --release
+./target/release/tazzina >/dev/null 2>&1 & sleep 8; pss $!; kill $!
 
 # the counts §1 quotes, at any commit (the Rust one includes the #[ignore]d live fns,
 # which is why it reads larger than `cargo test`; the UI one skips `it.each` tables,

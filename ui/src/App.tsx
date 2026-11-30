@@ -611,11 +611,16 @@ export function App() {
               // counters, no query list and no window state will ever arrive, so
               // it is said in the first window rather than swallowed.
               const refused = applied.refused;
-              const where = refused?.window
+              // Property narrowing does not survive into the `find` closure:
+              // the two fields travel as locals, or `tsc` reads them as
+              // possibly undefined inside it.
+              const refusedWindow = refused?.window;
+              const refusedNetwork = refused?.network;
+              const where = refusedWindow
                 ? latest.current.windows.find(
                     (window) =>
-                      window.name.toLowerCase() === refused.window.toLowerCase() &&
-                      (refused.network === undefined || window.network === refused.network),
+                      window.name.toLowerCase() === refusedWindow.toLowerCase() &&
+                      (refusedNetwork === undefined || window.network === refusedNetwork),
                   )
                 : latest.current.windows[0];
               if (where) say(where, `sottoscrizione rifiutata: ${applied.error}`);

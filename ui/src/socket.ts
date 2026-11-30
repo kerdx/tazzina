@@ -78,7 +78,14 @@ function openWebSocket(url: string, handlers: Handlers): Connection {
     };
     socket.onmessage = (event) => {
       try {
-        handlers.onLine(JSON.parse(event.data));
+        const value: unknown = JSON.parse(event.data);
+        // The relay speaks one frame per message today; an array is accepted so
+        // the two transports keep one protocol, not two, the day it batches.
+        if (Array.isArray(value)) {
+          for (const frame of value) handlers.onLine(frame);
+          return;
+        }
+        handlers.onLine(value);
       } catch {
         // A line that is not JSON is the relay's problem, never the reducer's.
       }
@@ -115,8 +122,23 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
   // says `{"type":"reopened"}` when a socket it had already opened is back, and
   // `{"type":"closed"}` when a run ends under a live session — the mirror of
   // the browser socket's `onclose`. Both are transport facts, not frames, so
-  // they stop here.
+  // they stop here — in `route`, with the frames.
   let up = false;
+  const route = (frame: unknown) => {
+    const type = (frame as { type?: unknown } | null)?.type;
+    if (type === 'reopened') {
+      up = true;
+      handlers.onStatus?.('open');
+      handlers.onReopen?.();
+      return;
+    }
+    if (type === 'closed') {
+      up = false;
+      handlers.onStatus?.('closed');
+      return;
+    }
+    handlers.onLine(frame);
+  };
   const id = api.transformCallback((line) => {
     // The shell's channel does not deliver the frame as it is: `Channel<String>`
     // sends `line.to_string()`, and the bridge hands the callback either that
@@ -137,19 +159,14 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
     } catch {
       return;
     }
-    const type = (value as { type?: unknown } | null)?.type;
-    if (type === 'reopened') {
-      up = true;
-      handlers.onStatus?.('open');
-      handlers.onReopen?.();
+    // The shell batches frames that were already buffered in one crossing, so
+    // the webview wakes once per wakeup instead of once per frame: an array is
+    // many frames, anything else is one.
+    if (Array.isArray(value)) {
+      value.forEach(route);
       return;
     }
-    if (type === 'closed') {
-      up = false;
-      handlers.onStatus?.('closed');
-      return;
-    }
-    handlers.onLine(value);
+    route(value);
   });
   const channel = {
     __TAURI_CHANNEL_MARKER__: true,

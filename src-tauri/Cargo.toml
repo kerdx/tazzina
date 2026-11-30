@@ -41,6 +41,19 @@ tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+# The runtime itself is Tauri's (`tauri::async_runtime`, multi-thread, built
+# when the plugin stack is): what this list names is only what the shell's own
+# code calls — `select!`, `mpsc`, `interval`, `sleep` — so it is a receipt,
+# not a wish. Nothing the shell does spawns a runtime of its own.
+tokio = { version = "1", features = ["macros", "sync", "time"] }
 anyhow = "1"
 tauri-plugin-notification = "2"
+
+# This manifest is its own workspace root (the root one excludes it), so the
+# desktop app's release profile lives here: `thin` LTO and one codegen unit
+# make the binary smaller, `strip` takes the symbols out of the shipped file.
+# The debug build — the one STATE §3 measured first — is untouched by this.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
