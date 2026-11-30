@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { GrappaWindow, Message } from '../types';
 import { useT } from '../i18n';
@@ -19,6 +19,7 @@ import { MessageList } from './MessageList';
 import { RichText } from './RichText';
 import { complete } from '../complete';
 import { historyOf, recall, remember } from '../drafts';
+import { appendQuote, quoteOf } from '../quote';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
 
@@ -75,9 +76,30 @@ export function ChatPane({
   const [draft, setDraft] = useState('');
   /** Which recalled line is in the composer; `-1` is the reader's own draft. */
   const [recalled, setRecalled] = useState(-1);
+  /**
+   * «Rispondi» fills the composer, it does not open a bar.
+   *
+   * The protocol has no reply field: a reply is the text `<nick> what they said
+   * << ` followed by the answer, and `quote.ts` owns both the shape and the rule
+   * that a second reply appends instead of repeating the marker. Filling the box
+   * means the reader reads the whole line before sending — which is the point.
+   */
+  const quoteReply = useCallback((message: Message) => {
+    const quote = quoteOf(message);
+    if (quote === null) return;
+    setDraft((current) => appendQuote(current, quote));
+    setRecalled(-1);
+    // The caret goes to the end: the next keystroke is the answer.
+    requestAnimationFrame(() => {
+      const node = field.current;
+      if (!node) return;
+      const end = node.value.length;
+      node.focus();
+      node.setSelectionRange(end, end);
+    });
+  }, []);
   /** What this window already sent, surviving the pane's remount per switch. */
   const [history, setHistory] = useState<string[]>(() => historyOf(window.id));
-  const [reply, setReply] = useState<Message | null>(null);
   const [search, setSearch] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -142,7 +164,6 @@ export function ChatPane({
     setHistory(remember(window.id, draft));
     setRecalled(-1);
     setDraft('');
-    setReply(null);
   };
 
   const shown = search === null ? messages : searchThread(messages, search);
@@ -328,29 +349,12 @@ export function ChatPane({
         loadingOlder={loadingOlder}
         hasOlder={hasOlder && search === null}
         onLoadOlder={onLoadOlder}
-        onReply={setReply}
+        onReply={quoteReply}
         onChannel={onChannel}
       />
       )}
 
       <footer className="composer-area">
-        {reply && (
-          <div className="reply-preview">
-            <span className="reply-bar" aria-hidden="true" />
-            <div className="reply-body">
-              <strong>{reply.author}</strong>
-              <span>{reply.body || reply.attachment?.name}</span>
-            </div>
-            <button
-              className="icon-button"
-              onClick={() => setReply(null)}
-              aria-label={tr('list.cancelReply')}
-            >
-              <CloseIcon size={16} />
-            </button>
-          </div>
-        )}
-
         <div className="composer">
           <button
             className="icon-button"
