@@ -108,6 +108,10 @@ export const it = {
   'shell.network.keep.note':
     'Se il nick è occupato, il server lo riprende appena si libera invece di ripiegare sull’alternativa.',
   'shell.network.refused': 'il server ha rifiutato: {reason}',
+  'shell.network.nick.now': 'Rinomina ora',
+  'shell.network.nick.saved': 'rinominato',
+  'shell.network.nick.note':
+    '«Salva» scrive il nick sulla credenziale e vale dal prossimo collegamento; «Rinomina ora» lo cambia sulla sessione aperta, senza riconnettere.',
   'shell.modeMenu': 'Modi del canale',
   'shell.modeTitle': 'Modi di {name}',
   'shell.modeNoTable': 'Questa rete non ha ancora detto quali modi ha: il dialogo si popola quando arriva il suo ISUPPORT.',
@@ -327,6 +331,10 @@ export const en: Record<keyof typeof it, string> = {
   'shell.network.keep.note':
     'When the nick is taken, the server takes it back as soon as it frees instead of settling for the fallback.',
   'shell.network.refused': 'the server refused: {reason}',
+  'shell.network.nick.now': 'Rename now',
+  'shell.network.nick.saved': 'renamed',
+  'shell.network.nick.note':
+    'Save writes the nick to the credential and it takes effect at the next connect; Rename now changes it on the session that is up, without reconnecting.',
   'shell.modeMenu': 'Channel modes',
   'shell.modeTitle': 'Modes of {name}',
   'shell.modeNoTable': 'This network has not said which modes it has yet: the dialog fills in when its ISUPPORT arrives.',

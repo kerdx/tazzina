@@ -445,6 +445,25 @@ async fn network(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
+/// `POST /networks/:slug/nick` — rename the **session**, not the credential.
+///
+/// The answer is `{ok: true}` and not a credential, so this is not on the
+/// `network` door: the ircd decides, and the confirmation arrives later as the
+/// `nick_change` event. `PATCH …/identity` is the other nick write — it stores a
+/// nick and reconnects; this one changes the nick in use and reconnects nothing.
+#[tauri::command(rename_all = "snake_case")]
+async fn nick(
+    server: String,
+    token: String,
+    network: String,
+    nick: String,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.nick_set(&network, &nick)
+        .await
+        .map_err(|error| error.detail())
+}
+
 /// `GET /networks/:slug/server_pass` and the `PUT` beside it: the registration
 /// secret, as the wire reports it — **set-ness only**, never the value.
 ///
@@ -1212,6 +1231,7 @@ pub fn run() {
             networks,
             avatar,
             server_pass,
+            nick,
             open,
             read_cursor,
             socket_start,

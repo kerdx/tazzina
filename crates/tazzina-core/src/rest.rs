@@ -1142,6 +1142,25 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `POST /networks/:slug/nick` — `{"nick": "…"}`, a `202 {"ok": true}`.
+    ///
+    /// This renames the **live session**; it is not the credential's nick. The
+    /// two are different writes with different consequences: `PATCH …/identity`
+    /// stores a nick and bounces the connection, while this one changes the nick
+    /// the network knows right now, stores nothing, and reconnects nothing. The
+    /// confirmation travels back as the `nick_change` event, because the ircd is
+    /// the one that decides — the 202 only says the frame went out.
+    ///
+    /// A session that has not registered yet answers `503 not_registered` (a
+    /// `NICK` before `001` is a different protocol state), an empty nick a `400`,
+    /// and a `CR`/`LF`/`NUL` byte `400 invalid_line`. A visitor may also earn a
+    /// `409 nick_in_use`, which is their login key and not ours to take.
+    pub async fn nick_set(&self, network: &str, nick: &str) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/nick", escape_path(network));
+        self.post_value(&path, serde_json::json!({ "nick": nick }))
+            .await
+    }
+
     /// `GET /me/settings/vhost` — the addresses this subject may bind, and the
     /// selection already stored.
     ///

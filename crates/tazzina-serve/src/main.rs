@@ -243,6 +243,29 @@ struct ServerPassArgs {
     server_pass: Option<String>,
 }
 
+/// `POST /networks/:slug/nick` — rename the **session**, not the credential.
+///
+/// Its own door because the answer is `{ok: true}` and not a credential: the
+/// ircd decides, and the confirmation arrives later as the `nick_change` event.
+/// The settings pane's other nick write (`PATCH …/identity`) stores a nick and
+/// reconnects; this one changes the nick in use and reconnects nothing.
+async fn nick(Json(args): Json<NickArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .nick_set(&args.network, &args.nick)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
+struct NickArgs {
+    server: String,
+    token: String,
+    network: String,
+    nick: String,
+}
+
 /// `PUT /networks/:slug/avatar` (multipart `file`) and the `DELETE` beside it.
 ///
 /// The bytes travel as base64 so both shells share one shape: the browser reads
@@ -534,6 +557,7 @@ async fn main() -> Result<()> {
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))
         .route("/dev/server_pass", post(server_pass))
+        .route("/dev/nick", post(nick))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());

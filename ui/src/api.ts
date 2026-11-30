@@ -380,6 +380,16 @@ export const serverPass = (
     ...(secret === undefined ? {} : { server_pass: secret }),
   });
 
+/**
+ * `POST /networks/:slug/nick` — rename the **live session**, no reconnect.
+ *
+ * The answer is `{ok: true}` and not a credential: it says the frame went out,
+ * and the ircd's confirmation comes back as the `nick_change` event. The stored
+ * credential keeps its own nick — that is `networkIdentity`, which reconnects.
+ */
+export const nickSet = (server: string, token: string, network: string, nick: string) =>
+  call<{ ok: boolean }>('nick', { server, token, network, nick });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 

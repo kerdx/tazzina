@@ -9,6 +9,7 @@ import {
   networkProfile,
   networkState,
   networks as fetchNetworks,
+  nickSet,
   serverPass,
 } from '../api';
 import type { Credential, NetworkRow } from '../api';
@@ -121,6 +122,20 @@ export function NetworkPane({ server, token, networks }: Props) {
     if (password === '') return;
     setPassword('');
     write('shell.network.password.saved', networkPassword(server, token, slug, password));
+  };
+
+  /**
+   * `POST …/nick` — the other nick write: the live session renames, nothing is
+   * stored and nothing reconnects. The box's value is what goes out; the row is
+   * left alone because the credential's nick has not changed.
+   */
+  const renameNow = () => {
+    if (draft.nick === '') return;
+    setError(null);
+    setSaved(null);
+    void nickSet(server, token, slug, draft.nick)
+      .then(() => setSaved('shell.network.nick.saved'))
+      .catch((why: unknown) => setError(String(why)));
   };
 
   /** `PUT …/server_pass`: a value sets, `""` clears, and the answer is set-ness. */
@@ -237,10 +252,22 @@ export function NetworkPane({ server, token, networks }: Props) {
             <button type="button" className="perform-save" onClick={saveIdentity}>
               {tr('shell.network.save')}
             </button>
+            <button
+              type="button"
+              className="perform-save"
+              disabled={draft.nick === ''}
+              onClick={renameNow}
+            >
+              {tr('shell.network.nick.now')}
+            </button>
             {saved === 'shell.network.saved' && (
               <span className="perform-saved">{tr('shell.network.saved')}</span>
             )}
+            {saved === 'shell.network.nick.saved' && (
+              <span className="perform-saved">{tr('shell.network.nick.saved')}</span>
+            )}
           </div>
+          <p className="settings-note">{tr('shell.network.nick.note')}</p>
 
           <h4 className="network-title">{tr('shell.network.profile.title')}</h4>
           <div className="network-fields">
