@@ -165,6 +165,45 @@ describe('a conversation with one person', () => {
     expect(applied.windows[1].lastActivity).toBe('12:00');
   });
 
+  it('finds the window however the nick is spelled', () => {
+    // IRC names are case-insensitive and the wire carries the peer's
+    // spelling: a window opened by typing `/query pluto` is the conversation
+    // `Pluto` talks to, and folding one side only would drop every line of it.
+    const frame: LiveLine = {
+      type: 'frame',
+      payload: {
+        kind: 'message',
+        message: {
+          id: 8,
+          kind: 'privmsg',
+          channel: 'kerd',
+          dm_with: 'Pippo',
+          network: 'azzurra',
+          sender: 'Pippo',
+          body: 'ci sei?',
+          server_time: 1795868723982,
+        },
+      },
+    };
+    const applied = applyLive(frame, [dm({ id: 'azzurra/pippo', name: 'pippo' })], 'kerd');
+    expect(applied.row?.windowId).toBe('azzurra/pippo');
+    expect(applied.windows).toHaveLength(1);
+  });
+
+  it('does not draw a twin for a nick the list spells differently', () => {
+    // `query_windows_list` carries the peer's canonical spelling: a window
+    // opened by typing the nick is the same conversation, not a second one.
+    const frame: LiveLine = {
+      type: 'frame',
+      payload: {
+        kind: 'query_windows_list',
+        windows: { '1': [{ network_id: 1, target_nick: 'Pippo', opened_at: 1795868000000 }] },
+      },
+    };
+    const applied = applyLive(frame, [dm()], 'kerd');
+    expect(applied.changed).toBe(false);
+  });
+
   it('draws the windows the server lists, and never one twice', () => {
     // Verbatim shape from the local grappa: the map is keyed by the network's
     // numeric id as a string, and the nick is `target_nick`. The id of a query
@@ -414,6 +453,26 @@ describe('window state from the user topic', () => {
       [room({ unread: 5, mention: true })],
       'tazzina',
     );
+    expect(applied.windows[0].unread).toBe(0);
+    expect(applied.windows[0].mention).toBe(false);
+    expect(applied.badge).toBe(7);
+  });
+
+  it('clears the window the folded topic names, without inventing a twin', () => {
+    // The topic's channel segment is folded ASCII-lowercase while `/boot`
+    // keeps the server's spelling: the match must fold, or the cursor misses
+    // the real window and mints a lowercase twin whose badge never clears.
+    const applied = applyLive(
+      event('grappa:user:tazzina/network:azzurra/channel:#tazzina', {
+        kind: 'read_cursor_set',
+        last_read_message_id: 66,
+        badge_count: 7,
+      }),
+      [room({ id: 'azzurra/#Tazzina', name: '#Tazzina', unread: 5, mention: true })],
+      'tazzina',
+    );
+    expect(applied.windows).toHaveLength(1);
+    expect(applied.windows[0].name).toBe('#Tazzina');
     expect(applied.windows[0].unread).toBe(0);
     expect(applied.windows[0].mention).toBe(false);
     expect(applied.badge).toBe(7);

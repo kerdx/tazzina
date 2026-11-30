@@ -419,9 +419,9 @@ pub fn from_json(value: &Value) -> Option<Command> {
     let event = value.get("event")?.as_str()?;
     let payload = value.get("payload")?;
     let text = |key: &str| payload.get(key).and_then(Value::as_str).map(str::to_string);
-    let list = || {
+    let list = |key: &str| {
         payload
-            .get("nicks")
+            .get(key)
             .and_then(Value::as_array)
             .map(|items| {
                 items
@@ -437,7 +437,7 @@ pub fn from_json(value: &Value) -> Option<Command> {
             network,
             channel: text("channel")?,
             grant: Grant::from_word(event)?,
-            nicks: list(),
+            nicks: list("nicks"),
         },
         "kick" => Command::Kick {
             network,
@@ -455,11 +455,14 @@ pub fn from_json(value: &Value) -> Option<Command> {
             channel: text("channel")?,
             mask: text("mask")?,
         },
+        // The wire verb carries its arguments in `params` (§3), and the
+        // webview's `/mode` line spells them the same way (`slash.ts`); the
+        // `nicks` spelling belongs to the grants alone.
         "mode" => Command::Mode {
             network,
             target: text("target")?,
             modes: text("modes")?,
-            params: list(),
+            params: list("params"),
         },
         "whois" => Command::Whois {
             network,
@@ -887,6 +890,25 @@ mod tests {
         assert_eq!(from_json(&opless), None);
         let not_a_verb = json!({"type": "frame", "event": "op", "network": 1, "payload": {}});
         assert_eq!(from_json(&not_a_verb), None);
+    }
+
+    #[test]
+    fn a_mode_control_line_reads_its_params_from_params() {
+        // The webview's `/mode` line carries its arguments in `params`
+        // (`slash.ts`), while the grants carry theirs in `nicks`: reading one
+        // key for both arms made every `/mode +o nick` leave without its
+        // argument, and the member menu was the only door that worked.
+        let line = json!({"type": "verb", "event": "mode", "network": 1,
+                          "payload": {"target": "#tazzina", "modes": "+o",
+                                      "params": ["pippo"]}});
+        match from_json(&line).expect("the line the webview sends") {
+            Command::Mode { target, modes, params, .. } => {
+                assert_eq!(target, "#tazzina");
+                assert_eq!(modes, "+o");
+                assert_eq!(params, vec!["pippo".to_string()]);
+            }
+            _ => panic!("a mode line decodes as a Mode"),
+        }
     }
 
     #[test]

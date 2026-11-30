@@ -158,6 +158,53 @@ describe('openSocket in Tauri', () => {
     opened.close();
     vi.useRealTimers();
   });
+
+  it('answers "not yet" while the shell socket is down, instead of pretending', async () => {
+    // The WS path refuses a verb while the socket is opening or gone, and the
+    // IPC path must mean the same: a verb sent while the shell re-dials would
+    // be answered «il socket si è chiuso» into nowhere, and the reader would
+    // believe it was sent. The shell says `closed` when a run ends — the
+    // mirror of the browser socket's `onclose` — and `send` honours it.
+    vi.useFakeTimers();
+    const verbs: unknown[] = [];
+    let callback: ((data: unknown) => void) | null = null;
+    (globalThis as { window?: unknown }).window = {
+      __TAURI_INTERNALS__: {
+        invoke: async (command: string, args?: Record<string, unknown>) => {
+          if (command === 'verb') verbs.push((args?.value as { event?: string }).event);
+          return undefined;
+        },
+        transformCallback: (cb: (data: unknown) => void) => {
+          callback = cb;
+          return 7;
+        },
+      },
+    };
+
+    const opened = openSocket(
+      { server: 'http://localhost:4000', token: 't', user: 'tazzina' },
+      { onLine: () => {} },
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    const line = JSON.stringify({
+      type: 'verb',
+      event: 'op',
+      network: 1,
+      payload: { channel: '#tazzina', nicks: ['pippo'] },
+    });
+    expect(opened.send(line)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(verbs).toEqual(['op']);
+
+    callback?.({ index: 7, message: JSON.stringify({ type: 'closed' }) });
+    expect(opened.send(line)).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(verbs).toEqual(['op']);
+
+    opened.close();
+    vi.useRealTimers();
+  });
 });
 
 describe('openSocket across a dropped relay', () => {

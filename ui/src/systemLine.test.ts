@@ -22,6 +22,18 @@ describe('systemLine', () => {
     expect(systemLine('mode', 'x', {})).toBe('x ha cambiato i mode');
   });
 
+  it('names the victim of a kick, who is the argument and not the sender', () => {
+    // The sender is who kicked; the member list removes `args[0]`. Before
+    // this, the thread said the kicker had been kicked while the rail removed
+    // the victim — two contradictory facts about one row.
+    expect(systemLine('kick', 'eve', { args: ['dave'] })).toBe('eve ha espulso dave');
+    setLocale('en');
+    expect(systemLine('kick', 'eve', { args: ['dave'] })).toBe('eve has kicked dave');
+    // A kick row with no argument says nothing rather than naming the kicker
+    // as the victim.
+    expect(systemLine('kick', 'eve', {})).toBe(null);
+  });
+
   it('answers null for a kind it does not know, rather than inventing a sentence', () => {
     expect(systemLine('bounce', 'x')).toBe(null);
   });

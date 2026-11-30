@@ -566,7 +566,7 @@ export function App() {
               const where = refused?.window
                 ? latest.current.windows.find(
                     (window) =>
-                      window.name === refused.window &&
+                      window.name.toLowerCase() === refused.window.toLowerCase() &&
                       (refused.network === undefined || window.network === refused.network),
                   )
                 : latest.current.windows[0];

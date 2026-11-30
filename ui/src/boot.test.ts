@@ -166,6 +166,51 @@ describe('conversationsFromBoot', () => {
   });
 });
 
+describe('the order the windows come in', () => {
+  it('sorts by when a window was last touched, not by the printed clock', () => {
+    // §4.6: `lastAt` is the row's `server_time`, and 23:59 yesterday must not
+    // outrank 00:01 today — a sort on the printed `HH:MM` cannot even see the
+    // day. The first window of the list is the one the app opens.
+    const touched: WireBoot = {
+      networks: [{ slug: 'azzurra', nick: 'vjt', connection_state: 'connected' }],
+      channels: {
+        azzurra: [
+          { name: '#stamattina', joined: true, source: 'joined' },
+          { name: '#stanotte', joined: true, source: 'joined' },
+        ],
+      },
+      heads: {
+        azzurra: {
+          '#stamattina': [
+            {
+              id: 2,
+              network: 'azzurra',
+              channel: '#stamattina',
+              server_time: 1796000460000,
+              kind: 'privmsg',
+              sender: 'vjt',
+              body: 'oggi',
+            },
+          ],
+          '#stanotte': [
+            {
+              id: 1,
+              network: 'azzurra',
+              channel: '#stanotte',
+              server_time: 1795999140000,
+              kind: 'privmsg',
+              sender: 'vjt',
+              body: 'ieri',
+            },
+          ],
+        },
+      },
+    };
+    const { windows } = conversationsFromBoot(touched);
+    expect(windows.map((window) => window.name)).toEqual(['#stamattina', '#stanotte']);
+  });
+});
+
 describe('clockOf', () => {
   it('reads unix seconds and milliseconds', () => {
     const seconds = clockOf(1795000000);

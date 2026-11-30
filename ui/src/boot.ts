@@ -183,10 +183,12 @@ export function conversationsFromBoot(boot: WireBoot): Conversation {
   }
 
   windows.sort((left, right) => {
-    if (left.lastActivity === right.lastActivity) return left.name.localeCompare(right.name);
-    if (left.lastActivity === '') return 1;
-    if (right.lastActivity === '') return -1;
-    return right.lastActivity.localeCompare(left.lastActivity);
+    // §4.6: the order is `lastAt` (the row's `server_time`), never the printed
+    // clock — 23:59 yesterday must not outrank 00:01 today, which a sort on
+    // the printed `HH:MM` cannot even see. The tie-break matches
+    // `settings.ts::orderWindows`.
+    const at = (right.lastAt ?? 0) - (left.lastAt ?? 0);
+    return at !== 0 ? at : left.name.localeCompare(right.name, 'it', { sensitivity: 'base' });
   });
 
   return { windows, messages, nick, networks: refs };

@@ -112,8 +112,11 @@ function openWebSocket(url: string, handlers: Handlers): Connection {
 function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): Connection {
   // The shell re-dials on its own (the socket lives in Rust, and a channel
   // protocol run in the webview could not survive a `tauri://` page reload). It
-  // says `{"type":"reopened"}` when a socket it had already opened is back; that
-  // line is a transport fact, not a frame, so it stops here.
+  // says `{"type":"reopened"}` when a socket it had already opened is back, and
+  // `{"type":"closed"}` when a run ends under a live session — the mirror of
+  // the browser socket's `onclose`. Both are transport facts, not frames, so
+  // they stop here.
+  let up = false;
   const id = api.transformCallback((line) => {
     // The shell's channel does not deliver the frame as it is: `Channel<String>`
     // sends `line.to_string()`, and the bridge hands the callback either that
@@ -134,9 +137,16 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
     } catch {
       return;
     }
-    if ((value as { type?: unknown } | null)?.type === 'reopened') {
+    const type = (value as { type?: unknown } | null)?.type;
+    if (type === 'reopened') {
+      up = true;
       handlers.onStatus?.('open');
       handlers.onReopen?.();
+      return;
+    }
+    if (type === 'closed') {
+      up = false;
+      handlers.onStatus?.('closed');
       return;
     }
     handlers.onLine(value);
@@ -163,6 +173,7 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
       .invoke('socket_start', { ...target, on_line: channel })
       .then(() => {
         backoff = 500;
+        up = true;
         handlers.onStatus?.('open');
         if (opened) handlers.onReopen?.();
         opened = true;
@@ -184,6 +195,10 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
       } catch {
         return false;
       }
+      // `false` is the contract: no open socket, no pretend send — a verb
+      // sent into a down shell is answered «il socket si è chiuso» into
+      // nowhere, and the reader would believe it was sent.
+      if (!up) return false;
       // Three control lines, three commands: a verb is a push on the user
       // topic, an `open` is a subscription to a window that did not exist at
       // connect time, and a `watchlist` is the one push that answers — the `ref`
@@ -211,6 +226,7 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
     },
     close: () => {
       closed = true;
+      up = false;
       if (retry) clearTimeout(retry);
       void api.invoke('socket_stop');
     },

@@ -39,8 +39,15 @@ export function systemLine(
       return t('rows.quit', { sender });
     case 'nick_change':
       return t('rows.nickChange', { sender });
-    case 'kick':
-      return t('rows.kick', { sender });
+    case 'kick': {
+      // The sender is who kicked; the argument is who left. The sentence must
+      // name the one who left — before this, the thread said the kicker had
+      // been kicked while the member list removed the victim.
+      const victim = Array.isArray(meta.args) ? meta.args[0] : undefined;
+      return typeof victim === 'string' && victim !== ''
+        ? t('rows.kick', { sender, victim })
+        : null;
+    }
     case 'mode': {
       // The letters and their arguments are the only content a mode row has: a
       // row that says merely "changed modes" makes `+v` indistinguishable from

@@ -332,6 +332,71 @@ async fn ignore_set(
     }
 }
 
+/// One door for the network's settings writes — park/connect, identity, profile,
+/// keepnick — because they are one family and every answer is the credential the
+/// server saved. `kind` says which body is meant.
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+async fn network(
+    server: String,
+    token: String,
+    network: String,
+    kind: String,
+    connection_state: Option<String>,
+    reason: Option<String>,
+    nick: Option<String>,
+    ident: Option<String>,
+    realname: Option<String>,
+    age: Option<String>,
+    gender: Option<String>,
+    location: Option<String>,
+    languages: Option<String>,
+    custom: Option<String>,
+    keep_nick: Option<bool>,
+) -> Result<Value, String> {
+    use tazzina_core::rest::{ConnectionState, IdentityChange, ProfileChange};
+    let rest = client(&server)?.with_token(token);
+    let reply = match kind.as_str() {
+        "state" => {
+            let state = match connection_state.as_deref() {
+                Some("parked") => ConnectionState::Parked,
+                Some("connected") => ConnectionState::Connected,
+                _ => return Err("connection_state must be connected or parked".to_string()),
+            };
+            rest.network_state(&network, state, reason).await
+        }
+        "identity" => {
+            rest.network_identity(&network, IdentityChange { nick, ident, realname })
+                .await
+        }
+        "profile" => {
+            rest.network_profile(
+                &network,
+                ProfileChange {
+                    age,
+                    gender,
+                    location,
+                    languages,
+                    custom,
+                },
+            )
+            .await
+        }
+        "keep_nick" => {
+            let keep = keep_nick
+                .ok_or_else(|| "keep_nick is required: silence is not «off»".to_string())?;
+            rest.network_keep_nick(&network, keep).await
+        }
+        other => {
+            return Err(format!(
+                "unknown network write `{other}`: state, identity, profile or keep_nick"
+            ))
+        }
+    }
+    .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `GET /me/settings/aliases`, and the `PUT` beside it when `aliases` is set:
 /// the identity's command aliases. `Some({})` is «cancellali tutti» — the body is
 /// wrapped under an `aliases` key precisely so an empty map is a request.
@@ -761,6 +826,13 @@ async fn supervise(
             connected.store(true, Ordering::Relaxed);
             let ended = relay(&user, &boot, upstream, frames, &mut commands, &on_line).await;
             connected.store(false, Ordering::Relaxed);
+            // The webview's `send` must not pretend a verb was sent while the
+            // ladder sleeps: this is the mirror of the browser socket's
+            // `onclose`, and it is what keeps `false` meaning the same thing
+            // on both transports.
+            if on_line.send(json!({ "type": "closed" }).to_string()).is_err() {
+                return;
+            }
             if matches!(ended, Ended::Session) {
                 return;
             }
@@ -1066,6 +1138,7 @@ pub fn run() {
             perform,
             vhost,
             aliases,
+            network,
             open,
             read_cursor,
             socket_start,

@@ -227,8 +227,13 @@ function applyRow(
   // the window is named after the peer: that match has to come first or every
   // private message would look for a window called like us.
   const name = row.dm_with ?? row.channel;
+  // IRC names are case-insensitive and the wire carries the peer's spelling:
+  // a window opened by typing `/query pluto` is the conversation `Pluto` talks
+  // to, and folding one side only would drop every line of it.
+  const folded = name.toLowerCase();
   const at = windows.findIndex(
-    (window) => window.name === name && (!row.network || window.network === row.network),
+    (window) =>
+      window.name.toLowerCase() === folded && (!row.network || window.network === row.network),
   );
   if (at < 0) return untouched(windows);
 
@@ -560,12 +565,17 @@ function applyEvent(
       for (const entry of entries as { network_id?: unknown; target_nick?: unknown }[]) {
         const target = typeof entry?.target_nick === 'string' ? entry.target_nick : '';
         if (target === '') continue;
+        const lower = target.toLowerCase();
         const id = typeof entry?.network_id === 'number' ? entry.network_id : Number(key);
         // A key that is not a number is a slug: an older server named the
         // network instead of numbering it, and the name is used as it stands.
         const slug = Number.isFinite(id) ? slugOf(id) : key;
         if (slug === null || slug === '') continue;
-        if (copy.some((window) => window.network === slug && window.name === target)) continue;
+        // The list carries the peer's canonical spelling, and a window opened
+        // by typing the nick is the same conversation: fold, or the list mints
+        // a twin for every nick with an uppercase letter.
+        if (copy.some((window) => window.network === slug && window.name.toLowerCase() === lower))
+          continue;
         // The id travels with the window: the next push about this
         // conversation is a verb keyed by it.
         copy.push({
@@ -579,7 +589,13 @@ function applyEvent(
   }
   if (!network || !name) return untouched(windows);
 
-  const at = windows.findIndex((window) => window.network === network && window.name === name);
+  // The topic's channel segment is folded ASCII-lowercase while `/boot` keeps
+  // the server's spelling, so the match folds too: a cursor read on another
+  // device for `#Tazzina` must clear *that* window, not mint a lowercase twin.
+  const folded = name.toLowerCase();
+  const at = windows.findIndex(
+    (window) => window.network === network && window.name.toLowerCase() === folded,
+  );
   const base = at >= 0 ? windows[at] : blankWindow(network, name);
   const next = { ...base };
   let changed = false;
