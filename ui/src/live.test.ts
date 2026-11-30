@@ -668,3 +668,40 @@ describe('the mentions digest', () => {
     expect(applied.changed).toBe(false);
   });
 });
+
+describe("the reader's own modes", () => {
+  const server = room({ id: 'azzurra/$server', name: '$server', kind: 'dm' });
+
+  it('land in $server as one row naming them', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: { kind: 'umode_changed', network_id: 1, modes: ['i', 'w'] },
+      },
+      [server, room({ networkId: 1 })],
+      'kerd',
+      [{ id: 1, slug: 'azzurra' }],
+    );
+    expect(applied.row?.windowId).toBe('azzurra/$server');
+    expect(applied.row?.body).toContain('iw');
+  });
+
+  it('says nothing for the supported set: only one of the two is news', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: {
+          kind: 'supported_umodes_changed',
+          network_id: 1,
+          modes: ['i', 'w', 'o'],
+        },
+      },
+      [server],
+      'kerd',
+      [{ id: 1, slug: 'azzurra' }],
+    );
+    expect(applied.row).toBeNull();
+  });
+});

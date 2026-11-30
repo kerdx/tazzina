@@ -101,6 +101,9 @@ pub const HANDLED: &[&str] = &[
     // membership and identity
     "nick_change",
     "session_identity_changed",
+    // the reader's own modes, per network, on the user topic
+    "umode_changed",
+    "supported_umodes_changed",
     // the rest of what this client will grow into
     "whois_avatar_ready",
     "dcc_offer",

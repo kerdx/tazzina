@@ -472,6 +472,35 @@ function applyEvent(
     }
     return { ...untouched(windows), rows };
   }
+  if (kind === 'umode_changed' || kind === 'supported_umodes_changed') {
+    // Our own modes, per network, on the user topic: `umode_changed` is what is
+    // set now, `supported_umodes_changed` what the network would accept. The
+    // event names the network by **id**, so `/boot`'s id → slug pairs are what
+    // turn it into the window's network.
+    const id = typeof payload.network_id === 'number' ? payload.network_id : null;
+    const slug =
+      (id === null ? undefined : networks?.find((ref) => ref.id === id)?.slug) ?? network;
+    const target = windows.find(
+      (window) => window.network === slug && window.name === '$server',
+    );
+    const modes = Array.isArray(payload.modes)
+      ? payload.modes.filter((mode): mode is string => typeof mode === 'string')
+      : [];
+    if (!target || modes.length === 0) return untouched(windows);
+    if (kind === 'supported_umodes_changed') return untouched(windows);
+    return {
+      windows,
+      changed: false,
+      row: {
+        id: `umode-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        windowId: target.id,
+        author: '',
+        time: clockOf(Date.now()),
+        body: t('live.umode', { modes: modes.join('') }),
+        kind: 'system',
+      },
+    };
+  }
   if (kind === 'query_windows_list') {
     // The open conversations, pushed at every join and after every open or
     // close (`Grappa.QueryWindows.Wire`). Measured on the local grappa:

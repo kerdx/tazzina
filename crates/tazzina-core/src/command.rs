@@ -153,6 +153,14 @@ pub enum Command {
         network: i64,
         nick: String,
     },
+    /// `umode`: the reader's **own** modes — the server turns it into
+    /// `MODE own_nick +i` (`do_handle_in("umode", …)`). Not a channel and not a
+    /// window: the answer is `umode_changed` on the user topic, so a client that
+    /// wants to know what it set asks nothing and waits.
+    Umode {
+        network: i64,
+        modes: String,
+    },
     /// The escape hatch: one line of IRC, handed to the server verbatim.
     Raw { network: i64, line: String },
 }
@@ -173,6 +181,7 @@ impl Command {
             Command::Whowas { .. } => "whowas",
             Command::Banlist { .. } => "banlist",
             Command::OpenQuery { .. } => "open_query_window",
+            Command::Umode { .. } => "umode",
             Command::Raw { .. } => "raw",
         }
     }
@@ -257,6 +266,10 @@ impl Command {
                 "network_id": network,
                 "nick": nick,
             }),
+            Command::Umode { network, modes } => json!({
+                "network_id": network,
+                "modes": modes,
+            }),
             Command::Banlist {
                 network,
                 channel,
@@ -305,6 +318,7 @@ impl Command {
             | Command::Whowas { network, .. }
             | Command::Banlist { network, .. }
             | Command::OpenQuery { network, .. }
+            | Command::Umode { network, .. }
             | Command::Raw { network, .. } => *network,
         }
     }
@@ -327,6 +341,7 @@ impl Command {
             Command::Whois { .. }
             | Command::Whowas { .. }
             | Command::OpenQuery { .. }
+            | Command::Umode { .. }
             | Command::Raw { .. } => None,
         }
     }
@@ -407,6 +422,10 @@ pub fn from_json(value: &Value) -> Option<Command> {
         "whowas" => Command::Whowas {
             network,
             nick: text("nick")?,
+        },
+        "umode" => Command::Umode {
+            network,
+            modes: text("modes")?,
         },
         "banlist" => Command::Banlist {
             network,
@@ -498,6 +517,21 @@ mod tests {
         assert_eq!(command.channel(), None);
         // A whowas names a person, so it needs one.
         let empty = json!({"type": "verb", "event": "whowas", "network": 3, "payload": {}});
+        assert_eq!(from_json(&empty), None);
+    }
+
+    #[test]
+    fn an_umode_names_the_readers_own_modes_and_no_window() {
+        let line = json!({"type": "verb", "event": "umode", "network": 3,
+                          "payload": {"modes": "+i"}});
+        let command = from_json(&line).expect("umode is a verb");
+        assert_eq!(command.event(), "umode");
+        assert_eq!(command.payload(), json!({"network_id": 3, "modes": "+i"}));
+        // It is about our own nick, so it renders in no window: the answer is
+        // `umode_changed` on the user topic.
+        assert_eq!(command.channel(), None);
+        // Modes are the whole point: nothing to set is not an umode.
+        let empty = json!({"type": "verb", "event": "umode", "network": 3, "payload": {}});
         assert_eq!(from_json(&empty), None);
     }
 

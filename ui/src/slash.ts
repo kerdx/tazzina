@@ -60,6 +60,7 @@ export const COMMANDS: readonly string[] = [
   'whois',
   'who',
   'whowas',
+  'umode',
   'banlist',
   'names',
   'notice',
@@ -161,6 +162,14 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       // and its own default is `b`.
       const [mode] = args;
       return verb('banlist', { channel: context.channel, ...(mode ? { mode } : {}) });
+    }
+    case 'umode': {
+      // Our own modes, not a channel's: `/umode +i` is `MODE own_nick +i`, and
+      // the answer is `umode_changed` on the user topic — nothing here names a
+      // window, so no channel is sent.
+      const modes = args[0] ?? '';
+      if (modes === '') return { kind: 'notice', body: t('commands.needModes') };
+      return verb('umode', { modes });
     }
     case 'names':
       return { kind: 'names' };
