@@ -468,7 +468,6 @@
 
   --leading-tight: 1.28;
   --leading-body: 1.45;
-
   --control: 32px;
   /* Two scales the reader turns, carried as attributes on <html> like the theme
      (see the blocks below and `settings.ts`): `--row-base` from the density,
@@ -477,6 +476,13 @@
   --row-base: 48px;
   --type-scale: 1;
   --row: calc(var(--row-base) * var(--type-scale));
+  /* The bubble's own three numbers, from the same dial as the row: a density
+     that tightens the list and leaves the thread airy is a setting that lies
+     about itself. These are optical, not on the 4px grid — on a rounded surface
+     a gap reads smaller than the same number in a flat row. */
+  --bubble-pad-y: 4px;
+  --bubble-pad-x: 10px;
+  --bubble-gap: 4px;
   --sidebar: 400px;
   --rail: 340px;
   --header: 56px;
@@ -497,14 +503,23 @@
  */
 [data-density='compact'] {
   --row-base: 44px;
+  --bubble-pad-y: 3px;
+  --bubble-pad-x: 9px;
+  --bubble-gap: 1px;
 }
 
 [data-density='normal'] {
   --row-base: 48px;
+  --bubble-pad-y: 4px;
+  --bubble-pad-x: 10px;
+  --bubble-gap: 4px;
 }
 
 [data-density='roomy'] {
   --row-base: 56px;
+  --bubble-pad-y: 7px;
+  --bubble-pad-x: 12px;
+  --bubble-gap: 8px;
 }
 
 [data-type='normal'] {

@@ -1561,7 +1561,7 @@ kbd {
   flex-direction: column;
   overflow-y: auto;
   min-height: 0;
-  padding: var(--space-3) var(--space-5) var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-1);
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
@@ -1577,7 +1577,7 @@ kbd {
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   margin-top: auto;
 }
 
@@ -1616,7 +1616,7 @@ kbd {
 
 .day-separator {
   align-self: center;
-  margin: var(--space-2) 0 var(--space-3);
+  margin: var(--space-1) 0 var(--space-2);
   padding: 3px 12px;
   border-radius: var(--radius-pill);
   font-size: var(--font-11);
@@ -1630,7 +1630,7 @@ kbd {
 .system-line {
   display: flex;
   justify-content: center;
-  margin: var(--space-2) 0;
+  margin: 3px 0;
 }
 
 .system-line span {
@@ -1645,7 +1645,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-3) 0;
+  margin: var(--space-2) 0;
   color: var(--accent-ink);
   font-size: var(--font-12);
 }
@@ -1685,7 +1685,7 @@ kbd {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  margin-top: var(--bubble-gap);
 }
 
 .row-line.is-grouped {
@@ -1705,7 +1705,7 @@ kbd {
   position: relative;
   max-width: min(600px, 76%);
   min-width: 84px;
-  padding: 6px var(--space-3) 7px;
+  padding: var(--bubble-pad-y) var(--bubble-pad-x) calc(var(--bubble-pad-y) + 1px);
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) 4px;
   background: var(--bubble-in);
   box-shadow: var(--bubble-shadow);
@@ -1755,7 +1755,7 @@ kbd {
 
 .bubble-author {
   display: none;
-  margin-bottom: 2px;
+  margin-bottom: 1px;
   font-size: var(--font-13);
   font-weight: 600;
   letter-spacing: -0.005em;
@@ -1817,7 +1817,7 @@ kbd {
   align-items: center;
   gap: 4px;
   float: right;
-  margin: 6px 0 -2px var(--space-2);
+  margin: 3px 0 -3px var(--space-2);
   font-size: var(--font-11);
   color: var(--text-tertiary);
   -webkit-user-select: none;

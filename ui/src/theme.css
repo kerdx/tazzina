@@ -198,7 +198,10 @@
 }
 
 [data-skin='macos'] .bubble {
-  padding: 7px 13px 8px;
+  /* One hair more than the base bubble, off the density's numbers rather than
+     from a fixed 7/13/8: that skin is airier, it is not the only density. */
+  padding: calc(var(--bubble-pad-y) + 1px) calc(var(--bubble-pad-x) + 2px)
+    calc(var(--bubble-pad-y) + 2px);
 }
 
 /* iMessage answers with a caption, not a tinted block: on that palette's
