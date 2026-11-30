@@ -697,6 +697,16 @@ pub struct PushDevice {
     pub last_used_at: Option<String>,
 }
 
+/// The answer to `POST /push/subscriptions`: `201 {id, created_at}`, and nothing
+/// else — the endpoint and the keys are not echoed, the same reason the roster does
+/// not carry them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PushCreated {
+    pub id: serde_json::Value,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
 /// The device roster: `{"subscriptions": [...]}`. An empty list is a real answer
 /// — an account that never opted in — and not the same thing as a refusal.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1434,6 +1444,40 @@ impl Rest {
     /// list: a phone and a laptop both push into the same window.
     pub async fn push_devices(&self) -> Result<PushDevices, RestError> {
         let value = self.get_value("/push/subscriptions").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /push/subscriptions` — register this device's push subscription.
+    ///
+    /// The three values are the browser's, not ours: `endpoint` is a provider-opaque
+    /// URL (`https` on a public host, or a host the operator exempted), `p256dh` the
+    /// base64url of the subscription's uncompressed P-256 point, `auth` the base64url
+    /// of its 16-byte secret. Nothing here invents or derives them — a client that
+    /// could would be able to receive another device's pushes.
+    ///
+    /// `supersedes` is the endpoint being replaced, so a re-subscribe prunes the
+    /// ghost row atomically instead of leaving both alive (#181). A replay of an
+    /// endpoint already stored is a **422 with `field_errors.endpoint`**, which is how
+    /// a client tells «I am already registered» from a refusal.
+    pub async fn push_subscription_add(
+        &self,
+        endpoint: &str,
+        p256dh: &str,
+        auth: &str,
+        provider: Option<&str>,
+        supersedes: Option<&str>,
+    ) -> Result<PushCreated, RestError> {
+        let mut body = serde_json::json!({
+            "endpoint": endpoint,
+            "keys": { "p256dh": p256dh, "auth": auth },
+        });
+        if let Some(provider) = provider {
+            body["provider"] = serde_json::json!(provider);
+        }
+        if let Some(ghost) = supersedes {
+            body["supersedes"] = serde_json::json!(ghost);
+        }
+        let value = self.post_value("/push/subscriptions", body).await?;
         Ok(serde_json::from_value(value)?)
     }
 

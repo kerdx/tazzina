@@ -819,12 +819,18 @@ async fn dcc(
 /// endpoint and a P-256 keypair, which only a browser's `PushManager.subscribe`
 /// produces.
 #[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
 async fn push(
     server: String,
     token: Option<String>,
     kind: String,
     id: Option<String>,
     label: Option<String>,
+    endpoint: Option<String>,
+    p256dh: Option<String>,
+    auth: Option<String>,
+    provider: Option<String>,
+    supersedes: Option<String>,
 ) -> Result<Value, String> {
     if kind == "vapid" {
         let rest = client(&server)?;
@@ -836,6 +842,22 @@ async fn push(
         "list" => {
             let roster = rest.push_devices().await.map_err(|error| error.detail())?;
             serde_json::to_value(roster).map_err(|error| error.to_string())
+        }
+        "register" => {
+            let endpoint = endpoint.ok_or("endpoint is required to register a device")?;
+            let p256dh = p256dh.ok_or("p256dh is required to register a device")?;
+            let auth = auth.ok_or("auth is required to register a device")?;
+            let created = rest
+                .push_subscription_add(
+                    &endpoint,
+                    &p256dh,
+                    &auth,
+                    provider.as_deref(),
+                    supersedes.as_deref(),
+                )
+                .await
+                .map_err(|error| error.detail())?;
+            serde_json::to_value(created).map_err(|error| error.to_string())
         }
         "rename" => {
             let handle = id.as_deref().ok_or("id is required to rename a device")?;
@@ -850,7 +872,7 @@ async fn push(
                 .map_err(|error| error.detail())
         }
         other => Err(format!(
-            "unknown push kind `{other}`: vapid, list, rename or remove"
+            "unknown push kind `{other}`: vapid, list, register, rename or remove"
         )),
     }
 }

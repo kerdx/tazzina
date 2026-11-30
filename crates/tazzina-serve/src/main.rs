@@ -1124,6 +1124,33 @@ async fn push(Json(args): Json<PushArgs>) -> Result<Json<Value>, Failure> {
                 serde_json::to_value(roster).map_err(|error| Failure::blunt(error.to_string()))?;
             Ok(Json(value))
         }
+        "register" => {
+            let endpoint = args
+                .endpoint
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("endpoint is required to register a device".into()))?;
+            let p256dh = args
+                .p256dh
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("p256dh is required to register a device".into()))?;
+            let auth = args
+                .auth
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("auth is required to register a device".into()))?;
+            let created = rest
+                .push_subscription_add(
+                    endpoint,
+                    p256dh,
+                    auth,
+                    args.provider.as_deref(),
+                    args.supersedes.as_deref(),
+                )
+                .await
+                .map_err(Failure::rest)?;
+            let value =
+                serde_json::to_value(created).map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(value))
+        }
         "rename" => {
             let id = args
                 .id
@@ -1147,7 +1174,7 @@ async fn push(Json(args): Json<PushArgs>) -> Result<Json<Value>, Failure> {
             Ok(Json(reply))
         }
         other => Err(Failure::blunt(format!(
-            "unknown push kind `{other}`: vapid, list, rename or remove"
+            "unknown push kind `{other}`: vapid, list, register, rename or remove"
         ))),
     }
 }
@@ -1165,6 +1192,21 @@ struct PushArgs {
     /// `null` clears the label; absent leaves it alone (the wire takes both).
     #[serde(default)]
     label: Option<String>,
+    /// The three values `PushManager.subscribe` handed the browser. They are not
+    /// derived here and could not be: only the device that subscribed can talk to
+    /// the push service on its own behalf.
+    #[serde(default)]
+    endpoint: Option<String>,
+    #[serde(default)]
+    p256dh: Option<String>,
+    #[serde(default)]
+    auth: Option<String>,
+    /// `webpush` (default) or `unifiedpush`.
+    #[serde(default)]
+    provider: Option<String>,
+    /// The endpoint being replaced, so a re-subscribe prunes the ghost row.
+    #[serde(default)]
+    supersedes: Option<String>,
 }
 
 #[derive(Deserialize)]

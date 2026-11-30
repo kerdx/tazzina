@@ -4,10 +4,20 @@ import {
   pushDevices as fetchDevices,
   pushDeviceForget,
   pushDeviceRename,
+  pushRegister,
+  vapidPublicKey,
 } from '../api';
 import type { PushDevice } from '../api';
 import { deviceName, rosterOrder } from '../pushDevices';
+import { browserPushDeps, subscribeThisDevice } from '../pushSubscribe';
 import { CloseIcon } from './Icons';
+
+/**
+ * Where this device's last endpoint is remembered, so a re-subscribe can supersede
+ * it: the push service hands back the same endpoint for the same browser profile,
+ * and the row it replaces is a ghost the server prunes atomically (#181).
+ */
+const ENDPOINT_KEY = 'tazzina.push.endpoint';
 
 interface Props {
   server: string;
@@ -33,6 +43,9 @@ export function PushDevicesPane({ server, token }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  /** Why the last opt-in did not happen, in the reader's words. */
+  const [optIn, setOptIn] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
 
   const load = useCallback(() => {
     void fetchDevices(server, token)
@@ -61,8 +74,47 @@ export function PushDevicesPane({ server, token }: Props) {
       .catch((why: unknown) => setError(String(why)));
   };
 
+  // What this shell would need to opt this device in, or null when it cannot push
+  // at all: the answer is the same for a missing `PushManager`, a missing
+  // service worker and a plain-HTTP origin.
+  const deps = browserPushDeps({
+    vapidKey: () => vapidPublicKey(server).then((answer) => answer.public_key),
+    send: async (keys) => {
+      const supersedes = window.localStorage.getItem(ENDPOINT_KEY);
+      await pushRegister(server, token, keys, supersedes === keys.endpoint ? null : supersedes);
+      window.localStorage.setItem(ENDPOINT_KEY, keys.endpoint);
+    },
+  });
+
+  const optInNow = () => {
+    if (deps === null) return;
+    setOptIn(null);
+    setWorking(true);
+    void subscribeThisDevice(deps)
+      .then((result) => {
+        if (result.ok) {
+          load();
+          return;
+        }
+        setOptIn(
+          result.reason === 'denied'
+            ? tr('shell.push.denied')
+            : tr('shell.push.failed', { why: result.detail }),
+        );
+      })
+      .finally(() => setWorking(false));
+  };
+
   return (
     <div className="watch-lists">
+      {deps !== null && (
+        <div className="perform-actions">
+          <button type="button" className="perform-save" disabled={working} onClick={optInNow}>
+            {working ? tr('shell.push.working') : tr('shell.push.optIn')}
+          </button>
+        </div>
+      )}
+      {optIn !== null && <p className="settings-note">{optIn}</p>}
       {devices === null ? (
         <p className="settings-note">{error ?? tr('shell.push.reading')}</p>
       ) : devices.length === 0 ? (

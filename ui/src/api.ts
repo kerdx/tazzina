@@ -489,6 +489,32 @@ export const pushDeviceRename = (
   label: string | null,
 ) => call<unknown>('push', { server, token, kind: 'rename', id: String(id), label });
 
+/**
+ * `POST /push/subscriptions` — register this device, with the three values
+ * `PushManager.subscribe` handed the browser.
+ *
+ * Nothing here is derived: an endpoint and a keypair are the device's own, and a
+ * client that could invent them could receive another device's pushes.
+ * `supersedes` is the endpoint being replaced, so a re-subscribe prunes the ghost
+ * row instead of leaving both alive.
+ */
+export const pushRegister = (
+  server: string,
+  token: string,
+  keys: { endpoint: string; p256dh: string; auth: string },
+  supersedes?: string | null,
+) =>
+  call<{ id: number | string; created_at?: string | null }>('push', {
+    server,
+    token,
+    kind: 'register',
+    endpoint: keys.endpoint,
+    p256dh: keys.p256dh,
+    auth: keys.auth,
+    provider: 'webpush',
+    supersedes: supersedes ?? undefined,
+  });
+
 /** `DELETE /push/subscriptions/:id` — 204, and the device is not told. */
 export const pushDeviceForget = (server: string, token: string, id: number | string) =>
   call<unknown>('push', { server, token, kind: 'remove', id: String(id) });

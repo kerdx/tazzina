@@ -313,6 +313,10 @@ export const it = {
   'shell.pref.pushDevices': 'Dispositivi per le notifiche',
   'shell.pref.pushDevices.note':
     "Le notifiche push le registra il browser, non questo pannello: qui ci sono i dispositivi che l'account ha già registrato, e si possono rinominare o dimenticare. Dimenticare un dispositivo toglie le sue notifiche; il browser non lo sa e resta iscritto al servizio push.",
+  'shell.push.optIn': 'Attiva su questo dispositivo',
+  'shell.push.working': 'Chiedo il permesso…',
+  'shell.push.denied': 'Il browser ha detto no alle notifiche: il permesso si riapre dalle impostazioni del sito.',
+  'shell.push.failed': 'Iscrizione non riuscita: {why}',
   'shell.push.reading': 'Leggo i dispositivi dal server…',
   'shell.push.empty':
     "Nessun dispositivo: le notifiche push si registrano da un browser che le sa fare, e nessuno l'ha ancora fatto per questo account.",
@@ -698,6 +702,10 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.pushDevices': 'Notification devices',
   'shell.pref.pushDevices.note':
     "Push notifications are registered by the browser, not by this pane: here are the devices the account already registered, and they can be renamed or forgotten. Forgetting a device stops its notifications; the browser is not told and stays subscribed to the push service.",
+  'shell.push.optIn': 'Turn on for this device',
+  'shell.push.working': 'Asking permission…',
+  'shell.push.denied': 'The browser said no to notifications: the permission is reopened from the site settings.',
+  'shell.push.failed': 'Subscribing failed: {why}',
   'shell.push.reading': 'Reading the devices from the server…',
   'shell.push.empty':
     'No device: push notifications are registered by a browser that can do it, and none has for this account yet.',
