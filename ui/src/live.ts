@@ -114,6 +114,11 @@ export interface Applied {
    */
   archiveChanged?: { slug: string; target: string | null };
   /**
+   * A `/names` answer (`names_reply`): the roster the server holds for one
+   * channel, which is the only thing that can correct a client's own ledger.
+   */
+  names?: { network: string; channel: string; members: Record<string, unknown>[] };
+  /**
    * A `/WHO` answer: the target asked about (a channel, or a mask) and the
    * roster it holds. A set, not a person, so it is drawn as one row per member.
    */
@@ -575,6 +580,21 @@ function applyEvent(
     const target = typeof payload.target === 'string' ? payload.target : '';
     if (target === '') return untouched(windows);
     return { ...untouched(windows), whowas: { target, bundle: payload } };
+  }
+  if (kind === 'names_reply') {
+    // `/names` asked the server, and this is the ONE ephemeral answer the whole
+    // 353/366 burst drains into (`SessionWire.names_reply/3`): the channel, and
+    // the roster as the server has it — not as this client remembers it. It is
+    // the only way the list gets corrected, because the socket carries changes
+    // and never corrections.
+    const channel = typeof payload.channel === 'string' ? payload.channel : '';
+    if (network === undefined || channel === '') return untouched(windows);
+    const members = Array.isArray(payload.members)
+      ? (payload.members.filter(
+          (row) => row !== null && typeof row === 'object',
+        ) as Record<string, unknown>[])
+      : [];
+    return { ...untouched(windows), names: { network, channel, members } };
   }
   if (kind === 'who_reply') {
     // Ephemeral, on the user topic: a roster, never scrollback upstream. The

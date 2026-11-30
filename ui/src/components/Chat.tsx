@@ -394,6 +394,9 @@ export function Chat({
             onToggleInfo={() => setInfoOpen((value) => !value)}
             onNotice={(body) => onNotice(active, body)}
             onRefreshMembers={() => onRefreshMembers(active)}
+            onAskNames={() =>
+              onVerb(active, 'names', { network_id: active.networkId, channel: active.name })
+            }
             onChannel={openChannelMenu}
             completeWith={{
               nicks: active.members.map((member) => member.nick),

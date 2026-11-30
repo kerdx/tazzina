@@ -9,6 +9,12 @@ import { CloseIcon } from './Icons';
 
 interface Props {
   window: GrappaWindow;
+  /**
+   * Ask the server. `/names` is a real question again: the reply is one
+   * ephemeral `names_reply` that **replaces** this window's roster, which is the
+   * only thing that can correct a list the socket has only ever patched.
+   */
+  onAsk?: () => void;
   onClose: () => void;
 }
 
@@ -21,10 +27,11 @@ interface Props {
  * last, each group alphabetical and case-insensitive.
  *
  * The list is the client's own: grappa keeps it live (`members_seeded` on 366,
- * and one event per join/part/quit/mode), so this dialog never asks the server
- * anything — and a nick that just left is gone from it already.
+ * and one event per join/part/quit/mode), so this dialog does not ask the server
+ * by itself — «Chiedi al server» does, and that is the one moment the roster is
+ * replaced by the server's answer instead of patched by the socket.
  */
-export function NamesDialog({ window, onClose }: Props) {
+export function NamesDialog({ window, onAsk, onClose }: Props) {
   const tr = useT();
   const [query, setQuery] = useState('');
 
@@ -85,6 +92,15 @@ export function NamesDialog({ window, onClose }: Props) {
           <p className="settings-note">
             {tr('list.namesShown', { shown, total: window.members.length })}
           </p>
+
+          {onAsk && (
+            <>
+              <button type="button" className="names-ask" onClick={onAsk}>
+                {tr('list.namesAsk')}
+              </button>
+              <span className="settings-note">{tr('list.namesAsk.note')}</span>
+            </>
+          )}
 
           {shown === 0 && <p className="dir-empty">{tr('list.namesEmpty')}</p>}
 

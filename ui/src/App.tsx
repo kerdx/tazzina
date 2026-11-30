@@ -625,6 +625,39 @@ export function App() {
             const { slug, state } = applied.progress;
             setNetStates((current) => ({ ...current, [slug]: state }));
           }
+          if (applied.names) {
+            // The roster the server answered with, in the window that asked. The
+            // member list is this client's ledger, and this is the one moment it
+            // is replaced rather than patched: a `/names` is a question about the
+            // present, and an answer that disagreed wins.
+            const { network, channel, members } = applied.names;
+            const asked = latest.current.windows.find(
+              (window) =>
+                window.network === network &&
+                window.name.toLowerCase() === channel.toLowerCase(),
+            );
+            if (asked) {
+              const roster = membersFrom(
+                members.map((row) => ({
+                  nick: typeof row.nick === 'string' ? row.nick : '',
+                  modes: Array.isArray(row.modes) ? row.modes.map(String) : undefined,
+                })),
+              );
+              setRoom((current) => ({
+                ...current,
+                windows: current.windows.map((window) =>
+                  window.id === asked.id ? { ...window, members: roster } : window,
+                ),
+              }));
+              const nicks = roster.map((member) => `${member.mode}${member.nick}`).join(' ');
+              say(
+                asked,
+                nicks === ''
+                  ? t('commands.namesEmpty', { channel: asked.name })
+                  : t('commands.names', { channel: asked.name, nicks }),
+              );
+            }
+          }
           if (applied.archiveChanged) {
             // Only the pane reads the archive, and it reads it when it is open:
             // the counter is bumped whether or not it is, because the pane
@@ -1486,14 +1519,14 @@ export function App() {
         return;
       }
       if (parsed.kind === 'names') {
-        // The list this client already holds: no request, no invented names.
-        const nicks = window.members.map((member) => `${member.mode}${member.nick}`).join(' ');
-        say(
-          window,
-          nicks === ''
-            ? t('commands.namesEmpty', { channel: window.name })
-            : t('commands.names', { channel: window.name, nicks }),
-        );
+        // The server's answer, not this client's memory: the socket carries
+        // changes and never corrections, so a list that drifted stays wrong
+        // until somebody asks. The reply is one ephemeral `names_reply`, folded
+        // below and printed where the question was asked.
+        onVerb(window, 'names', {
+          network_id: window.networkId,
+          channel: window.name,
+        });
         return;
       }
       if (parsed.body === '' || parsed.body === undefined) return;

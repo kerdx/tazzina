@@ -150,6 +150,12 @@ pub enum Command {
     /// validates it as `:who_target` (#221/#540) and cic has always spelled it
     /// that way, so the odd name is the protocol's, not a mistake here.
     Who { network: i64, target: String },
+    /// `names`: the channel's roster, asked for. `do_handle_in("names", %{…})`
+    /// runs NAMES upstream and the 353/366 burst drains into **one** ephemeral
+    /// `names_reply` on the user topic — the same `member/1` rows as
+    /// `members_seeded`, so the answer corrects the ledger instead of adding a
+    /// second opinion to it.
+    Names { network: i64, channel: String },
     /// `lusers`: the network's own tally, twelve integers wide. `mask` and
     /// `server` are the optional positional arguments of `/LUSERS <mask>
     /// [<server>]`; the server refuses a server with no mask — a positional
@@ -228,6 +234,7 @@ impl Command {
             Command::OpenQuery { .. } => "open_query_window",
             Command::CloseQuery { .. } => "close_query_window",
             Command::Who { .. } => "who",
+            Command::Names { .. } => "names",
             Command::Lusers { .. } => "lusers",
             Command::Umode { .. } => "umode",
             Command::Raw { .. } => "raw",
@@ -362,6 +369,12 @@ impl Command {
                 // built, and #221 kept the key on purpose.
                 "channel": target,
             }),
+            // The same key `who` spells its target with: `names` names a
+            // channel the way the server's own `do_handle_in` reads it.
+            Command::Names { network, channel } => json!({
+                "network_id": network,
+                "channel": channel,
+            }),
             Command::Lusers {
                 network,
                 mask,
@@ -430,6 +443,7 @@ impl Command {
             | Command::OpenQuery { network, .. }
             | Command::CloseQuery { network, .. }
             | Command::Who { network, .. }
+            | Command::Names { network, .. }
             | Command::Lusers { network, .. }
             | Command::Umode { network, .. }
             | Command::Info { network, .. }
@@ -453,6 +467,10 @@ impl Command {
             | Command::Invite { channel, .. }
             | Command::Banlist { channel, .. }
             | Command::Kick { channel, .. } => Some(channel),
+            // `names` draws no row of its own, but the roster it replaces is
+            // that window's: the answer belongs to the channel that was asked
+            // about, not to wherever the asker happened to be.
+            Command::Names { channel, .. } => Some(channel),
             Command::Mode { target, .. } => Some(target),
             // A whois names a person, not a window: the answer lands where the
             // question was asked, which the caller knows and this does not.
@@ -583,6 +601,12 @@ pub fn from_json(value: &Value) -> Option<Command> {
         "who" => Command::Who {
             network,
             target: text("channel")?,
+        },
+        // The channel, not a window: a blank one would be a `invalid_channel`
+        // the server has to answer, so it is refused here instead of sent.
+        "names" => Command::Names {
+            network,
+            channel: text("channel").filter(|channel| !channel.trim().is_empty())?,
         },
         "lusers" => {
             let mask = text("mask").filter(|mask| !mask.trim().is_empty());
@@ -787,6 +811,32 @@ mod tests {
         // No target, nothing to ask about.
         let empty = json!({"type": "verb", "event": "who", "network": 3, "payload": {}});
         assert_eq!(from_json(&empty), None);
+    }
+
+    #[test]
+    fn a_names_names_the_channel_it_wants_the_roster_of() {
+        // `do_handle_in("names", %{"network_id" => id, "channel" => ch})`: the
+        // key is `channel`, the same one `who` spells its target with.
+        let line = json!({"type": "verb", "event": "names", "network": 7,
+                          "payload": {"channel": "#tazzina"}});
+        let command = from_json(&line).expect("names is a verb");
+        assert_eq!(command.event(), "names");
+        assert_eq!(
+            command.payload(),
+            json!({"network_id": 7, "channel": "#tazzina"})
+        );
+        // The roster it asks for is one window's, so the answer has somewhere
+        // to land; the verb itself draws no row.
+        assert_eq!(command.channel(), Some("#tazzina"));
+        assert_eq!(command.network(), 7);
+
+        // A blank channel is not a channel: sending it would only earn an
+        // `invalid_channel` the client already knew it would get.
+        let blank = json!({"type": "verb", "event": "names", "network": 7,
+                           "payload": {"channel": "  "}});
+        assert_eq!(from_json(&blank), None);
+        let missing = json!({"type": "verb", "event": "names", "network": 7, "payload": {}});
+        assert_eq!(from_json(&missing), None);
     }
 
     #[test]

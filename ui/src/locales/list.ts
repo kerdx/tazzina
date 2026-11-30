@@ -78,6 +78,9 @@ export const it = {
   'list.more.refreshMembers': 'Ricarica i membri',
   'list.more.names': "Chi c'è (nomi e gradi)",
   'list.namesTitle': 'Nomi di {name} · {n}',
+  'list.namesAsk': 'Chiedi al server',
+  'list.namesAsk.note':
+    'Il server risponde con la lista che ha: sostituisce quella di questa finestra, non la integra.',
   'list.namesSearch': 'Cerca un nick, o un grado con @ % + & ~',
   'list.namesShown': '{shown} di {total} nick',
   'list.namesEmpty': 'Nessun nick corrisponde.',
@@ -199,6 +202,9 @@ export const en: Record<keyof typeof it, string> = {
   'list.more.refreshMembers': 'Reload members',
   'list.more.names': 'Who is here (nicks and ranks)',
   'list.namesTitle': 'Nicks of {name} · {n}',
+  'list.namesAsk': 'Ask the server',
+  'list.namesAsk.note':
+    'The server answers with the list it holds: it replaces this window’s, it does not merge into it.',
   'list.namesSearch': 'Search a nick, or a rank with @ % + & ~',
   'list.namesShown': '{shown} of {total} nicks',
   'list.namesEmpty': 'No nick matches.',

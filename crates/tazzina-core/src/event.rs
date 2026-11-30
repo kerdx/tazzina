@@ -104,9 +104,10 @@ pub const HANDLED: &[&str] = &[
     // the reader's own modes, per network, on the user topic
     "umode_changed",
     "supported_umodes_changed",
-    // the two read-only queries answered on the user topic: a WHO roster and
-    // the network's own tally, neither of them a row of scrollback upstream
+    // the read-only queries answered on the user topic: two rosters and the
+    // network's own tally, none of them a row of scrollback upstream
     "who_reply",
+    "names_reply",
     "lusers_bundle",
     // the rest of what this client will grow into
     "whois_avatar_ready",

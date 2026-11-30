@@ -11,7 +11,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/irc` |
 | toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
-| tests | **85 Rust** test functions run by `cargo test` (79 core + 6 CLI; the twenty-six live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 111), **531 UI** cases in 56 files — all three are what §9's commands print |
+| tests | **86 Rust** test functions run by `cargo test` (80 core + 6 CLI; the twenty-seven live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 113), **534 UI** cases in 57 files — all three are what §9's commands print |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -80,6 +80,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | an ignore entry is a **pair**: the same mask with two text patterns is two rules, the pattern rides the query on the `DELETE`, and removing nothing is a 200 `not_ignored` | `tests/live_ignores.rs` | `rest::ignore_*`, `IgnoreList.tsx` | `live_ignores.rs` |
 | `umode` is a push on the user topic, `{network_id, modes}`; the server turns it into `MODE own_nick …` and the answer is `umode_changed {network_id, modes: [letters]}` — the event names the network by id, never by slug | `tests/live_umode.rs`: `+i` sets, `-i` clears, both confirmed by the push | `command.rs::Umode`, `live.ts` | `live_umode.rs` |
 | `who` is `{network_id, channel}` — the key stays `channel` even when the value is a nick/host mask, because that is the frame `pushWho` has always built (#221) — and the answer is `who_reply {network, target, users:[{nick, user, host, server, modes, hops, realname, channel}]}`, ephemeral on the user topic | `tests/live_who.rs`: a `/who` about the account's own nick answered one row with all eight fields | `command.rs::Who`, `live.ts` (fold), `systemLine.ts` (one row per member) | `live_who.rs`, `live.test.ts`, `systemLine.test.ts` |
+| `names` is `{network_id, channel}` on the **user** topic — not a channel push: the modal it feeds is network-scoped — and the answer is one ephemeral `names_reply {network, channel, members:[member/1]}` whose rows are the same `{nick, modes, gender}` as `members_seeded`. `members` is the **whole** roster, so the client replaces what it had instead of merging; `modes` are the 353's **seals** (`@`, `+`, `%`), never MODE letters | `tests/live_names.rs`: `#tazzina` came back `{nick: "tazzina", modes: ["@"], gender: null}` — the account is op in its own channel, and `network` is the slug while the verb takes the id | `command.rs::Names`, `live.ts` (`names_reply` → `membersFrom`), `App.tsx` (`/names`), `NamesDialog.tsx` («Chiedi al server») | `live_names.rs`, `namesReply.test.ts`, `command::tests` |
 | `lusers` is `{network_id}` plus the **optional** `mask` and `server` of `/LUSERS <mask> [<server>]` (a server with no mask is refused upstream, so it is never sent alone); the answer is `lusers_bundle` with twelve integer-or-nil fields, broadcast on the user topic and also emitted unsolicited at connect | `tests/live_lusers.rs`: `network` comes back as the **slug** while the verb takes the id, and the counts are numbers | `command.rs::Lusers`, `live.ts` (numeric-only fold), `systemLine.ts` (three rows) | `live_lusers.rs`, `live.test.ts`, `systemLine.test.ts` |
 | `open_query_window` and `close_query_window` are both `{network_id, target_nick}` on the user topic, answered `{:reply, :ok}`, and **each is followed by a fresh `query_windows_list`** — the server's own list is what every client draws | `tests/live_query.rs`: after the open the list carries the nick, after the close it does not | `command.rs::OpenQuery`/`CloseQuery`, `slash.ts::/close`, `thread.ts::markClosed` | `live_query.rs`, `slash.test.ts`, `windowMenu.test.ts` |
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
@@ -849,9 +850,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 83 tests: 77 core + 6 CLI; the twenty-two live tests are #[ignore]d
+cargo test                                   # 86 tests: 80 core + 6 CLI; the twenty-seven live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 469 UI cases, 45 files
+npm --prefix ui test                         # 534 UI cases, 57 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
@@ -872,11 +873,12 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the twenty-six live tests (§2 must be up; the password is the one the script prints)
+# the twenty-seven live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_who      -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_names     -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_lusers  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_query    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_perform  -- --ignored --nocapture

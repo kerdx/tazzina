@@ -61,6 +61,8 @@ interface Props {
   onToggleInfo: () => void;
   /** A local row in this window, for something the protocol cannot do. */
   onNotice: (body: string) => void;
+  /** Ask the server for the roster (`/names`): one question, one answer. */
+  onAskNames?: () => void;
   /** Ask the app to read the member list again. */
   onRefreshMembers: () => void;
   /** A channel name in a message was right-clicked. */
@@ -98,6 +100,7 @@ export function ChatPane({
   completeWith,
   session,
   offers = [],
+  onAskNames,
 }: Props) {
   const tr = useT();
   const [draft, setDraft] = useState('');
@@ -363,7 +366,13 @@ export function ChatPane({
         </div>
       </header>
 
-      {namesOpen && <NamesDialog window={window} onClose={() => setNamesOpen(false)} />}
+      {namesOpen && (
+        <NamesDialog
+          window={window}
+          onAsk={onAskNames}
+          onClose={() => setNamesOpen(false)}
+        />
+      )}
 
       {modeOpen && (
         // The dialog computes the line (`mode.ts`), the composer sends it: a
