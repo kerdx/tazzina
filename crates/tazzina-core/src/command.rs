@@ -214,6 +214,17 @@ pub enum Command {
         slug: String,
         reason: Option<String>,
     },
+    /// `visibility` — this client's foreground state, `{visible: bool}`. The one
+    /// verb in this list with **no network**: it is about the socket's own tab,
+    /// not about a connection, and it rides the user topic
+    /// (`grappa_channel.ex`'s `visibility` clause answers `{:ok, %{}}` and
+    /// refuses a non-boolean with `invalid_payload`). The server keeps it per
+    /// transport, gates push on it, and debounces auto-away from it.
+    Visibility { visible: bool },
+    /// `client_closing` — the pagehide hint. It answers nothing at all
+    /// (`{:noreply, socket}`), and its whole job is to let the server fire
+    /// `:ws_all_hidden` now instead of after its 30 s debounce.
+    ClientClosing,
 }
 
 impl Command {
@@ -244,6 +255,8 @@ impl Command {
             Command::Admin { .. } => "admin",
             Command::Links { .. } => "links",
             Command::Away { .. } => "away",
+            Command::Visibility { .. } => "visibility",
+            Command::ClientClosing => "client_closing",
         }
     }
 
@@ -424,12 +437,21 @@ impl Command {
                 Some(reason) => json!({ "action": "set", "network": slug, "reason": reason }),
                 None => json!({ "action": "unset", "network": slug }),
             },
+            // The only two payloads with no network between them.
+            Command::Visibility { visible } => json!({ "visible": visible }),
+            Command::ClientClosing => json!({}),
         }
     }
 
     /// The network this command belongs to, for callers that route by it.
-    pub fn network(&self) -> i64 {
+    ///
+    /// `None` for the two verbs about the socket itself (`visibility`,
+    /// `client_closing`): their topic is the user topic and no connection is
+    /// named, which is why they are the only two that can be sent before
+    /// `/boot` has answered.
+    pub fn network(&self) -> Option<i64> {
         match self {
+            Command::Visibility { .. } | Command::ClientClosing => None,
             Command::Grant { network, .. }
             | Command::Kick { network, .. }
             | Command::Ban { network, .. }
@@ -452,7 +474,7 @@ impl Command {
             | Command::Admin { network, .. }
             | Command::Links { network, .. }
             | Command::Away { network, .. }
-            | Command::Raw { network, .. } => *network,
+            | Command::Raw { network, .. } => Some(*network),
         }
     }
 
@@ -475,6 +497,7 @@ impl Command {
             // A whois names a person, not a window: the answer lands where the
             // question was asked, which the caller knows and this does not.
             // An open query names the window it creates, not one to draw in.
+            Command::Visibility { .. } | Command::ClientClosing => None,
             Command::Whois { .. }
             | Command::Whowas { .. }
             | Command::OpenQuery { .. }
@@ -522,9 +545,21 @@ pub fn from_json(value: &Value) -> Option<Command> {
     if value.get("type").and_then(Value::as_str) != Some("verb") {
         return None;
     }
-    let network = value.get("network")?.as_i64()?;
     let event = value.get("event")?.as_str()?;
     let payload = value.get("payload")?;
+    // The two verbs about the socket itself carry **no** network: they ride the
+    // user topic because they are about this tab, and they are therefore the
+    // only ones a client can send before `/boot` has answered.
+    match event {
+        "visibility" => {
+            return Some(Command::Visibility {
+                visible: payload.get("visible")?.as_bool()?,
+            });
+        }
+        "client_closing" => return Some(Command::ClientClosing),
+        _ => {}
+    }
+    let network = value.get("network")?.as_i64()?;
     let text = |key: &str| payload.get(key).and_then(Value::as_str).map(str::to_string);
     let list = |key: &str| {
         payload
@@ -700,6 +735,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_two_verbs_about_the_socket_need_no_network() {
+        // `visibility` and `client_closing` are the only verbs in the vocabulary
+        // that name no connection: they are about this tab, they ride the user
+        // topic, and `grappa_channel.ex` keys them by the socket's transport pid.
+        let shown = json!({"type": "verb", "event": "visibility", "payload": {"visible": false}});
+        let command = from_json(&shown).expect("visibility is a verb");
+        assert_eq!(command.event(), "visibility");
+        assert_eq!(command.payload(), json!({"visible": false}));
+        assert_eq!(command.network(), None);
+        assert_eq!(command.channel(), None);
+        // A non-boolean is not a state: the server refuses it `invalid_payload`,
+        // and this client does not send one in the first place.
+        for bad in [json!({"visible": "no"}), json!({}), json!({"visible": null})] {
+            let line = json!({"type": "verb", "event": "visibility", "payload": bad});
+            assert_eq!(from_json(&line), None, "`visible` is a boolean");
+        }
+
+        let closing = json!({"type": "verb", "event": "client_closing", "payload": {}});
+        let command = from_json(&closing).expect("client_closing is a verb");
+        assert_eq!(command.event(), "client_closing");
+        // It takes any payload, and sends none: the server reads nothing out of it.
+        assert_eq!(command.payload(), json!({}));
+        assert_eq!(command.network(), None);
+    }
+
+    #[test]
     fn a_whois_is_a_verb_with_no_channel_and_the_protocol_fields() {
         let line = json!({"type": "verb", "event": "whois", "network": 3,
                           "payload": {"nick": "alice"}});
@@ -828,7 +889,7 @@ mod tests {
         // The roster it asks for is one window's, so the answer has somewhere
         // to land; the verb itself draws no row.
         assert_eq!(command.channel(), Some("#tazzina"));
-        assert_eq!(command.network(), 7);
+        assert_eq!(command.network(), Some(7));
 
         // A blank channel is not a channel: sending it would only earn an
         // `invalid_channel` the client already knew it would get.
@@ -873,7 +934,7 @@ mod tests {
         ] {
             assert_eq!(command.event(), event);
             assert_eq!(command.payload(), json!({ "network_id": 3 }));
-            assert_eq!(command.network(), 3);
+            assert_eq!(command.network(), Some(3));
             // No window: the answer is ephemeral and lands in `$server`.
             assert_eq!(command.channel(), None);
             let incoming = json!({"type": "verb", "event": event, "network": 3, "payload": {}});
@@ -939,7 +1000,7 @@ mod tests {
             command.payload(),
             json!({"action": "set", "network": "azzurra", "reason": "pranzo"})
         );
-        assert_eq!(command.network(), 3);
+        assert_eq!(command.network(), Some(3));
         // No window: the row it draws is about the session.
         assert_eq!(command.channel(), None);
 
@@ -1171,7 +1232,7 @@ mod tests {
 
     #[test]
     fn every_command_reports_its_network_and_its_window() {
-        assert_eq!(op().network(), 3);
+        assert_eq!(op().network(), Some(3));
         assert_eq!(op().channel(), Some("#it-opers"));
         let raw = Command::Raw {
             network: 3,

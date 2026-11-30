@@ -83,6 +83,7 @@ import { hostKey, whoisHost, whoisSummary } from './whois';
 import { LUSERS_SECTIONS, systemLine } from './systemLine';
 import type { SettingsPush } from './settingsPush';
 import type { Bundle, ServerFacts } from './serverFacts';
+import { closingLine, visibilityLine } from './presence';
 import { lusersTarget } from './lusersTarget';
 import { THEME_KEY, applyTheme, initialTheme, themeMeta } from './theme';
 import type { Theme } from './theme';
@@ -1104,7 +1105,24 @@ export function App() {
       },
     );
     connection.current = live;
+    // The two things a page says about itself, and the server cannot see: whether
+    // this tab is in the foreground (`visibility`, which gates push and drives
+    // auto-away through the server's own 30 s debounce) and the moment it goes
+    // away (`client_closing`, so `:ws_all_hidden` fires now rather than later).
+    // The state is said once on open — a socket that never speaks leaves the
+    // server believing a hidden window is in front of the reader.
+    const tellVisibility = () => {
+      connection.current?.send(visibilityLine(!document.hidden));
+    };
+    const tellClosing = () => {
+      connection.current?.send(closingLine());
+    };
+    tellVisibility();
+    document.addEventListener('visibilitychange', tellVisibility);
+    window.addEventListener('pagehide', tellClosing);
     return () => {
+      document.removeEventListener('visibilitychange', tellVisibility);
+      window.removeEventListener('pagehide', tellClosing);
       connection.current = null;
       live.close();
     };

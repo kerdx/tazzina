@@ -171,6 +171,18 @@ enum Command {
     },
     /// /invite — INVITE nick #chan.
     Invite { channel: String, nick: String },
+    /// /visibility — tell the server whether this tab is in the foreground. The
+    /// one verb with no network: it is about the socket, not a connection.
+    /// `--hidden` rather than a value, because the interesting case is the one a
+    /// page never gets to write twice: two states, one flag.
+    Visibility {
+        /// Report «hidden» instead of «visible».
+        #[arg(long)]
+        hidden: bool,
+    },
+    /// /closing — the pagehide hint: «this client is going away now», so the
+    /// server fires `:ws_all_hidden` at once instead of after its 30 s debounce.
+    Closing,
     /// One raw IRC line, verbatim: the escape hatch, and the server's call.
     Raw { line: String },
 }
@@ -443,6 +455,14 @@ async fn run() -> Result<()> {
                 nick: nick.clone(),
             };
             send_verb(&cli, &rest, Some(channel.as_str()), command).await?;
+        }
+
+        Command::Visibility { hidden } => {
+            send_bare(&cli, &rest, Irc::Visibility { visible: !*hidden }).await?;
+        }
+
+        Command::Closing => {
+            send_bare(&cli, &rest, Irc::ClientClosing).await?;
         }
 
         Command::Raw { line } => {
@@ -897,6 +917,66 @@ async fn send_verb(
             cli.watch
         );
     }
+    Ok(())
+}
+
+/// One verb that names **no** network (`visibility`, `client_closing`).
+///
+/// These two are about the socket's own tab, so they ride the user topic and need
+/// no `/boot` at all — which is why they do not go through [`send_verb`], whose
+/// first act is to pick a network. `client_closing` answers nothing at all, so
+/// the wait is shorter and the absence of a reply is the success.
+async fn send_bare(cli: &Cli, base: &Rest, command: Irc) -> Result<()> {
+    let rest = authed(cli, base).await?;
+    let token = rest
+        .token()
+        .context("no token after auth: this is a bug")?
+        .to_string();
+    let (mut sink, mut stream) = ws::connect(&Connect {
+        base: &cli.server,
+        token: &token,
+        client_proto: cli.client_proto,
+    })
+    .await
+    .map_err(hint_ws)?;
+
+    let user = account_from_me(&rest).await?;
+    let user_topic = event::user_topic(&user);
+    ws::send(
+        &mut sink,
+        &Frame::join(user_topic.clone(), json!({})).with_ref("1"),
+    )
+    .await?;
+    const REF: &str = "cmd";
+    ws::send(&mut sink, &command.frame(user_topic, REF)).await?;
+    eprintln!("{} · no network", command.event());
+
+    // `client_closing` is `{:noreply, socket}`: nothing comes back, and that is
+    // the answer. `visibility` answers `{:ok, %{}}`.
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(cli.watch.max(1));
+    while let Some(left) = deadline.checked_duration_since(tokio::time::Instant::now()) {
+        let frame = match tokio::time::timeout(left, ws::next_frame(&mut stream)).await {
+            Err(_) => return Ok(()),
+            Ok(None) => bail!("socket closed by the server"),
+            Ok(Some(Err(error))) => bail!("frame error: {error}"),
+            Ok(Some(Ok(frame))) => frame,
+        };
+        match (frame.reference.as_deref(), frame.reply()) {
+            (Some(REF), Some(Reply::Ok(_))) => {
+                println!("ok               {} accepted by grappa", command.event());
+                return Ok(());
+            }
+            (Some(REF), Some(Reply::Error(payload))) => {
+                let token = command::error_token(&payload).unwrap_or("(no token)");
+                bail!("{token}: {}", verb_hint(token));
+            }
+            (Some("1"), Some(Reply::Error(payload))) => {
+                bail!("the user topic was refused: {payload}")
+            }
+            _ => {}
+        }
+    }
+    // No reply inside the window: for `client_closing` that is the contract.
     Ok(())
 }
 
