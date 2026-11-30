@@ -170,6 +170,40 @@ describe('parseSlash', () => {
     });
   });
 
+  it('invites a nick into the window it was typed in, or into the one it names', () => {
+    // RFC 2812 says `INVITE nick #chan`; the payload names them the other way
+    // round, which is why the two are read out of the argument list, not the tail.
+    expect(parseSlash('/invite alice', at)).toEqual({
+      kind: 'verb',
+      event: 'invite',
+      payload: { channel: '#tazzina', nick: 'alice' },
+    });
+    expect(parseSlash('/invite alice #altro', at)).toEqual({
+      kind: 'verb',
+      event: 'invite',
+      payload: { channel: '#altro', nick: 'alice' },
+    });
+  });
+
+  it('asks for a nick, and for a channel when the window is not one', () => {
+    const nick = parseSlash('/invite', at);
+    expect(nick.kind).toBe('notice');
+    expect((nick as { body: string }).body).toMatch(/^Serve un nick/);
+    const chan = parseSlash('/invite alice', { ...at, channel: '' });
+    expect(chan.kind).toBe('notice');
+    expect((chan as { body: string }).body).toMatch(/^Serve un canale/);
+  });
+
+  it('does not read a reason out of the invite: the rest is not a sentence', () => {
+    // `/invite alice per favore` is not a request with a message — the verb takes
+    // a nick and a channel, and a third word is ignored rather than sent.
+    expect(parseSlash('/invite alice per favore', at)).toEqual({
+      kind: 'verb',
+      event: 'invite',
+      payload: { channel: '#tazzina', nick: 'alice' },
+    });
+  });
+
   it('expands a bare nick for ban and unban', () => {
     expect(parseSlash('/ban pippo', at)).toEqual({
       kind: 'verb',

@@ -882,6 +882,49 @@ describe('the consent table, pushed', () => {
   });
 });
 
+describe('the invite ack', () => {
+  // `CLIENT_PROTOCOL.md` §9 lists `invite_ack` on the **user** topic: the 341
+  // behind an `INVITE` this client sent, named by slug. It is a notification and
+  // not a row of its own — the caller decides where the confirmation is drawn,
+  // because the channel it names may be a window this client does not hold.
+  const user = 'grappa:user:tazzina';
+  const frame = (payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic: user, payload }) as unknown as LiveLine;
+
+  it('carries the channel and the peer, as sent, and appends no row', () => {
+    const applied = applyLive(
+      frame({ kind: 'invite_ack', network: 'azzurra', channel: '#prova', peer: 'alice' }),
+      [],
+      'tazzina',
+    );
+    expect(applied.inviteAck).toEqual({ network: 'azzurra', channel: '#prova', peer: 'alice' });
+    expect(applied.row).toBeNull();
+    expect(applied.changed).toBe(false);
+  });
+
+  it('drops a frame with no channel, or no peer, rather than guessing one', () => {
+    for (const payload of [
+      { kind: 'invite_ack', network: 'azzurra', channel: '#prova' },
+      { kind: 'invite_ack', network: 'azzurra', peer: 'alice' },
+      { kind: 'invite_ack', network: 'azzurra', channel: '', peer: 'alice' },
+    ]) {
+      expect(applyLive(frame(payload), [], 'tazzina').inviteAck).toBeUndefined();
+    }
+  });
+
+  it('falls back to the network the topic named when the frame carries no slug', () => {
+    // The channel topic is `grappa:user:u/network:x/channel:#y`; the user topic has
+    // no slug in it at all, so a frame without one is answered with the empty
+    // string rather than with somebody else's network.
+    const applied = applyLive(
+      frame({ kind: 'invite_ack', channel: '#prova', peer: 'alice' }),
+      [],
+      'tazzina',
+    );
+    expect(applied.inviteAck).toEqual({ network: '', channel: '#prova', peer: 'alice' });
+  });
+});
+
 describe('query_windows_list on a room with several networks', () => {
   // The case as it was reported: an account on three networks, one query open on
   // the third with no message in it yet — so `/boot.heads` has no row and the

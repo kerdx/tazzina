@@ -97,6 +97,10 @@ pub const HANDLED: &[&str] = &[
     "channel_created",
     "channel_modes_changed",
     "window_counts",
+    // the 341 behind an INVITE this client sent, on the user topic: a
+    // notification, not state — it names the channel and the peer and is not
+    // replayed (§9)
+    "invite_ack",
     // §9: the push is `read_cursor_set`; `read_cursor` is the REST write's name.
     "read_cursor_set",
     // membership and identity
@@ -189,6 +193,17 @@ mod tests {
         assert!(read.is_handled());
         let nick = Event::decode(&json!({"kind": "nick_change"})).unwrap();
         assert!(nick.is_handled());
+        // §9: the ack behind an INVITE this client sent is classified — the CLI
+        // prints one line for it instead of marking it "new".
+        let ack = Event::decode(&json!({
+            "kind": "invite_ack",
+            "network": "azzurra",
+            "channel": "#prova",
+            "peer": "alice"
+        }))
+        .unwrap();
+        assert!(ack.is_handled());
+        assert_eq!(ack.str("peer"), Some("alice"));
         // #976: a declined invite is a window event like the invite that drew it,
         // and it carries no `state` — the window is gone, not a seventh state.
         let declined = Event::decode(&json!({"kind": "window_invite_declined"})).unwrap();

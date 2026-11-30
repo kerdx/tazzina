@@ -352,6 +352,20 @@ export function ChatPane({
                 role="menuitem"
                 disabled={!isChannel}
                 onClick={() => {
+                  // Same shape as the topic: the invite is a verb, so the composer
+                  // is the place it is written.
+                  setDraft('/invite ');
+                  setMoreOpen(false);
+                  field.current?.focus();
+                }}
+              >
+                {tr('list.more.invite')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!isChannel}
+                onClick={() => {
                   setMoreOpen(false);
                   setNamesOpen(true);
                 }}

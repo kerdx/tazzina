@@ -111,6 +111,15 @@ export interface Applied {
    * pushed row can honestly say to a client that did not ask is «re-read it».
    */
   e2eRequest?: { network: string; id: number; gone: boolean };
+  /**
+   * `invite_ack`: the 341 behind an `INVITE` this client sent (`CLIENT_PROTOCOL.md`
+   * §9, `session_wire.ex::invite_ack/3`). Not persisted and not replayed: the
+   * server says the invitation was *accepted by the ircd*, which is all it can
+   * say — whether the peer took it is a `JOIN` that arrives as an ordinary row.
+   * The three strings are kept as sent: the channel is the window the
+   * confirmation belongs to, and the peer is who to name.
+   */
+  inviteAck?: { network: string; channel: string; peer: string };
   /** A refused verb, for the caller to show in the window it belongs to. */
   error?: string;
   /**
@@ -707,6 +716,18 @@ function applyEvent(
       : [];
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
+  }
+  if (kind === 'invite_ack') {
+    // The 341 is not on the wire at all: grappa's channel answers an `INVITE`
+    // verb with this frame on the **user** topic, named by slug, so the window it
+    // is about is spelled in the payload rather than carried by the topic. It is
+    // the server saying «sent», which is all it can say — whether the peer took it
+    // is a `JOIN` that arrives as an ordinary row.
+    const channel = typeof payload.channel === 'string' ? payload.channel : '';
+    const peer = typeof payload.peer === 'string' ? payload.peer : '';
+    if (channel === '' || peer === '') return untouched(windows);
+    const slug = typeof payload.network === 'string' ? payload.network : (network ?? '');
+    return { ...untouched(windows), inviteAck: { network: slug, channel, peer } };
   }
   if (kind === 'e2e_request' || kind === 'e2e_request_gone') {
     // Consent, folded as a **notification** and not as state: the table is a REST

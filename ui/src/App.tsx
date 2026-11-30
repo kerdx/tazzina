@@ -797,6 +797,20 @@ export function App() {
               );
             }
           }
+          if (applied.inviteAck) {
+            // The ack names the channel, so the confirmation lands in the window
+            // it is about, not in the one the verb was typed in (`/invite alice
+            // #altro` from a conversation). A window this client does not hold is
+            // a row with nowhere to go: the INVITE itself rides the channel topic,
+            // and that window is not subscribed.
+            const { network, channel, peer } = applied.inviteAck;
+            const at = latest.current.windows.find(
+              (window) =>
+                window.network === network &&
+                window.name.toLowerCase() === channel.toLowerCase(),
+            );
+            if (at) say(at, t('app.inviteAck', { peer, channel: at.name }));
+          }
           if (applied.archiveChanged) {
             // Only the pane reads the archive, and it reads it when it is open:
             // the counter is bumped whether or not it is, because the pane

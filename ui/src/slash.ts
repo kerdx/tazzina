@@ -62,6 +62,7 @@ export const GRANTS = ['op', 'deop', 'halfop', 'dehalfop', 'voice', 'devoice'] a
 export const COMMANDS: readonly string[] = [
   ...GRANTS,
   'kick',
+  'invite',
   'ban',
   'unban',
   'mode',
@@ -132,6 +133,18 @@ export function parseSlash(input: string, context: SlashContext): Slash {
   }
 
   switch (word) {
+    case 'invite': {
+      // `/invite nick` in a channel window, or `/invite nick #altro`. The channel
+      // is second because that is how a human says it — and how RFC 2812's INVITE
+      // reads on the wire (nick first, channel second), which is why the payload
+      // names them in the other order.
+      const [nick] = args;
+      if (!nick) return { kind: 'notice', body: t('commands.needNick') };
+      const named = args[1];
+      const channel = named !== undefined && named.startsWith('#') ? named : context.channel;
+      if (!channel) return { kind: 'notice', body: t('commands.needChannel') };
+      return verb('invite', { channel, nick });
+    }
     case 'kick': {
       const [nick] = args;
       if (!nick) return { kind: 'notice', body: t('commands.needNick') };

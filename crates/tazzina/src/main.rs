@@ -666,6 +666,16 @@ fn summary(event: &Event) -> String {
         };
     }
 
+    // The ack behind an `INVITE` names a channel and a peer and carries no row,
+    // so there is no body to print: the pair is the whole line.
+    if event.kind == "invite_ack" {
+        return format!(
+            "{} {}",
+            event.str("channel").unwrap_or("-"),
+            event.str("peer").unwrap_or("-")
+        );
+    }
+
     let window = event
         .str("channel")
         .or_else(|| event.str("target"))
@@ -1071,6 +1081,21 @@ mod tests {
             line.contains("tazzina [+%]"),
             "the resulting prefixes: {line}"
         );
+    }
+
+    #[test]
+    fn an_invite_ack_reads_as_the_pair_it_carries() {
+        // §9: the frame is a notification with no row in it — `{network, channel,
+        // peer}` — so the readable one-liner is the channel and the peer, and not
+        // the `- -` the generic fallback would print for a body that is absent.
+        let event = Event::decode(&json!({
+            "kind": "invite_ack",
+            "network": "azzurra",
+            "channel": "#prova",
+            "peer": "alice"
+        }))
+        .expect("an invite_ack event decodes");
+        assert_eq!(summary(&event), "#prova alice");
     }
 
     #[test]
