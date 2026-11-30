@@ -423,6 +423,68 @@ pub struct UploadConfirm {
     pub upload_confirm_enabled: bool,
 }
 
+/// The closed sets `display_prefs` validates against (`Grappa.UserSettings`).
+///
+/// They cross a JSON boundary as **strings** — the server bans `String.to_atom/1`
+/// on user input — so the client keeps them as strings too and never invents a
+/// fourth spelling for `hm`.
+pub const DISPLAY_TIME_FORMATS: [&str; 2] = ["hms", "hm"];
+pub const DISPLAY_DATE_FORMATS: [&str; 4] = ["auto", "dmy", "mdy", "ymd"];
+pub const DISPLAY_PRESENCE_VALUES: [&str; 2] = ["show", "hide"];
+
+/// `GET/PUT /me/settings/display-prefs` — the eight keys of §8a (§449).
+///
+/// A **full-map** surface on purpose: the `PUT` replaces the whole blob, so a
+/// client that only honours some keys must send the others back as it read them
+/// or it would quietly erase another device's settings. That is what
+/// `presence_filter` makes unavoidable and what the panes below rely on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayPrefs {
+    /// `hms` or `hm`.
+    pub time_format: String,
+    pub colored_nicklist: bool,
+    /// Channel → `show` / `hide`. A key that is **absent** is the third state
+    /// («the size default»), and it is never flattened into one of the two.
+    #[serde(default)]
+    pub presence_filter: std::collections::BTreeMap<String, String>,
+    pub show_bottom_bar: bool,
+    pub strip_formatting: bool,
+    pub show_event_badge: bool,
+    pub bold_mentions: bool,
+    /// `auto`, `dmy`, `mdy` or `ymd`.
+    pub date_format: String,
+}
+
+impl Default for DisplayPrefs {
+    /// The server's own defaults (`UserSettings.default_display_prefs/0`), for a
+    /// subject who has never written the blob: a client that opened a form on
+    /// zeros would write down a configuration nobody chose.
+    fn default() -> Self {
+        Self {
+            time_format: "hms".into(),
+            colored_nicklist: false,
+            presence_filter: std::collections::BTreeMap::new(),
+            show_bottom_bar: true,
+            strip_formatting: false,
+            show_event_badge: false,
+            bold_mentions: true,
+            date_format: "auto".into(),
+        }
+    }
+}
+
+/// The envelope both display-prefs routes answer with.
+///
+/// `persisted` is not decoration: it is how a client tells «never written» from
+/// «written and equal to the defaults», which is the difference between seeding
+/// the blob once and clobbering another device's configuration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DisplayPrefsView {
+    pub display_prefs: DisplayPrefs,
+    #[serde(default)]
+    pub persisted: bool,
+}
+
 /// `GET …/dcc_offers` — the offers a session is holding, in the same shape the
 /// live `dcc_offer` event carries.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1299,6 +1361,39 @@ impl Rest {
             .put_value(
                 "/me/settings/upload-confirm-enabled",
                 serde_json::json!({ "upload_confirm_enabled": enabled }),
+            )
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `GET /me/settings/display-prefs` — the eight display keys, plus whether
+    /// the subject ever wrote them.
+    ///
+    /// The answer is **complete**: the server fills any missing key from its own
+    /// defaults, so a client can hand the map straight to a form. A subject who
+    /// never wrote one still gets a full map, with `persisted: false`.
+    pub async fn display_prefs(&self) -> Result<DisplayPrefsView, RestError> {
+        let value = self.get_value("/me/settings/display-prefs").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PUT /me/settings/display-prefs` — replace the whole blob.
+    ///
+    /// Body `{"display_prefs": {...}}`, wrapped so an empty object stays
+    /// distinguishable from a malformed body. Full-map, no diff: the keys a
+    /// caller does not understand travel back as it read them or they are gone.
+    /// The closed sets are the server's (`DISPLAY_TIME_FORMATS`, …), and a
+    /// rejected map is `422` with `field_errors.display_prefs` — never a silent
+    /// normalisation, because «I typed `HM`» and «you chose `hm`» are not the
+    /// same event.
+    pub async fn display_prefs_set(
+        &self,
+        prefs: &DisplayPrefs,
+    ) -> Result<DisplayPrefsView, RestError> {
+        let value = self
+            .put_value(
+                "/me/settings/display-prefs",
+                serde_json::json!({ "display_prefs": prefs }),
             )
             .await?;
         Ok(serde_json::from_value(value)?)

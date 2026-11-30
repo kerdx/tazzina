@@ -303,9 +303,17 @@ async fn prefs(Json(args): Json<PrefsArgs>) -> Result<Json<Value>, Failure> {
             .map_err(Failure::rest)?;
             serde_json::to_value(answer)
         }
+        "display_prefs" => {
+            let answer = match &args.display_prefs {
+                None => rest.display_prefs().await,
+                Some(prefs) => rest.display_prefs_set(prefs).await,
+            }
+            .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
         other => {
             return Err(Failure::blunt(format!(
-                "unknown prefs kind `{other}`: ttl, peer_profiles or upload_confirm"
+                "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm or display_prefs"
             )))
         }
     }
@@ -326,6 +334,9 @@ struct PrefsArgs {
     show_peer_profiles: Option<bool>,
     #[serde(default)]
     upload_confirm_enabled: Option<bool>,
+    /// The whole display map: absent reads, present replaces it (full-map PUT).
+    #[serde(default)]
+    display_prefs: Option<tazzina_core::rest::DisplayPrefs>,
 }
 
 /// `GET /networks` — the rows the settings screen opens on: identity, profile,

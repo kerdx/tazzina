@@ -66,6 +66,17 @@ export const it = {
   'shell.prefs.peer.note':
     'Il server interroga il CTCP USERINFO dei peer per riempire la scheda che si apre con /whois. Vale dalla prossima connessione della sessione.',
   'shell.prefs.peer.saved': 'scelta salvata',
+  'shell.prefs.look.note':
+    'Aspetto tenuto dal server: le stesse preferenze valgono su ogni dispositivo, e si scrivono tutte insieme — quello che questo guscio non disegna viaggia comunque, perché una mappa parziale cancellerebbe le scelte fatte altrove.',
+  'shell.prefs.look.bold': 'Menzioni in evidenza',
+  'shell.prefs.look.bold.note':
+    'Qui l’evidenza è una tinta sulla bolla, non il grassetto che il nome del campo suggerisce: spenta, la riga che ti nomina è come le altre.',
+  'shell.prefs.look.nicks': 'Nick colorati',
+  'shell.prefs.look.nicks.note':
+    'Spento, ogni nick si legge nel colore del testo: la tinta è l’unica cosa che distingue una persona senza leggerne il nome.',
+  'shell.prefs.look.saved': 'aspetto salvato',
+  'shell.prefs.look.never': 'Su questo account l’aspetto non è mai stato scritto: quello che vedi sono i valori del server.',
+  'shell.prefs.look.saved.once': 'Questi valori sono scritti sul server, non solo in questa finestra.',
   'shell.aliases.empty': 'Nessun alias: inventane uno qui sotto.',
   'shell.aliases.name': 'parola',
   'shell.aliases.expansion': 'diventa… (es. whois)',
@@ -325,6 +336,17 @@ export const en: Record<keyof typeof it, string> = {
   'shell.prefs.peer.note':
     'The server queries peers’ CTCP USERINFO to fill the card /whois opens. It applies from the session’s next connect.',
   'shell.prefs.peer.saved': 'choice saved',
+  'shell.prefs.look.note':
+    'Looks kept by the server: the same preferences hold on every device, and they are written all at once — what this shell does not draw still travels, because a partial map would erase the choices made elsewhere.',
+  'shell.prefs.look.bold': 'Highlight mentions',
+  'shell.prefs.look.bold.note':
+    'Here the highlight is a tint on the bubble, not the bold the field’s name suggests: off, the row that names you looks like any other.',
+  'shell.prefs.look.nicks': 'Coloured nicks',
+  'shell.prefs.look.nicks.note':
+    'Off, every nick reads in the text colour: the tint is the only thing that picks a person out without reading the name.',
+  'shell.prefs.look.saved': 'look saved',
+  'shell.prefs.look.never': 'This account has never written its looks: what you see are the server’s values.',
+  'shell.prefs.look.saved.once': 'These values are written on the server, not only in this window.',
   'shell.aliases.empty': 'No aliases yet: invent one below.',
   'shell.aliases.name': 'word',
   'shell.aliases.expansion': 'becomes… (e.g. whois)',

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useT } from '../i18n';
-import { peerProfiles, uploadConfirm, uploadTtl } from '../api';
+import { displayPrefs, peerProfiles, uploadConfirm, uploadTtl } from '../api';
 import type { Key } from '../i18n';
+import { applyDisplayPrefs } from '../displayPrefs';
+import type { DisplayPrefs } from '../displayPrefs';
 import './network.css';
 
 interface Props {
@@ -36,6 +38,8 @@ export function PrefsPane({ server, token }: Props) {
   const [ttl, setTtl] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [profiles, setProfiles] = useState(false);
+  const [look, setLook] = useState<DisplayPrefs | null>(null);
+  const [persisted, setPersisted] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState<Key | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,11 +48,18 @@ export function PrefsPane({ server, token }: Props) {
     setError(null);
     setSaved(null);
     setLoaded(false);
-    void Promise.all([uploadTtl(server, token), uploadConfirm(server, token), peerProfiles(server, token)])
-      .then(([ttlAnswer, confirmAnswer, profileAnswer]) => {
+    void Promise.all([
+      uploadTtl(server, token),
+      uploadConfirm(server, token),
+      peerProfiles(server, token),
+      displayPrefs(server, token),
+    ])
+      .then(([ttlAnswer, confirmAnswer, profileAnswer, lookAnswer]) => {
         setTtl(ttlAnswer.upload_ttl_seconds);
         setConfirm(confirmAnswer.upload_confirm_enabled);
         setProfiles(profileAnswer.show_peer_profiles);
+        setLook(lookAnswer.display_prefs);
+        setPersisted(lookAnswer.persisted);
         setLoaded(true);
       })
       .catch((why: unknown) => setError(String(why)));
@@ -131,6 +142,55 @@ export function PrefsPane({ server, token }: Props) {
           <span className="settings-note">{tr('shell.prefs.peer.note')}</span>
         </span>
       </label>
+
+      {look !== null && (
+        <>
+          <p className="settings-note">{tr('shell.prefs.look.note')}</p>
+          {/*
+            Three switches, one shape: the write is a full-map PUT, so every
+            toggle sends the map it read with the one key flipped. A client that
+            sent only the key it changed would erase the other five — the ones
+            this shell carries without drawing them (`displayPrefs.ts`).
+          */}
+          {(
+            [
+              ['bold', 'shell.prefs.look.bold', 'shell.prefs.look.bold.note'],
+              ['nicks', 'shell.prefs.look.nicks', 'shell.prefs.look.nicks.note'],
+            ] as const
+          ).map(([which, label, note]) => {
+            const checked = which === 'bold' ? look.bold_mentions : look.colored_nicklist;
+            const next: DisplayPrefs =
+              which === 'bold'
+                ? { ...look, bold_mentions: !checked }
+                : { ...look, colored_nicklist: !checked };
+            return (
+              <label className="network-keep" key={which}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() =>
+                    write('shell.prefs.look.saved', displayPrefs(server, token, next), (answer) => {
+                      setLook(answer.display_prefs);
+                      setPersisted(answer.persisted);
+                      // The two flags are document attributes, so the write is
+                      // visible before the next row lands — no reload, no prop
+                      // drilled through five components.
+                      applyDisplayPrefs(document.documentElement, answer.display_prefs);
+                    })
+                  }
+                />
+                <span>
+                  {tr(label)}
+                  <span className="settings-note">{tr(note)}</span>
+                </span>
+              </label>
+            );
+          })}
+          <p className="settings-note">
+            {persisted ? tr('shell.prefs.look.saved.once') : tr('shell.prefs.look.never')}
+          </p>
+        </>
+      )}
 
       {saved !== null && <span className="perform-saved">{tr(saved)}</span>}
     </div>

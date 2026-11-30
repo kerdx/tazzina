@@ -2030,6 +2030,19 @@ kbd {
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 
+/* The server's `bold_mentions: false`: the emphasis here is a tint, and off
+   means the row that names you looks like any other. */
+[data-mentions='plain'] .bubble.is-mention {
+  background: inherit;
+  box-shadow: none;
+}
+
+/* The server's `colored_nicklist: false`: a nick reads in the text colour, and
+   the tint that picks somebody out is gone. */
+[data-nicks='mono'] .bubble-author {
+  color: inherit !important;
+}
+
 .bubble-author {
   display: none;
   margin-bottom: 1px;

@@ -542,8 +542,8 @@ async fn aliases(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
-/// The three per-identity switches of `/me/settings/*` a client can act on: the
-/// upload TTL, the pre-upload confirm, and the peer-profile opt-in.
+/// The per-identity switches of `/me/settings/*` a client can act on: the upload
+/// TTL, the pre-upload confirm, the peer-profile opt-in, and the display map.
 ///
 /// One command with a `kind`, like the network's own writes. The read/write split
 /// follows the body: for the two booleans an absent key **reads** and a present
@@ -558,6 +558,7 @@ async fn prefs(
     upload_ttl_seconds: Option<Value>,
     show_peer_profiles: Option<bool>,
     upload_confirm_enabled: Option<bool>,
+    display_prefs: Option<tazzina_core::rest::DisplayPrefs>,
 ) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
     match kind.as_str() {
@@ -592,8 +593,16 @@ async fn prefs(
             .map_err(|error| error.detail())?;
             serde_json::to_value(answer).map_err(|error| error.to_string())
         }
+        "display_prefs" => {
+            let answer = match &display_prefs {
+                None => rest.display_prefs().await,
+                Some(prefs) => rest.display_prefs_set(prefs).await,
+            }
+            .map_err(|error| error.detail())?;
+            serde_json::to_value(answer).map_err(|error| error.to_string())
+        }
         other => Err(format!(
-            "unknown prefs kind `{other}`: ttl, peer_profiles or upload_confirm"
+            "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm or display_prefs"
         )),
     }
 }

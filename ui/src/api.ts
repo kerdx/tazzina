@@ -1,4 +1,5 @@
 import type { WireBoot, WireRow } from './boot';
+import type { DisplayPrefs } from './displayPrefs';
 
 export interface Probe {
   server: string;
@@ -221,6 +222,28 @@ export const aliases = (server: string, token: string) =>
 
 export const aliasesSave = (server: string, token: string, map: Record<string, string>) =>
   call<AliasMap>('aliases', { server, token, aliases: map });
+
+/**
+ * `GET/PUT /me/settings/display-prefs` — the eight display keys of §8a (§449).
+ *
+ * One call, two modes: `prefs` absent reads, present replaces the whole map. The
+ * `PUT` is a **full-map** replace, so a caller that only understands some keys
+ * must send the others back exactly as it read them. `persisted` is what tells
+ * «never written» from «written and equal to the defaults», which is the
+ * difference between seeding the blob once and clobbering another device.
+ */
+export interface DisplayPrefsView {
+  display_prefs: DisplayPrefs;
+  persisted: boolean;
+}
+
+export const displayPrefs = (server: string, token: string, prefs?: DisplayPrefs) =>
+  call<DisplayPrefsView>('prefs', {
+    server,
+    token,
+    kind: 'display_prefs',
+    ...(prefs === undefined ? {} : { display_prefs: prefs }),
+  });
 
 /**
  * The three per-identity switches of `/me/settings/*` a client can act on.

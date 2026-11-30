@@ -7,6 +7,7 @@ import {
   boot as fetchBoot,
   history as fetchHistory,
   peerAvatar as fetchPeerAvatar,
+  displayPrefs as fetchDisplayPrefs,
   messageCount as fetchMessageCount,
   notice as sendNotice,
   notify as raiseNotification,
@@ -28,6 +29,7 @@ import { emptyWatch, foldWatch, isWatched } from './watch';
 import type { WatchState } from './watch';
 import { NO_OFFERS, foldDcc } from './dcc';
 import { avatarKey, dataUrlOf } from './avatars';
+import { applyDisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
@@ -504,6 +506,19 @@ export function App() {
   const sessionToken = stage.at === 'chat' ? (stage.token ?? null) : null;
   const sessionUser = stage.at === 'chat' ? stage.identity.topicUser : null;
   const sessionNick = stage.at === 'chat' ? stage.identity.nick : null;
+  // The server's own look, read once per session and hung on the root as two
+  // attributes: a mention row is drawn deep inside the thread and a nick's
+  // colour inside that, so a preference that is the same for every row belongs
+  // on the document rather than on every row's props. A failure leaves the
+  // defaults — the thread draws as it did before the read, and nothing invented.
+  useEffect(() => {
+    if (sessionServer === null || sessionToken === null) return;
+    void fetchDisplayPrefs(sessionServer, sessionToken)
+      .then((answer) => applyDisplayPrefs(document.documentElement, answer.display_prefs))
+      .catch(() => {
+        /* the door and the thread keep the built-in look */
+      });
+  }, [sessionServer, sessionToken]);
   useEffect(() => {
     if (sessionServer === null || sessionToken === null || sessionUser === null) return;
     // A new session starts from the nick the door was told, and every rename
