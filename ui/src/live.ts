@@ -104,6 +104,14 @@ export interface Applied {
    * pairs. These events carry no channel, so they never reach a window.
    */
   watch?: Record<string, unknown>;
+  /**
+   * Our own nick changed on a network (`own_nick_changed`, by **id**).
+   *
+   * The nick is what decides whether a row is ours, so it belongs to the app
+   * and not to a window — and it must be able to change without restarting the
+   * socket the way a new `stage` identity would.
+   */
+  ownNick?: { networkId: number; nick: string };
 }
 
 const untouched = (windows: GrappaWindow[]): Applied => ({ windows, row: null, changed: false });
@@ -414,6 +422,17 @@ function applyEvent(
     // hand the payload up raw and let the app fold it (it holds the
     // network-id → slug pairs the REST calls need).
     return { ...untouched(windows), watch: payload };
+  }
+  if (kind === 'own_nick_changed') {
+    // Our own nick moved — a `/nick`, a `POST …/nick`, or NickServ regaining it
+    // for us. Measured (`tests/live_nick.rs`): `{kind, network_id, nick}` on the
+    // user topic, the network by **id** and not by slug. Hand it up rather than
+    // folding it here: the nick is the app's, not a window's — it is what decides
+    // «is this row mine» in every window at once.
+    const id = typeof payload.network_id === 'number' ? payload.network_id : null;
+    const nick = typeof payload.nick === 'string' ? payload.nick : '';
+    if (id === null || nick === '') return untouched(windows);
+    return { ...untouched(windows), ownNick: { networkId: id, nick } };
   }
   if (kind === 'whois_bundle') {
     // No window of its own: the answer names a person, and the caller knows

@@ -202,6 +202,26 @@ export function App() {
   const watchRef = useRef<WatchState>(emptyWatch);
   watchRef.current = watch;
   /**
+   * The nick we are, as the wire last said it.
+   *
+   * Not `stage.identity.nick`: that one is read at the door and is part of what
+   * the socket effect is built from, so changing it would tear the connection
+   * down. A rename (`own_nick_changed`, `POST …/nick`, NickServ regaining it for
+   * us) must change the nick without reconnecting — and this is what decides
+   * «is this row mine» in every window, so it is state (the screen) with a ref
+   * beside it (the socket handler, which is bound once per session).
+   */
+  const [ownNick, setOwnNick] = useState<string | null>(null);
+  const ownNickRef = useRef<string | null>(null);
+  /**
+   * The nick we are, for the callbacks that build a row.
+   *
+   * A function and not a value: these callbacks outlive the render they were
+   * made in, and a rename lands between two of them.
+   */
+  const selfNick = () =>
+    ownNickRef.current ?? (stage.at === 'chat' ? stage.identity.nick : '');
+  /**
    * The keyword highlights grappa holds for this account.
    *
    * Not a preference and not a badge: it is server state, `/watch`-ish, and it
@@ -428,11 +448,24 @@ export function App() {
 
   // The socket. One relay, one reducer, and every row it produces is a row the
   // server said — nothing is invented optimistically.
+  //
+  // Built from the session's *identity* — address, token, topic user — and not
+  // from the `stage` object: the nick is read here once to seed `ownNick`, and a
+  // rename must not tear the connection down. The address, the token and the
+  // user are the three things a reconnect would change, so they are the whole
+  // dependency list.
+  const sessionServer = stage.at === 'chat' ? stage.identity.server : null;
+  const sessionToken = stage.at === 'chat' ? (stage.token ?? null) : null;
+  const sessionUser = stage.at === 'chat' ? stage.identity.topicUser : null;
+  const sessionNick = stage.at === 'chat' ? stage.identity.nick : null;
   useEffect(() => {
-    if (stage.at !== 'chat' || !stage.token) return;
-    const nick = stage.identity.nick;
+    if (sessionServer === null || sessionToken === null || sessionUser === null) return;
+    // A new session starts from the nick the door was told, and every rename
+    // from here on arrives as `own_nick_changed`.
+    ownNickRef.current = sessionNick;
+    setOwnNick(sessionNick);
     const live = openSocket(
-      { server: stage.identity.server, token: stage.token, user: stage.identity.topicUser },
+      { server: sessionServer, token: sessionToken, user: sessionUser },
       {
         onLine: (line) => {
           // A `watchlist` answer carries the ref of the push that asked, so it
@@ -446,7 +479,7 @@ export function App() {
             // The alias map is REST, not a push: read once, when the session is
             // real. A failure leaves the map empty and every line unexpanded,
             // which is what an account with no aliases looks like anyway.
-            void aliasesOf(stage.identity.server, stage.token ?? '')
+            void aliasesOf(sessionServer, sessionToken)
               .then((answer) => setAliases(answer.aliases ?? {}))
               .catch(() => setAliases({}));
             return;
@@ -458,16 +491,29 @@ export function App() {
           // about to hand over. The mirror lags a render, and two frames in one
           // tick would otherwise both start from it — which is how `joined`
           // used to be undone by `window_pending`.
-          const applied = applyLive(frame, latest.current.windows, nick, networks.current);
+          const applied = applyLive(
+            frame,
+            latest.current.windows,
+            ownNickRef.current,
+            networks.current,
+          );
           if (applied.severed) {
             setStage({ at: 'door' });
             return;
+          }
+          if (applied.ownNick) {
+            // A rename, and it changes what «mine» means everywhere: the nick is
+            // state for the screen and a ref for this handler, which is bound
+            // once per session. Nothing reconnects — the socket is the same one.
+            ownNickRef.current = applied.ownNick.nick;
+            setOwnNick(applied.ownNick.nick);
+            setRoom((current) => ({ ...current, nick: applied.ownNick?.nick ?? null }));
           }
           if (applied.badge !== undefined) setBadge(applied.badge);
           if (applied.watch) setWatch((current) => foldWatch(current, applied.watch ?? {}));
           // A topic the wire just named is the only moment it is known: this is
           // where it gets kept for the next reload.
-          rememberTopics(stage.identity.server, applied.windows);
+          rememberTopics(sessionServer, applied.windows);
           if (applied.whois) {
             const { target, bundle } = applied.whois;
             const at = lastVerb.current;
@@ -581,7 +627,7 @@ export function App() {
               window: applied.row
                 ? applied.windows.find((candidate) => candidate.id === applied.row?.windowId)
                 : undefined,
-              me: nick,
+              me: selfNick(),
               hidden: document.hidden,
               alerts: display.notify,
             }) &&
@@ -600,7 +646,9 @@ export function App() {
             connection.current?.send(JSON.stringify({ type: 'open', network, window }));
           }
           if (!applied.changed) return;
-          setRoom((current) => withLine(current, frame, nick, networks.current));
+          setRoom((current) =>
+            withLine(current, frame, ownNickRef.current, networks.current),
+          );
         },
         // The first open is this session's own; a later one is a socket that
         // went away and came back, and the session has a hole to fill. The
@@ -619,7 +667,16 @@ export function App() {
       connection.current = null;
       live.close();
     };
-  }, [loadHighlights, rememberTopics, resync, settleHighlight, stage]);
+  }, [
+    loadHighlights,
+    rememberTopics,
+    resync,
+    settleHighlight,
+    sessionServer,
+    sessionToken,
+    sessionUser,
+    sessionNick,
+  ]);
 
   const say = useCallback((window: GrappaWindow, body: string) => {
     setRoom((current) => ({
@@ -773,7 +830,7 @@ export function App() {
           if (pageExhausted(rows, 50)) setNoOlder((current) => ({ ...current, [window.id]: true }));
           setRoom((current) => ({
             ...current,
-            messages: [...current.messages, ...threadPage(rows, window.id, stage.identity.nick, current.messages)],
+            messages: [...current.messages, ...threadPage(rows, window.id, selfNick(), current.messages)],
           }));
         })
         .catch(() => {
@@ -823,7 +880,7 @@ export function App() {
           setRoom((current) => ({
             ...current,
             messages: [
-              ...threadPage(rows, window.id, stage.identity.nick, current.messages),
+              ...threadPage(rows, window.id, selfNick(), current.messages),
               ...current.messages,
             ],
           }));
@@ -847,7 +904,7 @@ export function App() {
       // all, and either way the reader who just pressed Enter is looking at the
       // bottom of the thread. `settle` swaps the confirmed row in when it comes,
       // and drops the server's second copy if both doors answer.
-      const drawn = optimisticRow(window.id, stage.identity.nick, body, clock());
+      const drawn = optimisticRow(window.id, selfNick(), body, clock());
       setRoom((current) => ({
         windows: current.windows.map((candidate) =>
           candidate.id === window.id
@@ -860,7 +917,7 @@ export function App() {
       void sendMessage(stage.identity.server, stage.token, window.network, window.name, body)
         .then((reply) => {
           const echoed = reply?.row
-            ? rowToMessage(reply.row, window.id, stage.identity.nick)
+            ? rowToMessage(reply.row, window.id, selfNick())
             : null;
           setRoom((current) => ({ ...current, messages: settle(current.messages, echoed) }));
         })
@@ -886,7 +943,7 @@ export function App() {
   const onQuery = useCallback(
     (window: GrappaWindow, nick: string, body?: string) => {
       if (stage.at !== 'chat' || !stage.token) return;
-      if (nick === '' || nick === stage.identity.nick) {
+      if (nick === '' || nick === selfNick()) {
         say(window, t('app.querySelf'));
         return;
       }
@@ -1034,7 +1091,7 @@ export function App() {
       const parsed = parseSlash(expanded.line, {
         network: window.networkId ?? null,
         channel: window.name,
-        nick: stage.identity.nick,
+        nick: selfNick(),
       });
 
       if (parsed.kind === 'notice') {
@@ -1132,7 +1189,7 @@ export function App() {
                   ...current,
                   messages: [
                     ...current.messages,
-                    ...threadPage(rows, window.id, stage.identity.nick, current.messages),
+                    ...threadPage(rows, window.id, selfNick(), current.messages),
                   ],
                 }));
               })
@@ -1172,7 +1229,7 @@ export function App() {
           parsed.body,
         )
           .then((reply) => {
-            const row = reply?.row ? rowToMessage(reply.row, window.id, stage.identity.nick) : null;
+            const row = reply?.row ? rowToMessage(reply.row, window.id, selfNick()) : null;
             setRoom((current) => ({ ...current, messages: settle(current.messages, row) }));
           })
           .catch((problem: unknown) => {
@@ -1251,7 +1308,11 @@ export function App() {
   ) : (
     <>
     <Chat
-      identity={stage.identity}
+      identity={
+        // The nick the wire last said, not the one the door was told: a rename
+        // (`own_nick_changed`) shows in the chip without reconnecting.
+        ownNick === null ? stage.identity : { ...stage.identity, nick: ownNick }
+      }
       token={stage.token}
       windows={room.windows}
       messages={room.messages}
