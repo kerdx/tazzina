@@ -952,6 +952,18 @@ function applyEvent(
   const at = windows.findIndex(
     (window) => window.network === network && window.name.toLowerCase() === folded,
   );
+  // #976: the invite was refused — here or on another device — and the window it
+  // drew is gone, not emptied: a declined invite lands in no state at all, and a
+  // greyed pseudo-row is the very line the reader just took away. A window that
+  // already joined is not an invite, and stays.
+  if (kind === 'window_invite_declined') {
+    if (at < 0 || windows[at].state !== 'invited') return untouched(windows);
+    return {
+      windows: windows.filter((_, index) => index !== at),
+      row: null,
+      changed: true,
+    };
+  }
   const base = at >= 0 ? windows[at] : blankWindow(network, name);
   const next = { ...base };
   let changed = false;

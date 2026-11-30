@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyKeepNick,
   BLANK_DRAFT,
   draftOf,
   identityChange,
@@ -136,5 +137,25 @@ describe('knownState', () => {
     expect(knownState(row({ connection_state: 'failed' }))).toBeNull();
     expect(knownState(row({ connection_state: null }))).toBeNull();
     expect(knownState(null)).toBeNull();
+  });
+});
+
+describe('applyKeepNick', () => {
+  it('turns the switch the socket reported, and only that network', () => {
+    const rows = [row(), row({ slug: 'libera', keep_nick: true })];
+    const after = applyKeepNick(rows, { slug: 'libera', keepNick: false });
+    expect(after.map((entry) => entry.keep_nick)).toEqual([true, false]);
+    // The other row is the same object: a frame about one network is not a
+    // rewrite of the rest.
+    expect(after[0]).toBe(rows[0]);
+  });
+
+  it('matches the slug, not the id the payload also carries', () => {
+    // `keep_nick_changed` names the network on both fields; the rows are keyed by
+    // the slug, and an id here would match no row at all.
+    const rows = [row({ id: 1, slug: 'azzurra', keep_nick: true })];
+    const after = applyKeepNick(rows, { slug: '1', keepNick: false });
+    expect(after[0].keep_nick).toBe(true);
+    expect(after[0]).toBe(rows[0]);
   });
 });

@@ -31,6 +31,11 @@ interface Props {
    * answer carries no network at all.
    */
   onAttached?: () => void;
+  /**
+   * A `keep_nick_changed` from another device: the pane draws it instead of
+   * waiting for its next read.
+   */
+  keepNick?: { slug: string; keepNick: boolean };
 }
 
 /**
@@ -58,6 +63,7 @@ export function SettingsSheet({
   onAliasesSet,
   session,
   onAttached,
+  keepNick,
 }: Props) {
   return (
     <SettingsDialog
@@ -98,6 +104,7 @@ export function SettingsSheet({
       onAliasesSet={onAliasesSet}
       session={session}
       onAttached={onAttached}
+      keepNick={keepNick}
     />
   );
 }

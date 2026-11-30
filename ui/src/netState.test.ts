@@ -124,3 +124,44 @@ describe('keep_nick_changed', () => {
     ).toBeUndefined();
   });
 });
+
+describe('window_invite_declined', () => {
+  /** The window an invite drew, which is the only thing a decline may remove. */
+  function invited(): GrappaWindow {
+    return { ...window(), id: 'azzurra/#prova', name: '#prova', state: 'invited' };
+  }
+
+  it('drops the invited window instead of greying it', () => {
+    const applied = applyLive(
+      frame({ kind: 'window_invite_declined', network: 'azzurra', channel: '#prova' }),
+      [invited()],
+      'kerd',
+    );
+    expect(applied.windows).toEqual([]);
+    expect(applied.changed).toBe(true);
+  });
+
+  it('leaves a window that already joined alone', () => {
+    // #976: nothing carries `state: declined`, because a declined invite lands in
+    // no state at all. A frame that arrives late, after the join, must not take
+    // the live window away.
+    const joined: GrappaWindow = { ...invited(), state: 'joined' };
+    expect(
+      applyLive(
+        frame({ kind: 'window_invite_declined', network: 'azzurra', channel: '#prova' }),
+        [joined],
+        'kerd',
+      ).windows,
+    ).toEqual([joined]);
+  });
+
+  it('says nothing about a window nobody holds', () => {
+    expect(
+      applyLive(
+        frame({ kind: 'window_invite_declined', network: 'azzurra', channel: '#altrove' }),
+        [],
+        'kerd',
+      ).changed,
+    ).toBe(false);
+  });
+});

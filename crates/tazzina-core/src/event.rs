@@ -90,6 +90,7 @@ pub const HANDLED: &[&str] = &[
     "kicked",
     "window_pending",
     "window_invited",
+    "window_invite_declined",
     // per-channel traffic
     "message",
     "topic_changed",
@@ -188,6 +189,10 @@ mod tests {
         assert!(read.is_handled());
         let nick = Event::decode(&json!({"kind": "nick_change"})).unwrap();
         assert!(nick.is_handled());
+        // #976: a declined invite is a window event like the invite that drew it,
+        // and it carries no `state` — the window is gone, not a seventh state.
+        let declined = Event::decode(&json!({"kind": "window_invite_declined"})).unwrap();
+        assert!(declined.is_handled());
         // The REST write's name is not the push's name: a client that listens
         // for `read_cursor` hears nothing, which is why the test exists.
         let rest = Event::decode(&json!({"kind": "read_cursor"})).unwrap();

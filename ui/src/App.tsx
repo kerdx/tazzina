@@ -249,6 +249,9 @@ export function App() {
    */
   const [netStates, setNetStates] = useState<Record<string, string>>({});
   /** A credential's `keep_nick`, as the socket last reported it. */
+  const [keepNick, setKeepNick] = useState<{ slug: string; keepNick: boolean } | undefined>(
+    undefined,
+  );
   /**
    * The watch lists and their presence, pushed on the user topic
    * (`notify_list`, `presence_snapshot`, `presence_changed`) and keyed by
@@ -618,6 +621,9 @@ export function App() {
             const { slug, state } = applied.networkState;
             setNetStates((current) => ({ ...current, [slug]: state }));
           }
+          // A switch moved on another device: the settings pane draws it from
+          // here instead of re-reading `/networks` on a frame it did not ask for.
+          if (applied.keepNick) setKeepNick(applied.keepNick);
           if (applied.progress) {
             // `connecting` is the only value worth drawing: `connected` arrives on
             // its own state event, and a progress frame that outlived it would
@@ -1638,6 +1644,7 @@ export function App() {
       onArchive={() => setArchiveOpen(true)}
       onDisconnect={leave}
       onAskTopic={askTopic}
+      keepNick={keepNick}
       // `POST /session/networks` answers 204: the network exists from the next
       // `/boot`, and this is the read that makes it a window.
       onAttached={resync}

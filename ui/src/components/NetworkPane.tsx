@@ -18,6 +18,7 @@ import { avatarFilename, fromDataUrl, IMAGE_MIMES } from '../avatar';
 import type { NetworkRef } from '../boot';
 import type { Key } from '../i18n';
 import {
+  applyKeepNick,
   BLANK_DRAFT,
   draftOf,
   identityChange,
@@ -39,6 +40,13 @@ interface Props {
    * read. Absent means the pane is not wired into a session that can re-boot.
    */
   onAttached?: () => void;
+  /**
+   * The last `keep_nick_changed` the session heard. The pane reads its rows when
+   * it opens, so without this a switch moved on another device would stay drawn
+   * as it was until the page was left and re-opened — and the write here is
+   * idempotent, so a stale box is one click away from undoing a real change.
+   */
+  keepNick?: { slug: string; keepNick: boolean };
 }
 
 /**
@@ -56,7 +64,7 @@ interface Props {
  * already up and never reconnects. The screen says so where it matters instead of
  * pretending the two are the same write.
  */
-export function NetworkPane({ server, token, networks, onAttached }: Props) {
+export function NetworkPane({ server, token, networks, onAttached, keepNick }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
   const [rows, setRows] = useState<NetworkRow[] | null>(null);
@@ -86,6 +94,11 @@ export function NetworkPane({ server, token, networks, onAttached }: Props) {
       })
       .catch((why: unknown) => setError(String(why)));
   }, [server, token, slug]);
+
+  useEffect(() => {
+    if (!keepNick) return;
+    setRows((current) => (current === null ? null : applyKeepNick(current, keepNick)));
+  }, [keepNick]);
 
   useEffect(() => {
     setError(null);

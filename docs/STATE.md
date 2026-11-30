@@ -11,7 +11,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/irc` |
 | toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
-| tests | **86 Rust** test functions run by `cargo test` (80 core + 6 CLI; the twenty-seven live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 113), **534 UI** cases in 57 files — all three are what §9's commands print |
+| tests | **86 Rust** test functions run by `cargo test` (80 core + 6 CLI; the twenty-seven live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 113), **539 UI** cases in 57 files — all three are what §9's commands print |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -81,6 +81,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `umode` is a push on the user topic, `{network_id, modes}`; the server turns it into `MODE own_nick …` and the answer is `umode_changed {network_id, modes: [letters]}` — the event names the network by id, never by slug | `tests/live_umode.rs`: `+i` sets, `-i` clears, both confirmed by the push | `command.rs::Umode`, `live.ts` | `live_umode.rs` |
 | `who` is `{network_id, channel}` — the key stays `channel` even when the value is a nick/host mask, because that is the frame `pushWho` has always built (#221) — and the answer is `who_reply {network, target, users:[{nick, user, host, server, modes, hops, realname, channel}]}`, ephemeral on the user topic | `tests/live_who.rs`: a `/who` about the account's own nick answered one row with all eight fields | `command.rs::Who`, `live.ts` (fold), `systemLine.ts` (one row per member) | `live_who.rs`, `live.test.ts`, `systemLine.test.ts` |
 | `names` is `{network_id, channel}` on the **user** topic — not a channel push: the modal it feeds is network-scoped — and the answer is one ephemeral `names_reply {network, channel, members:[member/1]}` whose rows are the same `{nick, modes, gender}` as `members_seeded`. `members` is the **whole** roster, so the client replaces what it had instead of merging; `modes` are the 353's **seals** (`@`, `+`, `%`), never MODE letters | `tests/live_names.rs`: `#tazzina` came back `{nick: "tazzina", modes: ["@"], gender: null}` — the account is op in its own channel, and `network` is the slug while the verb takes the id | `command.rs::Names`, `live.ts` (`names_reply` → `membersFrom`), `App.tsx` (`/names`), `NamesDialog.tsx` («Chiedi al server») | `live_names.rs`, `namesReply.test.ts`, `command::tests` |
+| `window_invite_declined` is `{network, channel}` and **nothing else**: no `state`, no `inviter`, and no per-channel twin. The absence is the contract (#976) — a declined invite lands in no window state, so the client removes the row rather than greying it, and a window that already joined is not an invite and stays. It is broadcast on the user topic like `window_invited`, because an `:invited` window is per-session and a refusal taken on one device has to reach the others | read from `lib/grappa/session/wire.ex` (`window_invite_declined_payload/0`, with the comment that spells out why `state` is absent) and from `protocol.md`; not measured on a socket — nothing on this box declines an invite from a second device | `event.rs` (`window_invite_declined` classified), `live.ts` (the `invited` window is removed) | `netState.test.ts`, `event.rs::tests` |
 | `lusers` is `{network_id}` plus the **optional** `mask` and `server` of `/LUSERS <mask> [<server>]` (a server with no mask is refused upstream, so it is never sent alone); the answer is `lusers_bundle` with twelve integer-or-nil fields, broadcast on the user topic and also emitted unsolicited at connect | `tests/live_lusers.rs`: `network` comes back as the **slug** while the verb takes the id, and the counts are numbers | `command.rs::Lusers`, `live.ts` (numeric-only fold), `systemLine.ts` (three rows) | `live_lusers.rs`, `live.test.ts`, `systemLine.test.ts` |
 | `open_query_window` and `close_query_window` are both `{network_id, target_nick}` on the user topic, answered `{:reply, :ok}`, and **each is followed by a fresh `query_windows_list`** — the server's own list is what every client draws | `tests/live_query.rs`: after the open the list carries the nick, after the close it does not | `command.rs::OpenQuery`/`CloseQuery`, `slash.ts::/close`, `thread.ts::markClosed` | `live_query.rs`, `slash.test.ts`, `windowMenu.test.ts` |
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
@@ -797,8 +798,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    control line, and your own PART row takes the window out of the list (there is no user-topic
    event for it — grappa only drops the channel from `/boot.channels`, §4.21). Live `window_counts`,
    `read_cursor_set` and `members_seeded` are folded too, a refused verb leaves a row, and
-   `web_session_severed` returns to the door. *Left*: a button on an invite banner, `/names` on
-   demand.
+   `web_session_severed` returns to the door; `/names` asks the server and replaces the roster
+   (`names_reply`, §3), and a refusal taken on another device (`window_invite_declined`) takes
+   the `invited` window out of the list. *Left*: a button on an invite banner — the two answers
+   exist as `/join` and `/decline`, not as buttons.
 6. **Media.** `POST /api/uploads`, `infer` on the bytes, thumbnails with `image`, `<media://>`
    cache with Range. *Done when*: pasting an image uploads it, posts the link, and the preview
    renders from local cache with no reload. **In progress**: paperclip and paste upload
@@ -852,7 +855,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 86 tests: 80 core + 6 CLI; the twenty-seven live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 534 UI cases, 57 files
+npm --prefix ui test                         # 539 UI cases, 57 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch

@@ -107,6 +107,24 @@ export function mergeCredential(row: NetworkRow, credential: Credential): Networ
   };
 }
 
+/**
+ * A `keep_nick_changed` folded onto the rows the pane already read (#2656).
+ *
+ * The pane opens on `GET /networks`, so a switch moved on another device would
+ * stay drawn as it was until the page was left and re-opened — and the write is
+ * idempotent, which makes a stale box one click away from undoing a real change.
+ * The payload names the network twice (`network_id` and `network_slug`); the
+ * slug is the path these rows are keyed by, so that is what is matched.
+ */
+export function applyKeepNick(
+  rows: NetworkRow[],
+  changed: { slug: string; keepNick: boolean },
+): NetworkRow[] {
+  return rows.map((row) =>
+    row.slug === changed.slug ? { ...row, keep_nick: changed.keepNick } : row,
+  );
+}
+
 /** `connected` / `parked`, or `null` for the server-internal `failed` and blanks. */
 export function knownState(row: NetworkRow | null): 'connected' | 'parked' | null {
   if (row?.connection_state === 'connected') return 'connected';

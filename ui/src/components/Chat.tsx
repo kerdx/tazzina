@@ -118,6 +118,11 @@ interface Props {
    */
   onAttached: () => void;
   /**
+   * The last `keep_nick_changed` the session heard: a switch moved on another
+   * device, which the settings pane draws without re-reading the network.
+   */
+  keepNick?: { slug: string; keepNick: boolean };
+  /**
    * The DCC offers the server is holding, keyed by the window they belong to:
    * an offer sits *in* a window and never makes one (§4b).
    */
@@ -168,6 +173,7 @@ export function Chat({
   focus,
   onAskTopic,
   onAttached,
+  keepNick,
   offers,
 }: Props) {
   const tr = useT();
@@ -485,6 +491,7 @@ export function Chat({
           onAliasesSet={onAliasesSet}
           session={token ? { server: identity.server, token } : undefined}
           onAttached={onAttached}
+          keepNick={keepNick}
         />
       )}
     </div>

@@ -56,6 +56,11 @@ interface Props {
   session?: { server: string; token: string };
   /** A network was attached: the app has to re-read `/boot` to see it. */
   onAttached?: () => void;
+  /**
+   * The last `keep_nick_changed`, straight off the socket: the checkbox follows
+   * it so a switch moved on another device does not look untouched here.
+   */
+  keepNick?: { slug: string; keepNick: boolean };
 }
 
 /**
@@ -84,6 +89,7 @@ export function SettingsDialog({
   onAliasesSet,
   session,
   onAttached,
+  keepNick,
 }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
@@ -220,6 +226,7 @@ export function SettingsDialog({
                       token={session.token}
                       networks={watchNetworks}
                       onAttached={onAttached}
+                      keepNick={keepNick}
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.network.away')}</p>
