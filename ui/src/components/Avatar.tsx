@@ -1,7 +1,14 @@
 /**
- * Telegram's avatar grammar: a curated pair of gradient stops per identity
- * (not a hash into 360 hues, which produces muddy olive and neon pink), a
- * squircle for windows and a circle for people.
+ * The tile that stands for a window or a nick.
+ *
+ * One grammar for both: two characters on a flat ground taken from the tokens,
+ * a squircle for a window and a circle for a person. Shape is the whole
+ * difference — colour said nothing a name does not already say, and eight
+ * gradients over twenty rows is a list that reads as a palette instead of as
+ * text.
+ *
+ * The gradient pairs survive for the one place where a hue still identifies
+ * somebody without a name next to it: `authorColor`, for a nick in the thread.
  */
 const PAIRS: [string, string][] = [
   ['#e17076', '#c14a5a'], // red
@@ -43,7 +50,6 @@ interface Props {
 }
 
 export function Avatar({ name, size = 54, presence = null, className = '' }: Props) {
-  const [from, to] = pairFor(name);
   const isWindow = /^[#&]/.test(name);
   return (
     <span
@@ -53,12 +59,6 @@ export function Avatar({ name, size = 54, presence = null, className = '' }: Pro
         height: size,
         fontSize: Math.round(size * 0.34),
         borderRadius: isWindow ? '34%' : '50%',
-        // A channel is a place, not an identity: a hue identifies nobody there,
-        // and eight gradients over twenty channels is a rainbow fighting the
-        // accent on the row that is open. The tile is flat and inked with tokens
-        // (`.avatar-window`); a person keeps the gradient, because two people who
-        // look alike are two people confused.
-        backgroundImage: isWindow ? undefined : `linear-gradient(145deg, ${from}, ${to})`,
       }}
       aria-hidden="true"
     >

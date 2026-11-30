@@ -87,9 +87,10 @@
 }
 
 /* Presence and avatars sit on glass in one skin and on paper in the other; the
- * ring is what keeps them readable in both. */
+ * ring is what keeps them readable in both. No inner shading any more: it was
+ * there to deepen a gradient, and there are no gradients left under an avatar. */
 .avatar {
-  box-shadow: inset 0 0 0 1px var(--avatar-ring), inset 0 -8px 14px -8px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 0 1px var(--avatar-ring);
 }
 
 /* ----------------------------------------------------------------- the glass */
