@@ -291,6 +291,40 @@ export const uploadTtl = (server: string, token: string, seconds?: number | null
     ...(seconds === undefined ? {} : { upload_ttl_seconds: seconds }),
   });
 
+/**
+ * One per-key setting of `/me/settings/*`, read or written.
+ *
+ * Six doors with one envelope (`{<field>: value}`): the ban mask, the auto-away
+ * debounce / reason, the away nick suffix, the remembered quit/part reason, and
+ * the notification map. `value` absent reads; `null` is a real value at four of
+ * them («no preference»), which is why it is not the same as omitting it.
+ */
+export type SettingName =
+  | 'ban_mask_form'
+  | 'auto_away_debounce'
+  | 'auto_away_reason'
+  | 'away_nick_suffix'
+  | 'quit_part_reason'
+  | 'notification_prefs';
+
+export const setting = <T>(server: string, token: string, name: SettingName, value?: unknown) =>
+  call<T>('prefs', {
+    server,
+    token,
+    kind: 'setting',
+    setting: name,
+    ...(value === undefined ? {} : { value }),
+  });
+
+/** `POST /me/settings/command-counts` — count one verb and take the map back. */
+export const commandCount = (server: string, token: string, verb: string) =>
+  call<{ command_counts: Record<string, number> }>('prefs', {
+    server,
+    token,
+    kind: 'command_count',
+    verb,
+  });
+
 /** `GET/PUT /me/settings/show-peer-profiles` — takes effect at the next respawn. */
 export const peerProfiles = (server: string, token: string, enabled?: boolean) =>
   call<ShowPeerProfiles>('prefs', {

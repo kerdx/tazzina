@@ -137,6 +137,85 @@ pub enum LoginStep {
     Totp { challenge_token: String },
 }
 
+/// One per-key setting of `/me/settings/*`, with both of its spellings.
+///
+/// The path spells the key with dashes and the body spells it with underscores,
+/// so each variant carries both: a client that derives one from the other writes
+/// nothing and is told `200`, which is the failure this type exists to make
+/// impossible.
+///
+/// `NotificationPrefs` is the odd one out — a nine-key map (five booleans, two
+/// whitelists, one mute map, one sound name) rather than a scalar — but it rides
+/// the same envelope, so it rides the same door.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    /// `nick` | `host` | `user_host`: what `/kb` and the member menu build.
+    BanMaskForm,
+    /// `null` = no preference, `0` = off, else seconds (1…86 400).
+    AutoAwayDebounce,
+    /// What the bouncer says when IT marks the subject away.
+    AutoAwayReason,
+    /// Appended to the nick while that away is held (`<nick>-away`).
+    AwayNickSuffix,
+    /// The remembered QUIT/PART message; `""` and `null` both clear it.
+    QuitPartReason,
+    /// The nine-key notification map (`UserSettings.notification_prefs/0`).
+    NotificationPrefs,
+}
+
+impl Setting {
+    pub fn path(self) -> &'static str {
+        match self {
+            Setting::BanMaskForm => "/me/settings/ban-mask-form",
+            Setting::AutoAwayDebounce => "/me/settings/auto-away-debounce-seconds",
+            Setting::AutoAwayReason => "/me/settings/auto-away-reason",
+            Setting::AwayNickSuffix => "/me/settings/away-nick-suffix",
+            Setting::QuitPartReason => "/me/settings/quit-part-reason",
+            Setting::NotificationPrefs => "/me/settings/notification-prefs",
+        }
+    }
+
+    pub fn field(self) -> &'static str {
+        match self {
+            Setting::BanMaskForm => "ban_mask_form",
+            Setting::AutoAwayDebounce => "auto_away_debounce_seconds",
+            Setting::AutoAwayReason => "auto_away_reason",
+            Setting::AwayNickSuffix => "away_nick_suffix",
+            Setting::QuitPartReason => "quit_part_reason",
+            Setting::NotificationPrefs => "notification_prefs",
+        }
+    }
+
+    /// The name a shell's control line uses, so the two shells spell one word.
+    pub fn name(self) -> &'static str {
+        match self {
+            Setting::BanMaskForm => "ban_mask_form",
+            Setting::AutoAwayDebounce => "auto_away_debounce",
+            Setting::AutoAwayReason => "auto_away_reason",
+            Setting::AwayNickSuffix => "away_nick_suffix",
+            Setting::QuitPartReason => "quit_part_reason",
+            Setting::NotificationPrefs => "notification_prefs",
+        }
+    }
+
+    /// The setting a control line names, or `None` for a word this core has not
+    /// heard — a shell answers that, it does not guess a key.
+    pub fn from_name(name: &str) -> Option<Setting> {
+        Some(match name {
+            "ban_mask_form" => Setting::BanMaskForm,
+            "auto_away_debounce" => Setting::AutoAwayDebounce,
+            "auto_away_reason" => Setting::AutoAwayReason,
+            "away_nick_suffix" => Setting::AwayNickSuffix,
+            "quit_part_reason" => Setting::QuitPartReason,
+            "notification_prefs" => Setting::NotificationPrefs,
+            _ => return None,
+        })
+    }
+}
+
+/// The three words `ban-mask-form` accepts.
+pub const BAN_MASK_FORMS: &[&str] = &["nick", "host", "user_host"];
+
 /// The answer of `POST /api/uploads`. The `url` carries the server's own
 /// public origin, which is not necessarily the address the reader typed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1407,6 +1486,39 @@ impl Rest {
             )
             .await?;
         Ok(serde_json::from_value(value)?)
+    }
+
+    /// One of the per-key settings whose answer is `{<field>: value}`.
+    ///
+    /// Six doors with one shape: read, write, answer the stored value. They are
+    /// named by their path **and** by the field they answer with, because those
+    /// differ in spelling (`auto-away-debounce-seconds` on the path,
+    /// `auto_away_debounce_seconds` in the body) and a client that guessed one
+    /// from the other would write nothing and be told `200`.
+    pub async fn setting(&self, which: Setting) -> Result<Value, RestError> {
+        self.get_value(which.path()).await
+    }
+
+    /// `PUT` the same door: body `{<field>: value}`, answer the stored value.
+    ///
+    /// Wrapped, not bare, so an empty string and a malformed body stay different
+    /// events (the same reason `display-prefs` wraps its map). `null` is a real
+    /// value at four of these doors — «no preference» — and is passed through.
+    pub async fn setting_set(&self, which: Setting, value: Value) -> Result<Value, RestError> {
+        let body = serde_json::json!({ which.field(): value });
+        self.put_value(which.path(), body).await
+    }
+
+    /// `POST /me/settings/command-counts` — count one use of one verb, and take
+    /// the whole map back.
+    ///
+    /// The body is `{"verb": "whois"}`; the answer is
+    /// `{command_counts: {verb: count}}`, which is the map a composer orders its
+    /// menu by. Nothing broadcasts a change: another device reads the counts at
+    /// its next join of the user topic.
+    pub async fn command_count(&self, verb: &str) -> Result<Value, RestError> {
+        self.post_value("/me/settings/command-counts", serde_json::json!({ "verb": verb }))
+            .await
     }
 
     /// `GET /me/settings/display-prefs` — the eight display keys, plus whether

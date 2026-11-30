@@ -12,11 +12,15 @@ import {
   timeFormatOf,
 } from '../displayPrefs';
 import type { DisplayPrefs } from '../displayPrefs';
+import type { NetworkRef } from '../boot';
+import { ServerSettings } from './ServerSettings';
 import './network.css';
 
 interface Props {
   server: string;
   token: string;
+  /** `/boot`'s networks, for the mute composer's network picker. */
+  networks?: NetworkRef[];
   /**
    * The local half of `strip_formatting`, as a way to move it. The server's key
    * and this client's `display.format` are one decision with two keepers, so the
@@ -48,7 +52,7 @@ const TTL_LADDER: { seconds: number | null; label: Key }[] = [
   { seconds: 2_592_000, label: 'shell.prefs.ttl.month' },
 ];
 
-export function PrefsPane({ server, token, onStripLocal }: Props) {
+export function PrefsPane({ server, token, networks, onStripLocal }: Props) {
   const tr = useT();
   const [ttl, setTtl] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -324,6 +328,12 @@ export function PrefsPane({ server, token, onStripLocal }: Props) {
           </p>
         </>
       )}
+
+      {/* The server's own behaviour — leave message, away, ban mask, push rules
+          — is a different screen from the app's look, and it is the one place a
+          reader can reach it. */}
+      <h4 className="network-title">{tr('shell.server.notify.title')}</h4>
+      <ServerSettings server={server} token={token} networks={networks} />
 
       {saved !== null && <span className="perform-saved">{tr(saved)}</span>}
     </div>

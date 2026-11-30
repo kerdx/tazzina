@@ -327,9 +327,40 @@ async fn prefs(Json(args): Json<PrefsArgs>) -> Result<Json<Value>, Failure> {
             .map_err(Failure::rest)?;
             serde_json::to_value(answer)
         }
+        // The six per-key doors of `/me/settings/*` that answer
+        // `{<field>: value}`: one arm, because the shape is the same and only the
+        // path/field spelling differs (`rest::Setting` carries both).
+        "setting" => {
+            let name = args
+                .setting
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("a setting needs a `setting` name".into()))?;
+            let which = tazzina_core::rest::Setting::from_name(name).ok_or_else(|| {
+                Failure::blunt(format!(
+                    "unknown setting `{name}`: ban_mask_form, auto_away_debounce, auto_away_reason, \
+                     away_nick_suffix, quit_part_reason or notification_prefs"
+                ))
+            })?;
+            let answer = match args.value {
+                None => rest.setting(which).await,
+                Some(value) => rest.setting_set(which, value).await,
+            }
+            .map_err(Failure::rest)?;
+            Ok(answer)
+        }
+        // `POST /me/settings/command-counts` — a different verb and a different
+        // answer (`{command_counts: {verb: n}}`), so a different arm.
+        "command_count" => {
+            let verb = args
+                .verb
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("a command_count needs a `verb`".into()))?;
+            let answer = rest.command_count(verb).await.map_err(Failure::rest)?;
+            Ok(answer)
+        }
         other => {
             return Err(Failure::blunt(format!(
-                "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm or display_prefs"
+                "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm, display_prefs, setting or command_count"
             )))
         }
     }
@@ -353,6 +384,15 @@ struct PrefsArgs {
     /// The whole display map: absent reads, present replaces it (full-map PUT).
     #[serde(default)]
     display_prefs: Option<tazzina_core::rest::DisplayPrefs>,
+    /// `kind: "setting"` — which per-key setting of `/me/settings/*`.
+    #[serde(default)]
+    setting: Option<String>,
+    /// The value to write; absent reads. `null` is a real value at some keys.
+    #[serde(default)]
+    value: Option<Value>,
+    /// `kind: "command_count"` — the verb whose use is being counted.
+    #[serde(default)]
+    verb: Option<String>,
 }
 
 /// `GET /networks` — the rows the settings screen opens on: identity, profile,

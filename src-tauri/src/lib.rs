@@ -569,6 +569,9 @@ async fn aliases(
 /// one writes; for the TTL an absent key reads, `null` clears back to the host's
 /// default and a number pins it — so that field is a raw `Value` here and not an
 /// `Option<u32>`, because «absent» and «null» are different requests.
+// One argument per kind's payload, because a command's shape is its JS call: the
+// `kind` decides which of them is read, and the others stay absent.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command(rename_all = "snake_case")]
 async fn prefs(
     server: String,
@@ -578,6 +581,9 @@ async fn prefs(
     show_peer_profiles: Option<bool>,
     upload_confirm_enabled: Option<bool>,
     display_prefs: Option<tazzina_core::rest::DisplayPrefs>,
+    setting: Option<String>,
+    value: Option<Value>,
+    verb: Option<String>,
 ) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
     match kind.as_str() {
@@ -620,8 +626,34 @@ async fn prefs(
             .map_err(|error| error.detail())?;
             serde_json::to_value(answer).map_err(|error| error.to_string())
         }
+        // The six per-key doors of `/me/settings/*`, one arm: the shape is the
+        // same and only the path/field spelling differs (`rest::Setting` has
+        // both, so a shell cannot derive one from the other).
+        "setting" => {
+            let name = setting.ok_or("a setting needs a `setting` name")?;
+            let which = tazzina_core::rest::Setting::from_name(&name).ok_or_else(|| {
+                format!(
+                    "unknown setting `{name}`: ban_mask_form, auto_away_debounce, auto_away_reason, \
+                     away_nick_suffix, quit_part_reason or notification_prefs"
+                )
+            })?;
+            let answer = match value {
+                None => rest.setting(which).await,
+                Some(value) => rest.setting_set(which, value).await,
+            }
+            .map_err(|error| error.detail())?;
+            Ok(answer)
+        }
+        // `POST /me/settings/command-counts`: a different verb, a different
+        // answer (`{command_counts: {verb: n}}`).
+        "command_count" => {
+            let verb = verb.ok_or("a command_count needs a `verb`")?;
+            rest.command_count(&verb)
+                .await
+                .map_err(|error| error.detail())
+        }
         other => Err(format!(
-            "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm or display_prefs"
+            "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm, display_prefs, setting or command_count"
         )),
     }
 }

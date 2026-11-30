@@ -8,6 +8,7 @@ import {
   history as fetchHistory,
   peerAvatar as fetchPeerAvatar,
   displayPrefs as fetchDisplayPrefs,
+  commandCount,
   messageCount as fetchMessageCount,
   notice as sendNotice,
   logout,
@@ -1457,6 +1458,18 @@ export function App() {
         channel: window.name,
         nick: selfNick(),
       });
+      // `/me/settings/command-counts` (#2584): one use, one count, and the answer
+      // is the whole map — which this shell keeps only to order its completion,
+      // so the write is fire-and-forget and a failure is silence. A line the
+      // parser did not understand is not a use of anything.
+      if (parsed.kind !== 'notice' && expanded.line.startsWith('/')) {
+        const verb = expanded.line.slice(1).split(/\s/, 1)[0]?.toLowerCase() ?? '';
+        if (verb !== '') {
+          void commandCount(stage.identity.server, stage.token ?? '', verb).catch(() => {
+            /* a count nobody reads is not a reason to fail a command */
+          });
+        }
+      }
 
       if (parsed.kind === 'notice') {
         say(window, parsed.body);

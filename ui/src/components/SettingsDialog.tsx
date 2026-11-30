@@ -273,6 +273,7 @@ export function SettingsDialog({
                       // `strip_formatting` has a local twin: the pane writes
                       // both, so the thread follows the switch before the server
                       // answers anything.
+                      networks={watchNetworks}
                       onStripLocal={onStrip}
                     />
                   ) : (
