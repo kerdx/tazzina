@@ -1,3 +1,4 @@
+import { mircPlainText } from './mirc';
 import type { Message } from './types';
 
 /**
@@ -12,7 +13,8 @@ import type { Message } from './types';
  * asked for. Same reasoning the reference client applies to `copyMessageRow`.
  */
 export function rowText(message: Message): string {
-  const said = (message.body ?? '').trim();
+  // The clipboard wants the words, not the control bytes somebody's client sent.
+  const said = mircPlainText(message.body ?? '').trim();
   // An attachment-only row still has something to copy: its name.
   const body = said !== '' ? said : (message.attachment?.name ?? '').trim();
   if (body === '') return '';

@@ -39,6 +39,13 @@ describe('quoteOf', () => {
     expect(quoteOf(said('   '))).toBe(null);
   });
 
+  it('quotes the words, never the control bytes somebody sent', () => {
+    // `\x02` bold and `\x034` red cannot travel into the reader's own line.
+    expect(quoteOf(said('\x02forte\x02 e \x034rosso'))).toBe(
+      `<pippo> forte e rosso${REPLY_QUOTE_TAIL}`,
+    );
+  });
+
   it('quotes a row with no author without inventing a head', () => {
     expect(quoteOf(said('nota', ''))).toBe(`nota${REPLY_QUOTE_TAIL}`);
   });

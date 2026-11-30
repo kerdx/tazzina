@@ -36,6 +36,7 @@ describe('readDisplay', () => {
       layout: 'tabs',
       density: 'normal',
       type: 'normal',
+      format: 'render',
       notify: true,
       startup: 'default',
     });
@@ -47,6 +48,7 @@ describe('readDisplay', () => {
       layout: 'tabs',
       density: 'normal',
       type: 'normal',
+      format: 'render',
       notify: false,
       startup: 'default',
     });
@@ -83,6 +85,7 @@ describe('readDisplay', () => {
       layout: 'grouped',
       density: 'compact',
       type: 'xlarge',
+      format: 'strip',
       notify: false,
       startup: 'last',
     } as const;

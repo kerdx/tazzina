@@ -25,6 +25,11 @@ describe('rowText', () => {
     ).toBe('pippo: foto.png');
   });
 
+  it('copies the words, not the control bytes', () => {
+    // What somebody's client sent stays on the wire: the clipboard is for words.
+    expect(rowText(row('\x02forte\x02 e \x034rosso'))).toBe('pippo: forte e rosso');
+  });
+
   it('leaves a system row unattributed, and an empty row empty', () => {
     // The client wrote it: there is nobody to attribute it to.
     expect(rowText(row('pippo è entrato', '', { kind: 'system' }))).toBe('pippo è entrato');

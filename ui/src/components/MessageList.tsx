@@ -24,6 +24,8 @@ interface Props {
   onReply: (message: Message) => void;
   /** A `#channel` in the body was right-clicked: where to open the menu. */
   onChannel?: (name: string, at: { x: number; y: number }) => void;
+  /** «Togli la formattazione»: the codes are stripped, the styles are not drawn. */
+  strip?: boolean;
 }
 
 /**
@@ -50,6 +52,7 @@ export function MessageList({
   hasOlder = true,
   onLoadOlder,
   onReply,
+  strip = false,
   onChannel,
 }: Props) {
   const tr = useT();
@@ -189,6 +192,7 @@ export function MessageList({
                     onReply={onReply}
                     onChannel={onChannel}
                     onMenu={setMenu}
+                    strip={strip}
                   />
                 )}
               </div>
@@ -229,11 +233,14 @@ const Row = memo(function Row({
   onReply,
   onChannel,
   onMenu,
+  strip,
 }: {
   message: Message;
   grouped: boolean;
   onReply: (message: Message) => void;
   onChannel?: (name: string, at: { x: number; y: number }) => void;
+  /** «Togli la formattazione», handed down to the body's renderer. */
+  strip?: boolean;
   /** Right-clicking a row asks the thread for its menu, with the row's own node. */
   onMenu: (pick: { message: Message; at: { x: number; y: number }; row: HTMLElement | null }) => void;
 }) {
@@ -283,7 +290,7 @@ const Row = memo(function Row({
 
         {message.body && message.body !== attachment?.name && (
           <p className="bubble-text">
-            <RichText text={message.body} onChannel={onChannel} />
+            <RichText text={message.body} onChannel={onChannel} strip={strip} />
           </p>
         )}
 

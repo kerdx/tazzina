@@ -27,7 +27,8 @@ export type PreferenceId =
   | 'ignores'
   | 'perform'
   | 'vhost'
-  | 'aliases';
+  | 'aliases'
+  | 'format';
 export type PreferenceGroupId =
   | 'look'
   | 'list'
@@ -87,7 +88,8 @@ export interface Preference {
     | 'ignores'
     | 'perform'
     | 'vhost'
-    | 'aliases';
+    | 'aliases'
+  | 'format';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -130,6 +132,19 @@ export const PREFERENCES: Preference[] = [
       { value: 'normal', label: 'shell.type.normal.label', hint: 'shell.type.normal.hint' },
       { value: 'large', label: 'shell.type.large.label', hint: 'shell.type.large.hint' },
       { value: 'xlarge', label: 'shell.type.xlarge.label', hint: 'shell.type.xlarge.hint' },
+    ],
+  },
+  {
+    // Beside the type size, because both are about what a body looks like.
+    id: 'format',
+    group: 'look',
+    kind: 'choice',
+    label: 'shell.format.title',
+    note: 'shell.format.note',
+    icon: 'text',
+    choices: [
+      { value: 'render', label: 'shell.format.render.label', hint: 'shell.format.render.hint' },
+      { value: 'strip', label: 'shell.format.strip.label', hint: 'shell.format.strip.hint' },
     ],
   },
   {

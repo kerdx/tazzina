@@ -366,6 +366,7 @@ export function Chat({
             messages={activeRows}
             note={note}
             theme={theme}
+            strip={display.format === 'strip'}
             onSend={(body) => onSend(active, body)}
             onUploadFile={(file) => onUploadFile(active, file)}
             loadingOlder={loadingOlder === active.id}

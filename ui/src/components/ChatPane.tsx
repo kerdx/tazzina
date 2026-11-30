@@ -36,6 +36,8 @@ interface Props {
   messages: Message[];
   note: string;
   theme: Theme;
+  /** «Togli la formattazione»: the codes are stripped, the styles are not drawn. */
+  strip: boolean;
   onSend: (body: string) => void;
   /** Upload a picked or pasted file, then post its link in this window. */
   onUploadFile: (file: File) => void;
@@ -61,6 +63,7 @@ export function ChatPane({
   messages,
   note,
   theme,
+  strip,
   onSend,
   onUploadFile,
   loadingOlder = false,
@@ -222,7 +225,7 @@ export function ChatPane({
                 {window.topic ? (
                   <>
                     {' · '}
-                    <RichText text={window.topic} onChannel={onChannel} />
+                    <RichText text={window.topic} onChannel={onChannel} strip={strip} />
                   </>
                 ) : null}
               </>
@@ -346,6 +349,7 @@ export function ChatPane({
         unread={window.unread}
         note={note}
         theme={theme}
+        strip={strip}
         loadingOlder={loadingOlder}
         hasOlder={hasOlder && search === null}
         onLoadOlder={onLoadOlder}

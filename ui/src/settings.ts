@@ -14,6 +14,8 @@ export type Order = 'activity' | 'alpha';
 export type Layout = 'tabs' | 'grouped';
 export type Density = 'compact' | 'normal' | 'roomy';
 export type TypeSize = 'normal' | 'large' | 'xlarge';
+/** What a body's mIRC codes do: drawn, or stripped down to their words. */
+export type Format = 'render' | 'strip';
 /** Which saved server the door points at when the app opens. */
 export type Startup = 'default' | 'last';
 
@@ -34,6 +36,14 @@ export interface Display {
    * preference, it is a bug with a switch.
    */
   type: TypeSize;
+  /**
+   * What the mIRC codes in a body do.
+   *
+   * `render` draws them (bold, colours, the lot) because that is what the sender
+   * chose; `strip` removes the codes and keeps the words, for a reader who finds
+   * other people's colours louder than their sentences.
+   */
+  format: Format;
   /**
    * Desktop notifications on a mention.
    *
@@ -62,6 +72,7 @@ export const DEFAULT_DISPLAY: Display = {
   layout: 'tabs',
   density: 'normal',
   type: 'normal',
+  format: 'render',
   notify: true,
   startup: 'default',
 };
@@ -73,6 +84,7 @@ const LAYOUTS: Layout[] = ['tabs', 'grouped'];
 const DENSITIES: Density[] = ['compact', 'normal', 'roomy'];
 const TYPE_SIZES: TypeSize[] = ['normal', 'large', 'xlarge'];
 const STARTUPS: Startup[] = ['default', 'last'];
+const FORMATS: Format[] = ['render', 'strip'];
 
 /**
  * Read the stored choice, tolerating everything: a missing key, a hand-edited
@@ -97,6 +109,9 @@ export function readDisplay(stored: string | null): Display {
     density: DENSITIES.includes(record.density as Density)
       ? (record.density as Density)
       : DEFAULT_DISPLAY.density,
+    format: FORMATS.includes(record.format as Format)
+      ? (record.format as Format)
+      : DEFAULT_DISPLAY.format,
     type: TYPE_SIZES.includes(record.type as TypeSize)
       ? (record.type as TypeSize)
       : DEFAULT_DISPLAY.type,
@@ -140,6 +155,17 @@ export const TYPE_COPY: Record<TypeSize, { label: Key; hint: Key }> = {
   normal: { label: 'shell.type.normal.label', hint: 'shell.type.normal.hint' },
   large: { label: 'shell.type.large.label', hint: 'shell.type.large.hint' },
   xlarge: { label: 'shell.type.xlarge.label', hint: 'shell.type.xlarge.hint' },
+};
+
+/**
+ * The two readings of a body's mIRC codes.
+ *
+ * `render` is the default because it is what the sender chose; `strip` exists
+ * because someone else's colours are not the reader's palette.
+ */
+export const FORMAT_COPY: Record<Format, { label: Key; hint: Key }> = {
+  render: { label: 'shell.format.render.label', hint: 'shell.format.render.hint' },
+  strip: { label: 'shell.format.strip.label', hint: 'shell.format.strip.hint' },
 };
 
 /** The two attributes the root carries. The numbers they select live in `tokens.css`. */
