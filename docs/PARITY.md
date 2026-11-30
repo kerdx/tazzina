@@ -134,7 +134,7 @@ webview cannot send a line it composed itself.
 | `keep_nick_changed` | user; the per-network keepnick value (§4n) | dropped | no switch to reflect | S |
 | `kicked` | user; `:kicked` with `by` + reason | classified, dropped | an own kick leaves the window open and writable | S |
 | `links_bundle` | requester; `/LINKS` answer | dropped; no `/links` command | `/links` is unreachable | S |
-| `lusers_bundle` | user; `/LUSERS`, also emitted unsolicited at connect (§4) | dropped | `/lusers` is unreachable | S |
+| `lusers_bundle` | user; `/LUSERS`, also emitted unsolicited at connect (§4) | folded by `live.ts` into three rows — `utenti · invisibili · canali`, `server · operatori`, `locali/globali + client e server locali · connessioni sconosciute` — with an em dash for the optional 253 field; `/lusers [maschera [server]]` | a snapshot that arrives at connect without a `/lusers` has nowhere to land: it needs a `lastVerb` to be drawn | S |
 | `members_seeded` | channel; pre-sorted member list on 366 (§9) | dropped | the rail is seeded once at session start and never corrected by NAMES | S |
 | `mentions_bundle` | user; away digest, `id`+`dm_with` (§5g), `truncated` (§5j) | dropped | no digest and no marker that one was truncated | M |
 | `message` | channel; a scrollback row, `dm_with` from v36 (§5h) | the only kind `live.ts` acts on: appends `privmsg`/`action`, and maintains members from `join`/`part`/`quit`/`kick`/`mode`, topic from `topic` | only rows for a window already open are kept; DMs and `$server` are never joined, so their rows never arrive | M |
@@ -160,7 +160,7 @@ webview cannot send a line it composed itself.
 | `topic_changed` | channel; the channel topic changed | classified, dropped; the header is fed by the `:topic` row instead | the event that exists for exactly this is unused | S |
 | `umode_changed` | user; our own modes | dropped | as above | S |
 | `web_session_severed` | user; the flood ladder severed this bearer (§6) | dropped | the socket closes and the app treats it as a network blip, not a re-auth | S |
-| `who_reply` | requester; `/WHO` answer | dropped | `/who` is unreachable | S |
+| `who_reply` | requester; `/WHO` answer | folded by `live.ts` into one row per member — `nick (modi) · user@host · server · (realname) · canale` — plus `nessuno corrisponde` for an empty roster; `/who [canale｜maschera]` | the roster is a set of rows, not the dismissable table cic draws: no sorting, no column widths | S |
 | `whois_avatar_ready` | user; a peer avatar finished caching, with its route | classified, dropped; `Avatar.tsx` draws a monogram | the route is discarded, so a cached avatar is never shown | S |
 | `whois_bundle` | requester; `/WHOIS` answer | dropped | no `/whois` in the app or the CLI | M |
 | `whowas_bundle` | requester; `/WHOWAS` answer | folded by `live.ts` into one row: `nick!user@host · (realname) · uscito <when>`, or `nessun ricordo su questo server` when `not_found` | a history of several entries is not asked for: the verb answers with the last one only | S |
@@ -282,7 +282,7 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 | WHOIS as a card in the thread | `WhoisCard.tsx` | done: `Command::Whois` → `whois_bundle` folded by `live.ts` → a card in the thread where the question was asked (`components/WhoisCard.tsx`), §4 | have |
 | WHOWAS | `WhowasCard.tsx` | done: `Command::Whowas` → `whowas_bundle` folded by `live.ts` → one row where the question was asked (`/whowas <nick>`) | have |
 | Ban list window | `BanlistModal.tsx` | done: `Command::Banlist` → `banlist_bundle` → one row per mask, `#canale · maschera (da chi)`, and a row that says `elenco vuoto`; `/banlist [lettera]` | have |
-| WHO / LUSERS / USERS | `WhoModal.tsx`, `LusersCard.tsx` | nothing | later, S each |
+| WHO / LUSERS / USERS | `WhoModal.tsx`, `LusersCard.tsx` | done, both as rows where the question was asked: `Command::Who` → `who_reply` → one row per member (`/who [canale｜maschera]`, the field keeps the wire's `channel` even for a mask), and `Command::Lusers` → `lusers_bundle` → three rows covering all twelve integers (`/lusers [maschera [server]]`); `crates/tazzina-core/tests/live_{who,lusers}.rs` prove the two shapes against a local grappa | have for WHO and LUSERS; USERS has no verb upstream |
 | NAMES and MODE dialogs | `NamesModal.tsx`, `ModeModal.tsx` | `/names` writes the list the client already holds; `/mode` is a verb | later, S |
 | Ignore list as settings | `IgnoresSettings.tsx` | done: settings ▸ Ignora — per-network masks over `GET/POST /networks/:slug/ignores` and `DELETE /ignores/:mask?text_pattern=`, the **pair** drawn as one row (`mask · testo`), add form with the optional text, refusals with the server's token (`invalid_mask`, `list_full`). Nothing broadcasts a change, so the page reads its own answer; `crates/tazzina-core/tests/live_ignores.rs` proves the round-trip against a local grappa, including the same mask with two patterns being two rules and an idempotent `not_ignored` | have |
 | Watchlist (notify on a nick) | `WatchlistsSettings.tsx`, `notify_list` | done: settings ▸ Watchlist (add input, per-network lists, presence dot, remove), «Guarda»/«Smetti di guardare» in the member menu, live `notify_list`/`presence_*`; proven in the browser: adding «ax» drew the row offline, ax joining the ircd turned the dot online, unwatch removed the row | have |
@@ -317,9 +317,9 @@ surface exists because a browser needs it. Neither transfers, and neither is laz
 
 ### 5d. What this changes now
 
-Tab completion, WHOWAS, the ban list and the channel directory are done. What is left at the top
-lives in the table above — `§3` still owns the order of everything else, and a row here is a
-verdict, not a schedule.
+Tab completion, WHOWAS, the ban list, the channel directory, WHO and LUSERS are done. What is left
+at the top lives in the table above — `§3` still owns the order of everything else, and a row here
+is a verdict, not a schedule.
 
 The point of the table is that the next "cicchetto does it" gets a link: `take it` with an effort,
 `later` with a reason it can wait, or `never` with the sentence that settles it. A feature is not

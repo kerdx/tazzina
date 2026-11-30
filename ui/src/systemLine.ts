@@ -9,6 +9,22 @@ import { t } from './i18n';
  * I know", which the caller shows as the sender alone rather than inventing a
  * sentence.
  */
+/**
+ * The three lines a `lusers_bundle` is read as, in the order a reader wants
+ * them: who is here, what serves them, then the connection tallies. Twelve
+ * integers do not fit one row, and a modal for a snapshot nobody acts on is a
+ * panel to open and close.
+ */
+export const LUSERS_SECTIONS = ['users', 'servers', 'connections'] as const;
+
+export type LusersSection = (typeof LUSERS_SECTIONS)[number];
+
+/** A count as text, with an em dash for the fields the ircd never sent. */
+function count(counts: Record<string, number>, key: string): string {
+  const value = counts[key];
+  return typeof value === 'number' ? String(value) : '—';
+}
+
 export function systemLine(
   kind: string,
   sender: string,
@@ -63,6 +79,52 @@ export function systemLine(
       const setter = typeof entry.setter === 'string' ? entry.setter.trim() : '';
       const by = setter === '' ? '' : t('rows.banlistBy', { setter });
       return t('rows.banlistEntry', { channel: sender, mask, by });
+    }
+    case 'who': {
+      // One row per member of the roster. A `/who` that matched nobody still
+      // says so: silence would read as a command that did nothing.
+      if (meta.empty === true) return t('rows.whoEmpty', { target: sender });
+      const user = (meta.user ?? {}) as Record<string, unknown>;
+      const nick = typeof user.nick === 'string' && user.nick !== '' ? user.nick : sender;
+      const modes = typeof user.modes === 'string' ? user.modes.trim() : '';
+      const handle = typeof user.user === 'string' ? user.user.trim() : '';
+      const host = typeof user.host === 'string' ? user.host.trim() : '';
+      const identity = handle !== '' && host !== '' ? `${handle}@${host}` : '';
+      const server = typeof user.server === 'string' ? user.server.trim() : '';
+      const realname = typeof user.realname === 'string' ? user.realname.trim() : '';
+      const channel = typeof user.channel === 'string' ? user.channel.trim() : '';
+      const said = [modes === '' ? nick : `${nick} (${modes})`];
+      if (identity !== '') said.push(identity);
+      if (server !== '') said.push(server);
+      if (realname !== '') said.push(`(${realname})`);
+      if (channel !== '') said.push(channel);
+      return said.join(' · ');
+    }
+    case 'lusers': {
+      const counts = (meta.counts ?? {}) as Record<string, number>;
+      switch (meta.section) {
+        case 'servers':
+          return t('rows.lusersServers', {
+            servers: count(counts, 'servers'),
+            operators: count(counts, 'operators'),
+          });
+        case 'connections':
+          return t('rows.lusersConnections', {
+            local: count(counts, 'current_local'),
+            localMax: count(counts, 'max_local'),
+            global: count(counts, 'current_global'),
+            globalMax: count(counts, 'max_global'),
+            clients: count(counts, 'local_clients'),
+            serverCount: count(counts, 'local_servers'),
+            unknown: count(counts, 'unknown_connections'),
+          });
+        default:
+          return t('rows.lusersUsers', {
+            total: count(counts, 'total_users'),
+            invisible: count(counts, 'invisible'),
+            channels: count(counts, 'channels_formed'),
+          });
+      }
     }
     default:
       return null;

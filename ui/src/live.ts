@@ -75,6 +75,17 @@ export interface Applied {
   /** A `/WHOIS` answer: the caller draws it where the question was asked. */
   whois?: { target: string; bundle: Record<string, unknown> };
   /**
+   * A `/WHO` answer: the target asked about (a channel, or a mask) and the
+   * roster it holds. A set, not a person, so it is drawn as one row per member.
+   */
+  who?: { target: string; users: Record<string, unknown>[] };
+  /**
+   * A `/LUSERS` answer: the network's tally. Only the integer fields are kept —
+   * `kind` and `network` travel in the same object, and a client that rendered
+   * every key would print them as if they were counts.
+   */
+  lusers?: { network: string; counts: Record<string, number> };
+  /**
    * A watch-list event (`notify_list`, `presence_snapshot`,
    * `presence_changed`), raw: the caller folds it with `foldWatch`, because
    * the state is keyed by network id and only the app holds the id → slug
@@ -366,6 +377,30 @@ function applyEvent(
     const target = typeof payload.target === 'string' ? payload.target : '';
     if (target === '') return untouched(windows);
     return { ...untouched(windows), whowas: { target, bundle: payload } };
+  }
+  if (kind === 'who_reply') {
+    // Ephemeral, on the user topic: a roster, never scrollback upstream. The
+    // client draws it where the question was asked, one row per member.
+    const target = typeof payload.target === 'string' ? payload.target : '';
+    if (target === '') return untouched(windows);
+    const users = Array.isArray(payload.users)
+      ? (payload.users.filter((row) => row !== null && typeof row === 'object') as Record<
+          string,
+          unknown
+        >[])
+      : [];
+    return { ...untouched(windows), who: { target, users } };
+  }
+  if (kind === 'lusers_bundle') {
+    // Twelve integers, and the whole network's tally in one frame. Every key
+    // that is not a number (`kind`, `network`) is not a count.
+    const counts: Record<string, number> = {};
+    for (const [key, value] of Object.entries(payload)) {
+      if (typeof value === 'number') counts[key] = value;
+    }
+    if (Object.keys(counts).length === 0) return untouched(windows);
+    const slug = typeof payload.network === 'string' ? payload.network : (network ?? '');
+    return { ...untouched(windows), lusers: { network: slug, counts } };
   }
   if (kind === 'banlist_bundle') {
     // `mode` is additive (#1251): a pre-#1251 server sends `b`'s rows and no

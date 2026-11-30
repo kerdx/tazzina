@@ -60,6 +60,7 @@ export const COMMANDS: readonly string[] = [
   'whois',
   'who',
   'whowas',
+  'lusers',
   'umode',
   'banlist',
   'names',
@@ -140,13 +141,27 @@ export function parseSlash(input: string, context: SlashContext): Slash {
         params: args.slice(1),
       });
     }
-    case 'whois':
-    case 'who': {
+    case 'whois': {
       // No channel and no privilege: a whois is about a person, and the answer
       // lands in the window the question was asked from.
       const [nick] = args;
       if (!nick) return { kind: 'notice', body: t('commands.needNick') };
       return verb('whois', { nick });
+    }
+    case 'who': {
+      // A set, not a person: the channel is the default target, and anything
+      // else (`*!*@host`, `+s server`) is passed through as the mask the
+      // server itself parses. The field is `channel` even for a mask — that is
+      // the name the frame has always carried (#221).
+      const target = args[0] ?? context.channel;
+      return verb('who', { channel: target });
+    }
+    case 'lusers': {
+      // `/lusers`, `/lusers <mask>`, `/lusers <mask> <server>`: a server with
+      // no mask is refused upstream, so it is only sent when a mask is there.
+      const [mask, server] = args;
+      if (!mask) return verb('lusers', {});
+      return verb('lusers', server ? { mask, server } : { mask });
     }
     case 'whowas': {
       // The same person question as `/whois`, about someone who is not here.

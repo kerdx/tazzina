@@ -61,7 +61,7 @@ import type { Display } from './settings';
 import { parseSlash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
-import { systemLine } from './systemLine';
+import { LUSERS_SECTIONS, systemLine } from './systemLine';
 import { THEME_KEY, applyTheme, initialTheme } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message, Room } from './types';
@@ -495,6 +495,39 @@ export function App() {
                         entry,
                       }),
                     );
+              setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
+            }
+          }
+          if (applied.who) {
+            // A roster is a set, and a set read as one row is unreadable: one
+            // row per member, and a row that says so when nothing matched.
+            const at = lastVerb.current;
+            if (at) {
+              const { target, users } = applied.who;
+              const cards =
+                users.length === 0
+                  ? [answerRow(at.id, 'who-empty', 'who', target, { target, empty: true })]
+                  : users.map((user, index) =>
+                      answerRow(
+                        at.id,
+                        `who-${index}`,
+                        'who',
+                        typeof user.nick === 'string' ? user.nick : target,
+                        { user },
+                      ),
+                    );
+              setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
+            }
+          }
+          if (applied.lusers) {
+            // Twelve integers do not fit one row, so the snapshot is read as
+            // three: who is here, what serves them, and the tallies.
+            const at = lastVerb.current;
+            if (at) {
+              const { counts } = applied.lusers;
+              const cards = LUSERS_SECTIONS.map((section) =>
+                answerRow(at.id, `lusers-${section}`, 'lusers', section, { section, counts }),
+              );
               setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
             }
           }

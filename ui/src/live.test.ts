@@ -532,6 +532,64 @@ describe('the lookup bundles', () => {
     expect(applied.changed).toBe(false);
   });
 
+  it('carries a who roster, and a lusers tally, without touching a window', () => {
+    const who = applyLive(
+      frame('grappa:user:tazzina', {
+        kind: 'who_reply',
+        network: 'azzurra',
+        target: '#prova',
+        users: [
+          {
+            nick: 'pippo',
+            user: 'pippo',
+            host: 'host.example',
+            server: 'azzurra',
+            modes: 'H@',
+            hops: 0,
+            realname: 'Pippo',
+            channel: '#prova',
+          },
+          // A row that is not an object is not a member.
+          null,
+        ],
+      }),
+      [],
+      'tazzina',
+    );
+    expect(who.who?.target).toBe('#prova');
+    expect(who.who?.users).toHaveLength(1);
+    expect(who.changed).toBe(false);
+
+    const lusers = applyLive(
+      frame('grappa:user:tazzina', {
+        kind: 'lusers_bundle',
+        network: 'azzurra',
+        total_users: 12,
+        invisible: 3,
+        servers: 2,
+        operators: 1,
+        unknown_connections: null,
+        channels_formed: 4,
+        local_clients: 9,
+        local_servers: 1,
+        current_local: 10,
+        max_local: 42,
+        current_global: 11,
+        max_global: 99,
+      }),
+      [],
+      'tazzina',
+    );
+    // Only the numbers are counts: `kind` and `network` are not, and neither is
+    // a nil field the ircd chose not to send.
+    expect(lusers.lusers?.network).toBe('azzurra');
+    expect(lusers.lusers?.counts.total_users).toBe(12);
+    expect(lusers.lusers?.counts.max_global).toBe(99);
+    expect(lusers.lusers?.counts.unknown_connections).toBeUndefined();
+    expect(lusers.lusers?.counts.kind).toBeUndefined();
+    expect(lusers.changed).toBe(false);
+  });
+
   it('carries a ban list with its letter, and defaults the letter to b', () => {
     const withLetter = applyLive(
       frame(channel, {

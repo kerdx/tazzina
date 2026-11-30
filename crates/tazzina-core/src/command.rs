@@ -153,6 +153,24 @@ pub enum Command {
         network: i64,
         nick: String,
     },
+    /// `who`: an answer like `whois`, but about a **set** — a channel's roster
+    /// or everyone matching a nick/host mask. The wire keeps the key `channel`
+    /// even when the value is a mask: `do_handle_in("who", %{"channel" => …})`
+    /// validates it as `:who_target` (#221/#540) and cic has always spelled it
+    /// that way, so the odd name is the protocol's, not a mistake here.
+    Who {
+        network: i64,
+        target: String,
+    },
+    /// `lusers`: the network's own tally, twelve integers wide. `mask` and
+    /// `server` are the optional positional arguments of `/LUSERS <mask>
+    /// [<server>]`; the server refuses a server with no mask — a positional
+    /// framing it cannot guess — so one without the other is dropped here.
+    Lusers {
+        network: i64,
+        mask: Option<String>,
+        server: Option<String>,
+    },
     /// `umode`: the reader's **own** modes — the server turns it into
     /// `MODE own_nick +i` (`do_handle_in("umode", …)`). Not a channel and not a
     /// window: the answer is `umode_changed` on the user topic, so a client that
@@ -181,6 +199,8 @@ impl Command {
             Command::Whowas { .. } => "whowas",
             Command::Banlist { .. } => "banlist",
             Command::OpenQuery { .. } => "open_query_window",
+            Command::Who { .. } => "who",
+            Command::Lusers { .. } => "lusers",
             Command::Umode { .. } => "umode",
             Command::Raw { .. } => "raw",
         }
@@ -297,6 +317,28 @@ impl Command {
                 "network_id": network,
                 "target_nick": nick,
             }),
+            Command::Who { network, target } => json!({
+                "network_id": network,
+                // `channel`, even for a mask: the frame `pushWho` has always
+                // built, and #221 kept the key on purpose.
+                "channel": target,
+            }),
+            Command::Lusers {
+                network,
+                mask,
+                server,
+            } => {
+                // No mask, no server: `LUSERS` alone is the whole request, and
+                // an empty string would be a mask the ircd has to refuse.
+                let mut payload = json!({ "network_id": network });
+                if let Some(mask) = mask {
+                    payload["mask"] = json!(mask);
+                    if let Some(server) = server {
+                        payload["server"] = json!(server);
+                    }
+                }
+                payload
+            }
             Command::Raw { network, line } => json!({
                 "network_id": network,
                 "line": line,
@@ -318,6 +360,8 @@ impl Command {
             | Command::Whowas { network, .. }
             | Command::Banlist { network, .. }
             | Command::OpenQuery { network, .. }
+            | Command::Who { network, .. }
+            | Command::Lusers { network, .. }
             | Command::Umode { network, .. }
             | Command::Raw { network, .. } => *network,
         }
@@ -341,6 +385,11 @@ impl Command {
             Command::Whois { .. }
             | Command::Whowas { .. }
             | Command::OpenQuery { .. }
+            // A who names a target that is only sometimes a window (a mask is
+            // not), and lusers names a network: neither draws its row, the
+            // answer lands where the asker was.
+            | Command::Who { .. }
+            | Command::Lusers { .. }
             | Command::Umode { .. }
             | Command::Raw { .. } => None,
         }
@@ -438,6 +487,23 @@ pub fn from_json(value: &Value) -> Option<Command> {
             network,
             nick: text("target_nick")?,
         },
+        "who" => Command::Who {
+            network,
+            target: text("channel")?,
+        },
+        "lusers" => {
+            let mask = text("mask").filter(|mask| !mask.trim().is_empty());
+            // A server with no mask is refused upstream (positional framing), so
+            // it is dropped rather than sent to earn a refusal.
+            let server = text("server")
+                .filter(|server| !server.trim().is_empty())
+                .filter(|_| mask.is_some());
+            Command::Lusers {
+                network,
+                mask,
+                server,
+            }
+        }
         "topic" => Command::Topic {
             network,
             channel: text("channel")?,
@@ -584,6 +650,49 @@ mod tests {
         let empty = json!({"type": "verb", "event": "open_query_window", "network": 3,
                            "payload": {}});
         assert_eq!(from_json(&empty), None);
+    }
+
+    #[test]
+    fn a_who_names_its_target_in_the_key_the_wire_calls_channel() {
+        // The value may be a mask, but the key is `channel`: it is the frame
+        // `pushWho` builds and #221 kept the name on purpose.
+        let line = json!({"type": "verb", "event": "who", "network": 3,
+                          "payload": {"channel": "*!*@evil.example"}});
+        let command = from_json(&line).expect("who is a verb");
+        assert_eq!(command.event(), "who");
+        assert_eq!(
+            command.payload(),
+            json!({"network_id": 3, "channel": "*!*@evil.example"})
+        );
+        // It asks about a set, not a window: the answer lands where it was asked.
+        assert_eq!(command.channel(), None);
+        // No target, nothing to ask about.
+        let empty = json!({"type": "verb", "event": "who", "network": 3, "payload": {}});
+        assert_eq!(from_json(&empty), None);
+    }
+
+    #[test]
+    fn a_lusers_is_bare_unless_a_mask_is_named() {
+        let bare = json!({"type": "verb", "event": "lusers", "network": 3, "payload": {}});
+        let command = from_json(&bare).expect("lusers is a verb");
+        assert_eq!(command.event(), "lusers");
+        assert_eq!(command.payload(), json!({"network_id": 3}));
+
+        // `*` is the live recount, and a remote server needs the mask in front.
+        let remote = json!({"type": "verb", "event": "lusers", "network": 3,
+                            "payload": {"mask": "*", "server": "irc.example"}});
+        assert_eq!(
+            from_json(&remote).unwrap().payload(),
+            json!({"network_id": 3, "mask": "*", "server": "irc.example"})
+        );
+
+        // A server with no mask is refused upstream, so it never leaves here.
+        let orphan = json!({"type": "verb", "event": "lusers", "network": 3,
+                            "payload": {"mask": "", "server": "irc.example"}});
+        assert_eq!(
+            from_json(&orphan).unwrap().payload(),
+            json!({"network_id": 3})
+        );
     }
 
     fn op() -> Command {

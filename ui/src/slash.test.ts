@@ -53,8 +53,10 @@ describe('parseSlash', () => {
       event: 'whois',
       payload: { nick: 'pippo' },
     });
-    // The reference client spells the alias too, and it means the same verb.
-    expect(parseSlash('/who pippo', at)).toEqual({
+    // `/who` used to be an alias of this; now the real WHO verb has taken the
+    // word, so `/who pippo` asks the roster about a nick instead (below), and
+    // `/whois` is the only way to ask the person question.
+    expect(parseSlash('/whois pippo', at)).toEqual({
       kind: 'verb',
       event: 'whois',
       payload: { nick: 'pippo' },
@@ -69,6 +71,35 @@ describe('parseSlash', () => {
     // A PART takes the channel off autojoin with its key, so a `+k` channel
     // needs it said again — the one argument this command takes.
     expect(parseSlash('/rejoin parola', at)).toEqual({ kind: 'rejoin', key: 'parola' });
+  });
+
+  it('asks who is in the window, and how big the network is', () => {
+    // `/who` is a set's question: the channel you type in is the default
+    // target, and the field keeps the wire's name even for a mask.
+    expect(parseSlash('/who', at)).toEqual({
+      kind: 'verb',
+      event: 'who',
+      payload: { channel: '#tazzina' },
+    });
+    expect(parseSlash('/who *!*@host.example', at)).toEqual({
+      kind: 'verb',
+      event: 'who',
+      payload: { channel: '*!*@host.example' },
+    });
+
+    // `/lusers` alone is the whole request; the optional mask and server are
+    // passed on positionally, and a server with no mask is not sent at all.
+    expect(parseSlash('/lusers', at)).toEqual({ kind: 'verb', event: 'lusers', payload: {} });
+    expect(parseSlash('/lusers *', at)).toEqual({
+      kind: 'verb',
+      event: 'lusers',
+      payload: { mask: '*' },
+    });
+    expect(parseSlash('/lusers * irc.example', at)).toEqual({
+      kind: 'verb',
+      event: 'lusers',
+      payload: { mask: '*', server: 'irc.example' },
+    });
   });
 
   it('asks who a nick was, and what a channel refuses', () => {

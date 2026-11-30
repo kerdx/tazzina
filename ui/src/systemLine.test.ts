@@ -62,6 +62,61 @@ describe('systemLine', () => {
     expect(systemLine('banlist', '#prova', { entry: {} })).toBe(null);
   });
 
+  it('prints one row per member of a who roster, and says when nobody matches', () => {
+    const user = {
+      nick: 'pippo',
+      user: 'pippo',
+      host: 'host.example',
+      server: 'azzurra',
+      modes: 'H@',
+      hops: 0,
+      realname: 'Pippo',
+      channel: '#prova',
+    };
+    // The order is the one a reader scans: who, mode, who they are, where.
+    expect(systemLine('who', 'pippo', { user })).toBe(
+      'pippo (H@) · pippo@host.example · azzurra · (Pippo) · #prova',
+    );
+    // A sparse row still reads: no server and no realname means two fields.
+    expect(systemLine('who', 'pippo', { user: { nick: 'pippo', user: 'p', host: 'h' } })).toBe(
+      'pippo · p@h',
+    );
+    expect(systemLine('who', '*!*@host.example', { empty: true })).toBe(
+      '*!*@host.example: nessuno corrisponde',
+    );
+  });
+
+  it('reads a lusers snapshot as three rows, with an em dash for a field the ircd skipped', () => {
+    const counts = {
+      total_users: 12,
+      invisible: 3,
+      channels_formed: 4,
+      servers: 2,
+      operators: 1,
+      local_clients: 9,
+      local_servers: 1,
+      current_local: 10,
+      max_local: 42,
+      current_global: 11,
+      max_global: 99,
+      // `unknown_connections` is optional (RPL_LUSERUNKNOWN is 253): absent
+      // here, and the row says so rather than printing nothing.
+    };
+    expect(systemLine('lusers', 'azzurra', { section: 'users', counts })).toBe(
+      'utenti 12 · invisibili 3 · canali 4',
+    );
+    expect(systemLine('lusers', 'azzurra', { section: 'servers', counts })).toBe(
+      'server 2 · operatori 1',
+    );
+    expect(systemLine('lusers', 'azzurra', { section: 'connections', counts })).toBe(
+      'locali 10/42 · globali 11/99 · client locali 9 · server locali 1 · connessioni sconosciute —',
+    );
+    setLocale('en');
+    expect(systemLine('lusers', 'azzurra', { section: 'users', counts })).toBe(
+      'users 12 · invisible 3 · channels 4',
+    );
+  });
+
   it('never leaves a count untranslated when the locale changes', () => {
     // `tc` is what the rest of the chrome uses; this pins the same expectation
     // for the sentence a system line prints.
