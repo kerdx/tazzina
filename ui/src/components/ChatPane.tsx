@@ -20,6 +20,7 @@ import { RichText } from './RichText';
 import { complete } from '../complete';
 import { historyOf, recall, remember } from '../drafts';
 import { appendQuote, quoteOf } from '../quote';
+import { NamesDialog } from './NamesDialog';
 import { EMOJI, insertAt } from '../emoji';
 import { searchThread } from '../search';
 
@@ -106,6 +107,8 @@ export function ChatPane({
   const [search, setSearch] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  /** The roster asked as a question: the NAMES dialog, which is the client's own list. */
+  const [namesOpen, setNamesOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
   const searchField = useRef<HTMLInputElement | null>(null);
   /** The picker behind the paperclip: opened by the button, filled by the OS. */
@@ -283,6 +286,17 @@ export function ChatPane({
               <button
                 type="button"
                 role="menuitem"
+                disabled={!isChannel}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setNamesOpen(true);
+                }}
+              >
+                {tr('list.more.names')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setMoreOpen(false);
                   onRefreshMembers();
@@ -305,6 +319,8 @@ export function ChatPane({
           )}
         </div>
       </header>
+
+      {namesOpen && <NamesDialog window={window} onClose={() => setNamesOpen(false)} />}
 
       {search !== null && (
         <div className="thread-search">

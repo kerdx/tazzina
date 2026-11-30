@@ -89,6 +89,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | a reply has **no field on the wire**: it is the text `<nick> what they said << ` followed by the answer, so the shape is the client's, taken from `replyQuote.ts`/`quotableBody.ts` — body cut at 100 **code points** with `...` added past them, the `<nick> ` head outside the count, `null` for a system row, and a second reply appending instead of repeating the marker | `quote.test.ts` — head, tail, the cap in code points (an emoji per character), the two refusals, append and shed | `quote.ts`, the reply action in `ChatPane.tsx` | `quote.test.ts` |
 | a row's menu is the client's alone (`messageMenu.ts` + `MessageMenu.tsx`): right-click opens «Copia la riga» / «Seleziona il testo», and what is copied is `nick: body` (the attachment's name when there are no words, the sentence alone for a system row), never the drawn row | `messageMenu.test.ts` — the three row shapes and the block join | `messageMenu.ts`, `MessageMenu.tsx`, the `onContextMenu` on a row in `MessageList.tsx` | `messageMenu.test.ts` |
 | the mIRC codes **do** arrive in bodies, and the parser is `mirc.ts`: `\x02`/`\x1d`/`\x1f`/`\x1e`/`\x11`/`\x16` toggle, `\x0f` resets, `\x03[fg[,bg]]` reads the 99-colour palette (`99` = default, no digits = both back), `\x04[rrggbb[,rrggbb]]` reads hex and refuses a partial one, `\x01` stays text. Colours resolve to `#rrggbb` here, so `RichText.tsx` never learns the palette; `mircPlainText` feeds the clipboard and the quote | `mirc.test.ts` — the toggles, the independent attributes, reset, palette and `99`, background after the comma, hex and its refusal, CTCP left alone, no empty run; the palette is 99 resolved colours | `mirc.ts`, `RichText.tsx`, `Display.format` in `settings.ts`, the preference in `preferences.ts` | `mirc.test.ts`, `quote.test.ts`, `messageMenu.test.ts`, `settings.test.ts` |
+| the roster needs no request: grappa keeps it live (`members_seeded` on 366, then one event per join/part/quit/mode), so the NAMES dialog is a **view** of `window.members` — grouped by prefix in `RANKS` order, alphabetical and case-insensitive inside a group, with a search whose leading `@`/`%`/`+`/`&`/`~` means the rank | `names.test.ts` — the rank order, the case-insensitive sort, the dropped duplicate and empty nick, the rank-aware search | `names.ts`, `NamesDialog.tsx`, the head menu's «Chi c'è» | `names.test.ts` |
 | a TOTP login is **two requests**: `POST /auth/login` answers **202** `{"two_factor_required": true, "challenge_token": "…"}` — no `error` field — and `POST /auth/totp/verify {"challenge_token": …, "code": …}` answers 200 `{token, subject}`. A wrong code is 401 `invalid_two_factor` **and burns the challenge** (a retry needs a fresh login), and the challenge is bound to the `x-grappa-client-id` of the login that asked: a verify under a different id answers 401 even with the right code | the local grappa with TOTP enrolled on the harness account (`POST /me/totp/enrollment` + `…/enrollment/confirm`, removed again with `DELETE /me/totp` so plain logins keep working); a relay that minted a fresh client id per request could never verify its own challenge | `rest::login_step` / `rest::totp_verify`, `rest::installation_id` (one id per shell process), the door's code step (`Onboarding.tsx`) | `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `doorError.test.ts` |
 | the shell is **not** where the memory is: a `target/debug` build sits at **~166 MB** of PSS with the door on screen and ~330 MB after a login (guscio 91, `WebKitWebProcess` 217, rete 19), against Firefox's 667 MB on the same account. **`WEBKIT_DISABLE_COMPOSITING_MODE=1` is not a lever**: 162 MB against 166 MB, noise | two throwaway instances of the same binary, 8 s each, PSS of the whole tree from `/proc/<pid>/smaps_rollup` | `thread.ts::THREAD_LIMIT` — the scrollback is the only thing we control that grows | `thread.test.ts` |
 
@@ -344,6 +345,45 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     `() => onReply(message)`, `Chat`'s `onChannel` is a `useCallback`, and its
     `messages.filter(…)` is a `useMemo`. An inline arrow anywhere on that path turns the row
     memo back into a full re-render of the thread, with no error to notice it by.
+
+38. **`/mode` from the webview left without its arguments.** `from_json`'s `list()` read one
+    key — `nicks` — for two arms: the grants spell theirs `nicks` and the webview's `/mode`
+    line spells its own `params` (`slash.ts`), so every `/mode +o nick` pushed `params: []`
+    upstream and the mode never reached the ircd. The member menu was unaffected (it sends
+    `nicks`), which is why a broken verb hid behind a working one. Fix: the arm reads the key
+    the wire verb carries (§3), and a test decodes the exact line `slash.ts` builds — the
+    seam itself, not each side of it alone.
+
+39. **The wire's nick case was folded on one side of three matches.** IRC names are
+    case-insensitive, but `live.ts` compared `window.name === name` in three places: a DM
+    opened by typing `/query pluto` dropped every row the peer signed `Pluto`;
+    `query_windows_list` minted a second window for the same person; and `read_cursor_set` —
+    which arrives on a topic folded ASCII-lowercase while `/boot` keeps the server's
+    spelling — missed the real `#Tazzina` and drew a lowercase twin whose badge never
+    cleared. Fix: every window-name match folds (as `peer_away` already did), keeping the
+    server's spelling on the window. Handle with care: the fallback that drew the twin is
+    also what creates a genuinely new window (`$server` included) — folding must match, not
+    stop inventing.
+
+40. **The Tauri `send()` said `true` into a dead socket.** The WS path answers `false` while
+    opening or gone; the IPC path fire-and-forget its invoke and returned `true`
+    unconditionally, so a verb sent while the shell's ladder slept vanished («il socket si
+    è chiuso» into an `onStatus` nobody reads), and `askTopic` consumed its dedupe key on
+    the lie. Fix: the shell emits `{"type":"closed"}` when a run of the relay ends — the
+    mirror of the browser socket's `onclose` — and `send()` means the same `false` on both
+    transports.
+
+41. **The kick sentence named the kicker.** A `kick` row's sender is who kicked, and the
+    victim is `meta.args[0]`: the member list removed the victim while the thread said
+    «{sender} è stato espulso» — two contradictory facts about one row. Fix: the sentence
+    names both, and a kick with no argument says nothing rather than naming the wrong
+    person.
+
+42. **The cold boot ordered the list by the printed clock.** `boot.ts` sorted on
+    `lastActivity` — the `HH:MM` string — so 23:59 yesterday outranked 00:01 today,
+    violating §4.6 in the one place it decides which window opens first (`windows[0]`).
+    Fix: the sort is on `lastAt` (the row's `server_time`), with `orderWindows`' tie-break,
+    and a fixture across midnight pins it.
 
 
 
