@@ -33,6 +33,7 @@ export const it = {
   'shell.startup.last.label': 'L’ultimo usato',
   'shell.startup.last.hint': 'Riprende da dove sei stato l’ultima volta.',
   'shell.group.alerts': 'Avvisi',
+  'shell.group.watch': 'Watchlist',
   'shell.pref.theme': 'Tema',
   'shell.pref.theme.note': 'Sei temi, ognuno con la sua palette: si applica subito.',
   'shell.pref.language': 'Lingua',
@@ -41,6 +42,14 @@ export const it = {
   'shell.pref.notify': 'Avvisi sulle menzioni',
   'shell.pref.notify.note':
     'Una notifica di sistema quando qualcuno ti nomina e la finestra non è davanti.',
+  'shell.pref.watchlist': 'Nick guardati',
+  'shell.pref.watchlist.note':
+    'La lista vive sul server, una per rete: aggiungi un nick e saprai quando entra.',
+  'shell.pref.watchlist.away': 'Si popola quando sei dentro un server.',
+  'shell.pref.highlight': 'Parole in evidenza',
+  'shell.pref.highlight.note':
+    'La lista vive sul server: una parola che compare in un canale diventa una menzione.',
+  'shell.pref.highlight.away': 'Si popola quando sei dentro un server.',
   'shell.settings.search': 'Cerca nelle impostazioni',
   'shell.settings.empty': 'Nessuna impostazione per «{query}».',
   'shell.settings.count': '{n} impostazioni',
@@ -100,6 +109,7 @@ export const en: Record<keyof typeof it, string> = {
   'shell.startup.last.label': 'The last one used',
   'shell.startup.last.hint': 'Picks up where you left off.',
   'shell.group.alerts': 'Alerts',
+  'shell.group.watch': 'Watchlist',
   'shell.pref.theme': 'Theme',
   'shell.pref.theme.note': 'Six themes, each with its own palette: applied at once.',
   'shell.pref.language': 'Language',
@@ -108,6 +118,14 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.notify': 'Mention notifications',
   'shell.pref.notify.note':
     'A system notification when somebody names you and the window is not in front.',
+  'shell.pref.watchlist': 'Watched nicks',
+  'shell.pref.watchlist.note':
+    'The list lives on the server, one per network: add a nick and you will know when they arrive.',
+  'shell.pref.watchlist.away': 'Filled in once you are inside a server.',
+  'shell.pref.highlight': 'Highlight words',
+  'shell.pref.highlight.note':
+    'The list lives on the server: a word that appears in a channel becomes a mention.',
+  'shell.pref.highlight.away': 'Filled in once you are inside a server.',
   'shell.settings.search': 'Search settings',
   'shell.settings.empty': 'No setting matches «{query}».',
   'shell.settings.count': '{n} settings',

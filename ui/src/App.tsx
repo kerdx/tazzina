@@ -35,6 +35,8 @@ import {
 } from './topics';
 import type { TopicBook } from './topics';
 import { LAST_KEY, openingServer } from './serverBook';
+import { answerOf } from './highlights';
+import type { Answer } from './highlights';
 import { openSocket } from './socket';
 import {
   dropRow,
@@ -188,6 +190,72 @@ export function App() {
   /** The watch state as the callbacks see it, without re-creating them per push. */
   const watchRef = useRef<WatchState>(emptyWatch);
   watchRef.current = watch;
+  /**
+   * The keyword highlights grappa holds for this account.
+   *
+   * Not a preference and not a badge: it is server state, `/watch`-ish, and it
+   * has **no broadcast** — every mutation answers with the whole list and the
+   * screen shows that answer. Absent at the door, where there is no account.
+   */
+  const [highlights, setHighlights] = useState<string[] | null>(null);
+  /** Why the last highlight write was refused, in the server's own words. */
+  const [highlightError, setHighlightError] = useState<string | null>(null);
+  /** One `watchlist` push still waiting for its answer, keyed by its own ref. */
+  const highlightWaiters = useRef(new Map<string, (answer: Answer | null) => void>());
+  const highlightSeq = useRef(0);
+  /**
+   * One `watchlist` push, correlated by a ref this side chose (`hi-…`, against
+   * the relay's numbers). Resolves `null` when there is no socket or no answer
+   * within the timeout: a spinner that never stops is worse than a slot that
+   * comes back empty, and the caller shows the refusal it got.
+   */
+  const askHighlights = useCallback(
+    (push: { action: 'list' | 'add' | 'del'; pattern?: string }) =>
+      new Promise<Answer | null>((resolve) => {
+        const socket = connection.current;
+        const reference = `hi-${highlightSeq.current}`;
+        highlightSeq.current += 1;
+        function settle(answer: Answer | null) {
+          clearTimeout(timer);
+          highlightWaiters.current.delete(reference);
+          resolve(answer);
+        }
+        const timer = setTimeout(() => settle(null), 8_000);
+        highlightWaiters.current.set(reference, settle);
+        const line = JSON.stringify({ type: 'watchlist', ...push, ref: reference });
+        if (!socket?.send(line)) settle(null);
+      }),
+    [],
+  );
+  /** The answer to one of those pushes, before the reducer ever sees the line. */
+  const settleHighlight = useCallback((line: unknown) => {
+    const frame = line as { type?: string; ref?: unknown; payload?: unknown } | null;
+    if (frame?.type !== 'reply' || typeof frame.ref !== 'string') return false;
+    const waiter = highlightWaiters.current.get(frame.ref);
+    if (!waiter) return false;
+    const answer = answerOf(frame.payload);
+    if (answer?.kind === 'patterns') {
+      setHighlights(answer.patterns);
+      setHighlightError(null);
+    } else if (answer?.kind === 'refused') {
+      setHighlightError(answer.reason);
+    }
+    waiter(answer);
+    return true;
+  }, []);
+  /** The list as the server keeps it: asked when the socket is up, not before. */
+  const loadHighlights = useCallback(() => {
+    void askHighlights({ action: 'list' }).then((answer) => {
+      if (answer?.kind === 'patterns') setHighlights(answer.patterns);
+    });
+  }, [askHighlights]);
+  const onHighlightSet = useCallback(
+    (pattern: string, watching: boolean) => {
+      setHighlightError(null);
+      void askHighlights({ action: watching ? 'del' : 'add', pattern });
+    },
+    [askHighlights],
+  );
 
   useEffect(() => {
     latest.current = room;
@@ -340,6 +408,16 @@ export function App() {
       { server: stage.identity.server, token: stage.token, user: stage.identity.topicUser },
       {
         onLine: (line) => {
+          // A `watchlist` answer carries the ref of the push that asked, so it
+          // is settled before the reducer: it is a reply to this window, not a
+          // row for a thread.
+          if (settleHighlight(line)) return;
+          // The relay joins every topic before it says `ready`, which is the
+          // first moment a push on the user topic can be answered at all.
+          if ((line as { type?: string } | null)?.type === 'ready') {
+            loadHighlights();
+            return;
+          }
           const frame = line as Parameters<typeof applyLive>[0];
           // Read once against the mirror for the effects below (a badge, a
           // whois, a notification), and applied again inside the updater: only
@@ -464,6 +542,9 @@ export function App() {
         onReopen: () => {
           askedTopic.current.clear();
           resync();
+          // Nothing broadcasts the highlight list, so a reconnect only knows
+          // it again by asking.
+          loadHighlights();
         },
       },
     );
@@ -472,7 +553,7 @@ export function App() {
       connection.current = null;
       live.close();
     };
-  }, [rememberTopics, resync, stage]);
+  }, [loadHighlights, rememberTopics, resync, settleHighlight, stage]);
 
   const say = useCallback((window: GrappaWindow, body: string) => {
     setRoom((current) => ({
@@ -1062,6 +1143,9 @@ export function App() {
       watch={watch}
       onWatchToggle={onWatchToggle}
       onWatchSet={onWatchSet}
+      highlights={highlights}
+      highlightError={highlightError}
+      onHighlightSet={onHighlightSet}
       networks={networks.current}
       onJoin={onJoin}
       onVerb={onVerb}

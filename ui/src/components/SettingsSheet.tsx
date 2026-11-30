@@ -2,6 +2,8 @@ import { SettingsDialog } from './SettingsDialog';
 import type { Display, Layout, Order, Startup } from '../settings';
 import type { Theme } from '../theme';
 import type { Locale } from '../i18n';
+import type { WatchState } from '../watch';
+import type { NetworkRef } from '../boot';
 
 interface Props {
   theme: Theme;
@@ -11,6 +13,14 @@ interface Props {
   display: Display;
   onDisplay: (display: Display) => void;
   onClose: () => void;
+  /** The watch list and its presence: absent at the door, where nobody is in. */
+  watch?: WatchState;
+  watchNetworks?: NetworkRef[];
+  onWatchSet?: (network: string, nick: string, watching: boolean) => void;
+  /** The keyword highlights: `null` until the server has answered once. */
+  highlights?: string[] | null;
+  highlightsError?: string | null;
+  onHighlightSet?: (pattern: string, watching: boolean) => void;
 }
 
 /**
@@ -28,6 +38,12 @@ export function SettingsSheet({
   display,
   onDisplay,
   onClose,
+  watch,
+  watchNetworks,
+  onWatchSet,
+  highlights,
+  highlightsError,
+  onHighlightSet,
 }: Props) {
   return (
     <SettingsDialog
@@ -52,6 +68,12 @@ export function SettingsSheet({
           onDisplay({ ...display, notify: value });
       }}
       onClose={onClose}
+      watch={watch}
+      watchNetworks={watchNetworks}
+      onWatchSet={onWatchSet}
+      highlights={highlights}
+      highlightsError={highlightsError}
+      onHighlightSet={onHighlightSet}
     />
   );
 }

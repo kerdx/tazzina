@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import {
   BellIcon,
+  EyeIcon,
   GlobeIcon,
   LayoutIcon,
   ListIcon,
@@ -26,4 +27,5 @@ export const SETTING_ICONS: Record<PreferenceIcon, Glyph> = {
   bell: BellIcon,
   list: ListIcon,
   server: ServerIcon,
+  presence: EyeIcon,
 };

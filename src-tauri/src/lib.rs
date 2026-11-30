@@ -22,7 +22,7 @@ use tauri::State;
 use tauri_plugin_notification::NotificationExt;
 use tazzina_core::rest::{Login, LoginStep, Rest};
 use tazzina_core::wire::Subject;
-use tazzina_core::{command, event, phoenix::Frame, ws};
+use tazzina_core::{command, event, phoenix::Frame, watchlist, ws};
 use tokio::sync::mpsc;
 use url::Url;
 
@@ -364,6 +364,13 @@ async fn read_cursor(
 enum Outgoing {
     Verb(command::Command),
     Open { network: String, window: String },
+    /// A `watchlist` push that answers. The `ref` is the webview's own: the
+    /// reply is the only frame that matches it, so it may not be the relay's
+    /// next number — `hi-…` against `7` keeps the two apart.
+    Watchlist {
+        reference: String,
+        action: watchlist::Action,
+    },
 }
 
 /// The one session the window holds: the channel a verb travels on, and whether
@@ -531,15 +538,23 @@ async fn relay(
             }
             command = commands.recv() => {
                 let Some(command) = command else { return Ended::Session };
-                let reference = next_ref.to_string();
-                next_ref += 1;
                 let frame = match command {
-                    Outgoing::Verb(verb) => verb.frame(event::user_topic(user), reference),
-                    Outgoing::Open { network, window } => Frame::join(
-                        event::channel_topic(user, &network, &window),
-                        json!({}),
-                    )
-                    .with_ref(reference),
+                    Outgoing::Verb(verb) => {
+                        let reference = next_ref.to_string();
+                        next_ref += 1;
+                        verb.frame(event::user_topic(user), reference)
+                    }
+                    Outgoing::Open { network, window } => {
+                        let reference = next_ref.to_string();
+                        next_ref += 1;
+                        Frame::join(event::channel_topic(user, &network, &window), json!({}))
+                            .with_ref(reference)
+                    }
+                    // The caller's ref, not the relay's: the answer has to come
+                    // back to the caller that is waiting for it.
+                    Outgoing::Watchlist { reference, action } => {
+                        action.frame(&event::user_topic(user), reference)
+                    }
                 };
                 if ws::send(&mut upstream, &frame).await.is_err() {
                     return Ended::Socket;
@@ -675,6 +690,38 @@ async fn verb(value: Value, live: State<'_, Live>) -> Result<(), String> {
     session
         .commands
         .send(Outgoing::Verb(command))
+        .await
+        .map_err(|_| "il socket si è chiuso".to_string())
+}
+
+/// One `watchlist` push on the open socket. The answer is not returned here: it
+/// arrives as a `reply` line on the channel, and the `ref` the webview chose is
+/// what ties it to the question.
+#[tauri::command(rename_all = "snake_case")]
+async fn watchlist_push(
+    action: String,
+    pattern: Option<String>,
+    reference: String,
+    live: State<'_, Live>,
+) -> Result<(), String> {
+    let control = json!({ "action": action, "pattern": pattern });
+    let Some(action) = watchlist::Action::from_json(&control) else {
+        return Err("watchlist non valida".into());
+    };
+    let sender = live
+        .0
+        .lock()
+        .expect("the session lock was poisoned")
+        .clone();
+    let Some(session) = sender else {
+        return Err("nessun socket aperto".into());
+    };
+    if !session.connected.load(Ordering::Relaxed) {
+        return Err("il socket si è chiuso".into());
+    }
+    session
+        .commands
+        .send(Outgoing::Watchlist { reference, action })
         .await
         .map_err(|_| "il socket si è chiuso".to_string())
 }
@@ -830,6 +877,7 @@ pub fn run() {
             read_cursor,
             socket_start,
             verb,
+            watchlist_push,
             socket_stop
         ])
         .run(tauri::generate_context!())

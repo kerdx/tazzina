@@ -12,11 +12,28 @@ import { THEMES, THEME_COPY } from './theme';
  * Copy is catalog keys, never words: the screen is drawn in whatever language
  * the reader chose, and a stored value stays language-free.
  */
-export type PreferenceId = 'theme' | 'locale' | 'order' | 'layout' | 'notify' | 'startup' | 'servers';
-export type PreferenceGroupId = 'look' | 'list' | 'alerts' | 'servers';
+export type PreferenceId =
+  | 'theme'
+  | 'locale'
+  | 'order'
+  | 'layout'
+  | 'notify'
+  | 'startup'
+  | 'servers'
+  | 'watchlist'
+  | 'highlight';
+export type PreferenceGroupId = 'look' | 'list' | 'alerts' | 'watch' | 'servers';
 
 /** The icon set a settings row can ask for, as ids: this file holds no JSX. */
-export type PreferenceIcon = 'palette' | 'globe' | 'sort' | 'layout' | 'bell' | 'list' | 'server';
+export type PreferenceIcon =
+  | 'palette'
+  | 'globe'
+  | 'sort'
+  | 'layout'
+  | 'bell'
+  | 'list'
+  | 'server'
+  | 'presence';
 
 export interface PreferenceGroup {
   id: PreferenceGroupId;
@@ -28,6 +45,7 @@ export const GROUPS: PreferenceGroup[] = [
   { id: 'look', label: 'shell.group.look', icon: 'palette' },
   { id: 'list', label: 'shell.group.list', icon: 'list' },
   { id: 'alerts', label: 'shell.group.alerts', icon: 'bell' },
+  { id: 'watch', label: 'shell.group.watch', icon: 'presence' },
   { id: 'servers', label: 'shell.group.servers', icon: 'server' },
 ];
 
@@ -42,7 +60,7 @@ export interface PreferenceChoice {
 export interface Preference {
   id: PreferenceId;
   group: PreferenceGroupId;
-  kind: 'choice' | 'switch' | 'servers';
+  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -105,6 +123,22 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.notify',
     note: 'shell.pref.notify.note',
     icon: 'bell',
+  },
+  {
+    id: 'highlight',
+    group: 'watch',
+    kind: 'highlight',
+    label: 'shell.pref.highlight',
+    note: 'shell.pref.highlight.note',
+    icon: 'bell',
+  },
+  {
+    id: 'watchlist',
+    group: 'watch',
+    kind: 'watch',
+    label: 'shell.pref.watchlist',
+    note: 'shell.pref.watchlist.note',
+    icon: 'presence',
   },
   {
     id: 'servers',

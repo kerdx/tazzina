@@ -9,9 +9,6 @@ import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
 import { modLabel } from '../keys';
 import { BellOffIcon, CloseIcon, GlobeIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
-import type { NetworkRef } from '../boot';
-import { presenceOf } from '../watch';
-import type { WatchState } from '../watch';
 
 interface Props {
   windows: GrappaWindow[];
@@ -30,12 +27,6 @@ interface Props {
   onCommand: (window: GrappaWindow, command: string) => void;
   /** Opens the channel directory of the network in view. */
   onDirectory?: () => void;
-  /** The watch lists and presence, keyed by network id; absent at the door. */
-  watch?: WatchState;
-  /** `/boot`'s id → slug pairs, so the watch section can name a network. */
-  watchNetworks?: NetworkRef[];
-  /** Add (watching=false) or remove (watching=true) a nick, by network slug. */
-  onWatchSet?: (network: string, nick: string, watching: boolean) => void;
 }
 
 // A plain helper, so `t`/`tc` rather than a hook: the language is read at call
@@ -66,16 +57,11 @@ export function Sidebar({
   layout,
   onCommand,
   onDirectory,
-  watch,
-  watchNetworks,
-  onWatchSet,
 }: Props) {
   const tr = useT();
   const [menu, setMenu] = useState<{ window: GrappaWindow; at: { x: number; y: number } } | null>(
     null,
   );
-  /** The nick being added to a network's watch list, per network slug. */
-  const [watchDraft, setWatchDraft] = useState<Record<string, string>>({});
   const networks = ['*', ...Array.from(new Set(windows.map((window) => window.network)))];
   const needle = query.trim().toLowerCase();
   const matching = windows.filter(
@@ -268,68 +254,6 @@ export function Sidebar({
           </div>
         )}
       </div>
-
-      {watch && watchNetworks && onWatchSet && (
-        <div className="watch-section">
-          <div className="list-label">{tr('list.watchlist')}</div>
-          {watchNetworks.map((ref) => {
-            const nicks = watch.lists[String(ref.id)] ?? [];
-            const draft = watchDraft[ref.slug] ?? '';
-            return (
-              <div className="watch-net" key={ref.slug}>
-                <div className="watch-net-head">{ref.slug}</div>
-                {nicks.length > 0 && (
-                  <ul className="watch-rows">
-                    {nicks.map((watched) => {
-                      const presence = presenceOf(watch, ref.id, watched);
-                      return (
-                        <li key={watched} className="watch-row">
-                          <Avatar
-                            name={watched}
-                            size={20}
-                            presence={presence === 'online' ? 'online' : presence === 'offline' ? 'offline' : null}
-                          />
-                          <span className="truncate">{watched}</span>
-                          <button
-                            type="button"
-                            className="watch-remove"
-                            aria-label={tr('list.unwatch', { nick: watched })}
-                            title={tr('list.unwatch', { nick: watched })}
-                            onClick={() => onWatchSet(ref.slug, watched, true)}
-                          >
-                            <CloseIcon size={12} />
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                <form
-                  className="watch-add"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const nick = draft.trim();
-                    if (nick === '') return;
-                    onWatchSet(ref.slug, nick, false);
-                    setWatchDraft((current) => ({ ...current, [ref.slug]: '' }));
-                  }}
-                >
-                  <input
-                    value={draft}
-                    onChange={(event) =>
-                      setWatchDraft((current) => ({ ...current, [ref.slug]: event.target.value }))
-                    }
-                    placeholder={tr('list.watchAdd')}
-                    aria-label={tr('list.watchAddAria', { network: ref.slug })}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                </form>
-              </div>
-            );
-          })}
-        </div>
-      )}
     </aside>
   );
 }

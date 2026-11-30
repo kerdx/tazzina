@@ -31,6 +31,7 @@ use tazzina_core::rest::{Login, LoginStep, Rest, RestError};
 use tazzina_core::wire::{Boot, Subject};
 use tower_http::cors::CorsLayer;
 use tazzina_core::event;
+use tazzina_core::watchlist;
 use tazzina_core::ws::{self, Connect};
 use tower_http::services::{ServeDir, ServeFile};
 use url::Url;
@@ -625,6 +626,42 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                                     .with_ref(reference),
                                 )
                                 .await;
+                            }
+                            continue;
+                        }
+                        if value.get("type").and_then(Value::as_str) == Some("watchlist") {
+                            // A push that answers, so the caller brings its own
+                            // `ref`: the reply is the only frame matching it.
+                            // The relay's own refs are numbers, and the webview's
+                            // are `hi-…`, so the two can never be confused.
+                            let reference = value
+                                .get("ref")
+                                .and_then(Value::as_str)
+                                .map(str::to_string);
+                            let Some(reference) = reference else {
+                                let _ = browser
+                                    .send(say(
+                                        json!({"type": "error", "message": "watchlist senza ref"}),
+                                    ))
+                                    .await;
+                                continue;
+                            };
+                            let Some(action) = watchlist::Action::from_json(&value) else {
+                                let _ = browser
+                                    .send(say(
+                                        json!({"type": "error", "message": "watchlist non valida"}),
+                                    ))
+                                    .await;
+                                continue;
+                            };
+                            if ws::send(
+                                &mut upstream,
+                                &action.frame(&event::user_topic(&args.user), reference),
+                            )
+                            .await
+                            .is_err()
+                            {
+                                break;
                             }
                             continue;
                         }

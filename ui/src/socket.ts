@@ -184,13 +184,28 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
       } catch {
         return false;
       }
-      // Two control lines, two commands: a verb is a push on the user topic, an
-      // `open` is a subscription to a window that did not exist at connect time.
-      const control = value as { type?: string; network?: string; window?: string };
+      // Three control lines, three commands: a verb is a push on the user
+      // topic, an `open` is a subscription to a window that did not exist at
+      // connect time, and a `watchlist` is the one push that answers — the `ref`
+      // is the caller's, because the reply has to come back to the caller.
+      const control = value as {
+        type?: string;
+        network?: string;
+        window?: string;
+        action?: string;
+        pattern?: string;
+        ref?: string;
+      };
       const command =
         control.type === 'open'
           ? api.invoke('open', { network: control.network, window: control.window })
-          : api.invoke('verb', { value });
+          : control.type === 'watchlist'
+            ? api.invoke('watchlist_push', {
+                action: control.action,
+                pattern: control.pattern ?? null,
+                reference: control.ref,
+              })
+            : api.invoke('verb', { value });
       void command.catch(() => handlers.onStatus?.('error'));
       return true;
     },

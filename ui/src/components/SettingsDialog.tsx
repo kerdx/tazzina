@@ -7,12 +7,34 @@ import { SETTING_ICONS } from './settingIcons';
 import { ServerBook } from './ServerBook';
 import { ChevronDownIcon } from './Icons';
 import { ThemeSwatch } from './ThemeSwatch';
+import { Watchlist } from './Watchlist';
+import { HighlightList } from './HighlightList';
 import type { Theme } from '../theme';
+import type { WatchState } from '../watch';
+import type { NetworkRef } from '../boot';
 
 interface Props {
   values: Values;
   onChange: (id: Preference['id'], value: string | boolean) => void;
   onClose: () => void;
+  /**
+   * The watch list, absent until there is a session: the door opens the same
+   * screen, and there is nothing to watch before a login.
+   */
+  watch?: WatchState;
+  /** `/boot`'s id → slug pairs, so the watch page can name a network. */
+  watchNetworks?: NetworkRef[];
+  /** Add (watching=false) or remove (watching=true) a nick, by network slug. */
+  onWatchSet?: (network: string, nick: string, watching: boolean) => void;
+  /**
+   * The keyword highlights, `null` until the server has answered once: not an
+   * empty list, because "none yet" and "not asked" are different screens.
+   */
+  highlights?: string[] | null;
+  /** Why the last highlight write was refused, in the server's own words. */
+  highlightsError?: string | null;
+  /** Add (watching=false) or remove (watching=true) a highlight word. */
+  onHighlightSet?: (pattern: string, watching: boolean) => void;
 }
 
 /**
@@ -27,7 +49,17 @@ interface Props {
  * Every choice is applied the moment it is picked: a settings screen with a
  * "save" button asks a question the switch has already answered.
  */
-export function SettingsDialog({ values, onChange, onClose }: Props) {
+export function SettingsDialog({
+  values,
+  onChange,
+  onClose,
+  watch,
+  watchNetworks,
+  onWatchSet,
+  highlights,
+  highlightsError,
+  onHighlightSet,
+}: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
@@ -153,7 +185,28 @@ export function SettingsDialog({ values, onChange, onClose }: Props) {
                   {tr(preference.label)}
                 </h3>
                 {preference.note && <p className="settings-note">{tr(preference.note)}</p>}
-                {preference.kind === 'servers' ? (
+                {preference.kind === 'highlight' ? (
+                  // Server state, like the watch list below it: the answer to a
+                  // push, so it needs a session and a socket that can carry one.
+                  highlights && onHighlightSet ? (
+                    <HighlightList
+                      patterns={highlights}
+                      error={highlightsError ?? null}
+                      onSet={onHighlightSet}
+                    />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.highlight.away')}</p>
+                  )
+                ) : preference.kind === 'watch' ? (
+                  // The watch list holds no stored value: it edits what the
+                  // server remembers about nicks, so it needs a live session
+                  // and is the one row that can be absent.
+                  watch && onWatchSet ? (
+                    <Watchlist watch={watch} networks={watchNetworks ?? []} onSet={onWatchSet} />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.watchlist.away')}</p>
+                  )
+                ) : preference.kind === 'servers' ? (
                   // The one row whose value is not a word: it edits the address
                   // book the door reads, through the same store.
                   <ServerBook />

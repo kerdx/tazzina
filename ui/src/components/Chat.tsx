@@ -61,6 +61,12 @@ interface Props {
   onWatchToggle: (window: GrappaWindow, nick: string) => void;
   /** Add/remove a nick from the settings pane, by network slug. */
   onWatchSet: (network: string, nick: string, watching: boolean) => void;
+  /** The keyword highlights the account holds; `null` until the server answers. */
+  highlights: string[] | null;
+  /** Why the last highlight write was refused, in the server's own words. */
+  highlightError: string | null;
+  /** Add/remove a highlight word from the settings pane. */
+  onHighlightSet: (pattern: string, watching: boolean) => void;
   /** `/boot`'s id → slug pairs, for the settings pane. */
   networks: NetworkRef[];
   /** Enter a channel from a name in a thread: the app sends it and says so. */
@@ -107,6 +113,9 @@ export function Chat({
   watch,
   onWatchToggle,
   onWatchSet,
+  highlights,
+  highlightError,
+  onHighlightSet,
   networks,
   onJoin,
   onVerb,
@@ -318,9 +327,6 @@ export function Chat({
           layout={display.layout}
           onCommand={(window, command) => onSend(window, command)}
           onDirectory={onDirectory}
-          watch={watch}
-          watchNetworks={networks}
-          onWatchSet={onWatchSet}
         />
 
         {active ? (
@@ -415,6 +421,12 @@ export function Chat({
           display={display}
           onDisplay={onDisplay}
           onClose={() => setSettingsOpen(false)}
+          watch={watch}
+          watchNetworks={networks}
+          onWatchSet={onWatchSet}
+          highlights={highlights}
+          highlightsError={highlightError}
+          onHighlightSet={onHighlightSet}
         />
       )}
     </div>

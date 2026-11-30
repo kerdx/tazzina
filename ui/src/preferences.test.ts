@@ -16,7 +16,8 @@ describe('filterPreferences', () => {
   it('shows everything for an empty query, one section per group', () => {
     const sections = filterPreferences('', label);
     expect(sections.map((section) => section.group.id)).toEqual(GROUPS.map((group) => group.id));
-    expect(sections.flatMap((section) => section.preferences)).toHaveLength(2 + 2 + 1 + 2);
+    // look 2, list 2, alerts 1, watch 2, servers 2 — one group each, in order.
+    expect(sections.flatMap((section) => section.preferences)).toHaveLength(2 + 2 + 1 + 2 + 2);
   });
 
   it('matches the words of a row, of its note and of its choices', () => {

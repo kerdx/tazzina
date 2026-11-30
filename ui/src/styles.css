@@ -658,6 +658,13 @@ kbd {
   color: var(--text-secondary);
 }
 
+/* A write the server refused, in its own words: the row did not happen. */
+.settings-error {
+  margin: 0;
+  font-size: var(--font-12);
+  color: var(--danger-ink);
+}
+
 /* A row that has too many values for a row: one line, opening on click. */
 .settings-select {
   position: relative;
@@ -880,16 +887,20 @@ kbd {
   color: var(--text-tertiary);
 }
 
-.watch-section {
-  flex: none;
-  max-height: 34%;
-  overflow-y: auto;
-  border-top: 1px solid var(--divider);
-  padding-bottom: var(--space-2);
+/* The watch list, on the settings pane: one block per network, the rows and
+   the field flush with the block's own heading. */
+.watch-lists {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.watch-net {
+  display: grid;
+  gap: 2px;
 }
 
 .watch-net-head {
-  padding: var(--space-1) var(--space-2) 2px;
+  padding: 0 0 2px;
   font-size: var(--font-11);
   font-weight: 600;
   color: var(--text-secondary);
@@ -905,7 +916,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 2px var(--space-2);
+  padding: 2px 0;
   font-size: var(--font-13);
 }
 
@@ -930,7 +941,7 @@ kbd {
 }
 
 .watch-add {
-  padding: 2px var(--space-2);
+  padding: 2px 0 0;
 }
 
 .watch-add input {
