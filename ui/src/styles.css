@@ -182,6 +182,13 @@
   user-select: none;
 }
 
+/* A channel is a place: flat tile, token ink. See `Avatar.tsx` for why the
+   gradient stays with people. */
+.avatar-window {
+  background: var(--surface-active);
+  color: var(--text-secondary);
+}
+
 .presence {
   position: absolute;
   right: -1px;
@@ -1007,7 +1014,7 @@ kbd {
   width: 100%;
   min-width: 0;
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   height: var(--row);
@@ -1015,6 +1022,9 @@ kbd {
   border-radius: var(--radius-md);
   text-align: left;
   position: relative;
+  /* The row is a div: it holds a menu button now, and a button inside a button
+     is not HTML. It keeps a button's pointer and its Enter/Space (Sidebar.tsx). */
+  cursor: pointer;
   transition: background var(--fast) var(--ease);
 }
 
@@ -1057,13 +1067,44 @@ kbd {
 }
 
 .chat-row-head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  /* The gutter the menu button rides in, reserved whether or not it is showing:
+     that is what keeps the right edge — and the name's truncation — still. */
+  padding-right: 20px;
   /* Tall enough for the count, so a row keeps its two-line rhythm whether its
      right edge holds a badge, a state or a time. */
   min-height: 18px;
+}
+
+/* The way into a channel's menu without a right-click. It is drawn on the hover
+   of the row and on the keyboard reaching it, and it is a real button: the row
+   is no longer one, so this is where `aria-haspopup` lives. Its gutter is the
+   20px both lines of text leave free on their right. */
+.row-more {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  display: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--text-tertiary);
+}
+
+.chat-row:hover .row-more,
+.chat-row:focus-visible .row-more {
+  display: grid;
+}
+
+.row-more:hover {
+  background: var(--surface-active);
+  color: var(--text-primary);
 }
 
 .chat-row-name {
@@ -1130,6 +1171,9 @@ kbd {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  /* Same gutter as the head: the two lines end on one right edge, and the menu
+     button has the column to itself. */
+  padding-right: 20px;
 }
 
 .chat-row-preview {

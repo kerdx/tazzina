@@ -58,6 +58,14 @@ export const MenuIcon = (p: Props) => (
   </Frame>
 );
 
+export const MoreIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="5.5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="18.5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+  </Frame>
+);
+
 export const InfoIcon = (p: Props) => (
   <Frame {...p}>
     <circle cx="12" cy="12" r="8.5" />

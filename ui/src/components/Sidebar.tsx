@@ -9,7 +9,15 @@ import type { Layout, Order } from '../settings';
 import { Avatar } from './Avatar';
 import { modLabel } from '../keys';
 import { isNavKey, nextRow } from '../listNav';
-import { BellOffIcon, CloseIcon, GlobeIcon, LockIcon, PinIcon, SearchIcon } from './Icons';
+import {
+  BellOffIcon,
+  CloseIcon,
+  GlobeIcon,
+  LockIcon,
+  MoreIcon,
+  PinIcon,
+  SearchIcon,
+} from './Icons';
 
 interface Props {
   windows: GrappaWindow[];
@@ -132,28 +140,36 @@ export function Sidebar({
     const last = lastSaid.get(window.id);
     const snippet = preview(window, last, nick);
     const state = stateWord(window);
+    const actions = windowActions(window);
     return (
-      <button
+      <div
         key={window.id}
         id={`row-${window.id}`}
         role="option"
+        tabIndex={0}
         aria-selected={window.id === activeId}
         className={`chat-row ${window.id === activeId ? 'is-active' : ''}${
           window.unread > 0 ? ' has-unread' : ''
         }`}
         data-state={window.state ?? undefined}
-        aria-haspopup={windowActions(window).length > 0 ? 'menu' : undefined}
         onClick={() => onSelect(window.id)}
+        onKeyDown={(event) => {
+          // A button's Enter and Space, on a div: the row stopped being a button
+          // because it now holds one, and the menu has to be reachable without a
+          // right-click.
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          onSelect(window.id);
+        }}
         onContextMenu={(event) => {
           // The webview's own menu offers Reload, which throws the session away
           // and lands on the door. A right-click here is about a channel.
           event.preventDefault();
-          const rows = windowActions(window);
-          if (rows.length === 0) return;
+          if (actions.length === 0) return;
           setMenu({ window, at: { x: event.clientX, y: event.clientY } });
         }}
       >
-        <Avatar name={window.name} size={42} presence={window.presence ?? null} />
+        <Avatar name={window.name} size={36} presence={window.presence ?? null} />
         <span className="chat-row-main">
           <span className="chat-row-head">
             <span className="chat-row-name">
@@ -175,6 +191,28 @@ export function Sidebar({
             ) : (
               <span className="chat-row-time">{window.lastActivity}</span>
             )}
+            {actions.length > 0 && (
+              <button
+                type="button"
+                className="row-more"
+                aria-label={tr('list.moreActions')}
+                title={tr('list.moreActions')}
+                aria-haspopup="menu"
+                onClick={(event) => {
+                  // Without this, opening the menu also opens the channel: the
+                  // click bubbles to the row.
+                  event.stopPropagation();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setMenu({ window, at: { x: rect.right, y: rect.bottom } });
+                }}
+                onKeyDown={(event) => {
+                  // The row's own Enter and Space are one level up.
+                  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+                }}
+              >
+                <MoreIcon size={16} />
+              </button>
+            )}
           </span>
           <span className="chat-row-sub">
             <span className="chat-row-preview">
@@ -192,7 +230,7 @@ export function Sidebar({
             )}
           </span>
         </span>
-      </button>
+      </div>
     );
   };
 

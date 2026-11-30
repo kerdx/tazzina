@@ -52,8 +52,13 @@ export function Avatar({ name, size = 54, presence = null, className = '' }: Pro
         width: size,
         height: size,
         fontSize: Math.round(size * 0.34),
-        backgroundImage: `linear-gradient(145deg, ${from}, ${to})`,
         borderRadius: isWindow ? '34%' : '50%',
+        // A channel is a place, not an identity: a hue identifies nobody there,
+        // and eight gradients over twenty channels is a rainbow fighting the
+        // accent on the row that is open. The tile is flat and inked with tokens
+        // (`.avatar-window`); a person keeps the gradient, because two people who
+        // look alike are two people confused.
+        backgroundImage: isWindow ? undefined : `linear-gradient(145deg, ${from}, ${to})`,
       }}
       aria-hidden="true"
     >
