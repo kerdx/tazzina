@@ -4,6 +4,7 @@ import { e2eDevices as fetchDevices, e2eList as fetchList } from '../api';
 import type { E2eDevice } from '../api';
 import type { NetworkRef } from '../boot';
 import { deviceLabel, devicesInOrder, lastSeen, listedButMissing } from '../e2eDevices';
+import { E2eRequestsPane } from './E2eRequestsPane';
 import { ChevronDownIcon } from './Icons';
 
 interface Props {
@@ -117,6 +118,16 @@ export function E2eDevicesPane({ server, token, networks }: Props) {
         <p className="settings-note">{tr('shell.e2e.missing', { n: missing.length })}</p>
       )}
       {error !== null && devices !== null && <p className="settings-note">{error}</p>}
+
+      {/* Consent lives on the same page as the identity because it needs the same
+          thing: the devices this account has here, one of whose `did`s signs the
+          line an accept sends. */}
+      <E2eRequestsPane
+        server={server}
+        token={token}
+        network={slug}
+        devices={devices ?? []}
+      />
     </div>
   );
 }

@@ -728,6 +728,69 @@ async fn prefs(
     }
 }
 
+/// The consent table of an encrypted chat (`CLIENT_PROTOCOL.md` §4i): the table,
+/// the asking, and the three ways to answer or drop one.
+///
+/// One command with a `kind`. A refuse and a dismissal may go bodiless, and that is
+/// a real choice rather than a shortcut: grappa then answers from `*` for the user,
+/// which is the only answer an account with no device can give.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command(rename_all = "snake_case")]
+async fn e2e_requests(
+    server: String,
+    token: String,
+    network: String,
+    kind: String,
+    id: Option<i64>,
+    target: Option<String>,
+    from: Option<String>,
+    payload: Option<String>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    match kind.as_str() {
+        "list" => serde_json::to_value(
+            rest.e2e_requests(&network)
+                .await
+                .map_err(|error| error.detail())?,
+        )
+        .map_err(|error| error.to_string()),
+        "ask" => {
+            let target = target.ok_or("asking needs a `target`")?;
+            let from = from.ok_or("asking needs a `from` device")?;
+            let payload = payload.unwrap_or_else(|| "{\"v\":2}".to_string());
+            serde_json::to_value(
+                rest.e2e_request_ask(&network, &target, &from, &payload)
+                    .await
+                    .map_err(|error| error.detail())?,
+            )
+            .map_err(|error| error.to_string())
+        }
+        "accept" => {
+            let wanted = id.ok_or("accepting needs an `id`")?;
+            let from = from.ok_or("accepting needs a `from` device")?;
+            let payload = payload.unwrap_or_else(|| "{\"v\":2}".to_string());
+            rest.e2e_request_accept(&network, wanted, &from, &payload)
+                .await
+                .map_err(|error| error.detail())
+        }
+        "refuse" => {
+            let wanted = id.ok_or("refusing needs an `id`")?;
+            rest.e2e_request_refuse(&network, wanted, from.as_deref(), payload.as_deref())
+                .await
+                .map_err(|error| error.detail())
+        }
+        "dismiss" => {
+            let wanted = id.ok_or("dismissing needs an `id`")?;
+            rest.e2e_request_dismiss(&network, wanted, from.as_deref(), payload.as_deref())
+                .await
+                .map_err(|error| error.detail())
+        }
+        other => Err(format!(
+            "unknown e2e_requests kind `{other}`: list, ask, accept, refuse or dismiss"
+        )),
+    }
+}
+
 /// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick —
 /// plus the author's half (`create`/`update`) and the two background doors, which
 /// is why the argument list is long: they are one family behind one `kind`.
@@ -1923,6 +1986,7 @@ pub fn run() {
             upload,
             upload_encrypted,
             theme,
+            e2e_requests,
             notify_list,
             notify_add,
             notify_remove,

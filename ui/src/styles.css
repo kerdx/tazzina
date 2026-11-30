@@ -4099,7 +4099,7 @@ kbd {
 }
 
 .theme-token.is-invalid {
-  border-color: var(--danger, var(--accent));
+  border-color: var(--danger);
 }
 
 /* The swatch is the input; the browser's colour picker already draws a button,
@@ -4134,4 +4134,62 @@ kbd {
 
 .theme-background-doors .field {
   flex: 1 1 220px;
+}
+
+/* The consent table, on the same page as the identity: what waits for an answer
+   first, and a row that says in words what it is. The state is a class so a
+   pending row reads as pending without a second copy of the label. */
+.e2e-requests {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--divider);
+}
+
+.e2e-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.e2e-ask .field {
+  flex: 1 1 200px;
+}
+
+.e2e-request-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.e2e-request {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+}
+
+/* What waits for this reader gets the accent edge; the rest is news. */
+.e2e-request.is-incoming {
+  border-left: 3px solid var(--accent);
+}
+
+.e2e-request.is-accepted {
+  border-left: 3px solid var(--accent);
+}
+
+.e2e-request-peer {
+  display: grid;
+  gap: 2px;
+  font-weight: 500;
+}
+
+.e2e-request-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
 }

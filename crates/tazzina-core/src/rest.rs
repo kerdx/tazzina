@@ -255,6 +255,38 @@ pub struct ThemeSlot {
     pub inserted_at: Option<String>,
 }
 
+/// One row of `GET /networks/:slug/e2e/requests` — the consent table.
+///
+/// `state` is the wire's word, kept verbatim: `incoming`, `outgoing`, `accepted`,
+/// `refused`, `expired`. `payload` is the peer's opaque string, `null` on one of
+/// your own askings (grappa keeps no copy of what you sent), and `expires_at` is
+/// `null` on an answer — an answer has no deadline and waits until a client
+/// dismisses it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct E2eRequest {
+    pub id: i64,
+    pub peer: String,
+    pub state: String,
+    #[serde(default)]
+    pub payload: Option<String>,
+    #[serde(default)]
+    pub at: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+/// `GET /networks/:slug/e2e/requests` — the table, wrapped, oldest first.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct E2eRequests {
+    pub requests: Vec<E2eRequest>,
+}
+
+/// `POST /networks/:slug/e2e/requests` — the row the asking wrote, `202`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct E2eRequestReply {
+    pub request: E2eRequest,
+}
+
 /// `POST /themes/background` — the slug the stored image answers with.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThemeBackground {
@@ -943,6 +975,26 @@ impl Rest {
             .http
             .delete(self.url(path)?)
             .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        self.finish(request).await
+    }
+
+    /// A `DELETE` that may carry a body.
+    ///
+    /// `DELETE /networks/:slug/e2e/requests/:id` is either a dismissal (no body
+    /// needed) or a **CANCEL**, which is a line sent to the peer and therefore
+    /// needs `{from, payload}` — the same "both or neither" rule every other route
+    /// in that family follows. `None` sends no body at all rather than `null`.
+    async fn delete_json(&self, path: &str, body: Option<Value>) -> Result<Value, RestError> {
+        let mut request = self
+            .http
+            .delete(self.url(path)?)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
         if let Some(token) = &self.token {
             request = request.bearer_auth(token);
         }
@@ -1849,6 +1901,112 @@ impl Rest {
     pub async fn e2e_send(&self, network: &str, body: Value) -> Result<Value, RestError> {
         let path = format!("/networks/{}/e2e/messages", escape_path(network));
         self.post_value(&path, body).await
+    }
+
+    /// `GET /networks/:slug/e2e/requests` — the consent table as of now, oldest
+    /// first.
+    ///
+    /// `state` is one of `incoming` (the peer asked you), `outgoing` (you asked),
+    /// `accepted`/`refused` (the peer's answer to your asking) and `expired` (your
+    /// asking passed its deadline). `expired` is **derived, never stored**: no
+    /// timer has to fire, and it stays until it is asked again or dismissed. An
+    /// `incoming` past its deadline is not listed at all, and grappa withdraws it
+    /// within the hour.
+    ///
+    /// A read of the table, not of the session: it answers with no session too, and
+    /// it is not replayed — a client asks on every (re)connect.
+    pub async fn e2e_requests(&self, network: &str) -> Result<E2eRequests, RestError> {
+        let path = format!("/networks/{}/e2e/requests", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /networks/:slug/e2e/requests` — `{target, from, payload}`: ask a peer
+    /// to start an encrypted chat, answered `202 {"request": …}`.
+    ///
+    /// `from` is the sending device's `did` and has to be **listed** (`422
+    /// unknown_device` otherwise), because the request is a line from that device.
+    /// The asking is CONSENT, not trust: keys still travel the ordinary way, and
+    /// are pinned and checked as any key is.
+    ///
+    /// Asking again after an expiry or a refusal is a new request with a fresh 24 h
+    /// deadline; when the target's own request is already waiting, grappa sends
+    /// `ACCEPT` instead and the request reads `accepted` (a crossing).
+    pub async fn e2e_request_ask(
+        &self,
+        network: &str,
+        target: &str,
+        from: &str,
+        payload: &str,
+    ) -> Result<E2eRequestReply, RestError> {
+        let path = format!("/networks/{}/e2e/requests", escape_path(network));
+        let value = self
+            .post_value(
+                &path,
+                serde_json::json!({"target": target, "from": from, "payload": payload}),
+            )
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST …/e2e/requests/:id/accept` — `{from, payload}`, a `202 {"msgid": …}`.
+    ///
+    /// An accept **starts the key exchange**, so unlike a refuse it cannot be sent
+    /// for the user from `*`: it needs a listed device, and the body is required.
+    pub async fn e2e_request_accept(
+        &self,
+        network: &str,
+        id: i64,
+        from: &str,
+        payload: &str,
+    ) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/requests/{}/accept", escape_path(network), id);
+        self.post_value(&path, serde_json::json!({"from": from, "payload": payload}))
+            .await
+    }
+
+    /// `POST …/e2e/requests/:id/refuse` — `{from, payload}` optional.
+    ///
+    /// Without a body grappa sends `REFUSE` from `*`, for the user, to the device
+    /// that asked, with payload `{"v":2}`: saying no needs no encryption identity,
+    /// which is why this one is the only answer a client with no device can give.
+    pub async fn e2e_request_refuse(
+        &self,
+        network: &str,
+        id: i64,
+        from: Option<&str>,
+        payload: Option<&str>,
+    ) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/requests/{}/refuse", escape_path(network), id);
+        let body = match (from, payload) {
+            (Some(from), Some(payload)) => serde_json::json!({"from": from, "payload": payload}),
+            // Both or neither, on every route: half a body is a `400`.
+            _ => serde_json::json!({}),
+        };
+        self.post_value(&path, body).await
+    }
+
+    /// `DELETE …/e2e/requests/:id` — `204`. A live `outgoing` request is
+    /// **CANCELLED** (a line to the peer, so `{from, payload}` is required and the
+    /// peer's banner goes too); an answer, an `expired` request or a lapsed
+    /// `incoming` one just goes, with no body.
+    ///
+    /// Dismissing is also the only way to free a room: a side is capped at 32 per
+    /// network and one's own requests never lapse, so retrying later changes
+    /// nothing.
+    pub async fn e2e_request_dismiss(
+        &self,
+        network: &str,
+        id: i64,
+        from: Option<&str>,
+        payload: Option<&str>,
+    ) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/e2e/requests/{}", escape_path(network), id);
+        let body = match (from, payload) {
+            (Some(from), Some(payload)) => Some(serde_json::json!({"from": from, "payload": payload})),
+            _ => None,
+        };
+        self.delete_json(&path, body).await
     }
 
     /// `POST /networks/:slug/channels` — `{"name": "#chan", "key": null}`, a

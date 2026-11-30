@@ -784,6 +784,7 @@ async fn main() -> Result<()> {
         .route("/dev/upload", post(upload))
         .route("/dev/upload_encrypted", post(upload_encrypted))
         .route("/dev/theme", post(theme))
+        .route("/dev/e2e_requests", post(e2e_requests))
         .route("/dev/notify_list", post(notify_list))
         .route("/dev/notify_add", post(notify_add))
         .route("/dev/notify_remove", post(notify_remove))
@@ -1494,6 +1495,106 @@ async fn upload_encrypted(Json(args): Json<UploadEncryptedArgs>) -> Result<Json<
         .await
         .map_err(Failure::rest)?;
     Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
+}
+
+#[derive(Deserialize)]
+struct E2eRequestArgs {
+    server: String,
+    token: String,
+    /// The network slug: every one of these routes is per network.
+    network: String,
+    /// `list`, `ask`, `accept`, `refuse` or `dismiss`.
+    kind: String,
+    #[serde(default)]
+    id: Option<i64>,
+    #[serde(default)]
+    target: Option<String>,
+    /// The sending device's `did`, and it has to be **listed**: a consent line
+    /// comes from a device, not from the account.
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    payload: Option<String>,
+}
+
+/// The consent table of an encrypted chat (`CLIENT_PROTOCOL.md` §4i): the table,
+/// the asking, and the three ways to answer or drop one.
+///
+/// One door with a `kind`, like `theme` and `prefs`: they are one family, and the
+/// read and the writes answer the same row shape, so the pane draws what the
+/// server said rather than what it asked for.
+async fn e2e_requests(Json(args): Json<E2eRequestArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = match args.kind.as_str() {
+        "list" => {
+            let answer = rest
+                .e2e_requests(&args.network)
+                .await
+                .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "ask" => {
+            let target = args
+                .target
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("asking needs a `target`".into()))?;
+            let from = args
+                .from
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("asking needs a `from` device".into()))?;
+            let payload = args.payload.as_deref().unwrap_or("{\"v\":2}");
+            let answer = rest
+                .e2e_request_ask(&args.network, target, from, payload)
+                .await
+                .map_err(Failure::rest)?;
+            serde_json::to_value(answer)
+        }
+        "accept" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("accepting needs an `id`".into()))?;
+            let from = args
+                .from
+                .as_deref()
+                .ok_or_else(|| Failure::blunt("accepting needs a `from` device".into()))?;
+            let payload = args.payload.as_deref().unwrap_or("{\"v\":2}");
+            let answer = rest
+                .e2e_request_accept(&args.network, id, from, payload)
+                .await
+                .map_err(Failure::rest)?;
+            Ok(answer)
+        }
+        // A refuse and a dismissal are `{from, payload}` or nothing, and «nothing»
+        // is a real choice: it is grappa answering from `*` for the user, which is
+        // the only answer an account with no device can give.
+        "refuse" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("refusing needs an `id`".into()))?;
+            let answer = rest
+                .e2e_request_refuse(&args.network, id, args.from.as_deref(), args.payload.as_deref())
+                .await
+                .map_err(Failure::rest)?;
+            Ok(answer)
+        }
+        "dismiss" => {
+            let id = args
+                .id
+                .ok_or_else(|| Failure::blunt("dismissing needs an `id`".into()))?;
+            let answer = rest
+                .e2e_request_dismiss(&args.network, id, args.from.as_deref(), args.payload.as_deref())
+                .await
+                .map_err(Failure::rest)?;
+            Ok(answer)
+        }
+        other => {
+            return Err(Failure::blunt(format!(
+                "unknown e2e_requests kind `{other}`: list, ask, accept, refuse or dismiss"
+            )))
+        }
+    }
+    .map_err(|error| Failure::blunt(error.to_string()))?;
+    Ok(Json(reply))
 }
 
 /// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick.

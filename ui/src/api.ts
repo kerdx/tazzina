@@ -633,6 +633,132 @@ export interface E2eDevice {
 }
 
 /** The account's E2E devices on one network, oldest first, listed or not. */
+/**
+ * One row of the consent table (`CLIENT_PROTOCOL.md` §4i).
+ *
+ * `state` is the wire's word and is kept verbatim: `incoming` (the peer asked you),
+ * `outgoing` (you asked), `accepted`/`refused` (their answer), `expired` (your
+ * asking passed its deadline — **derived**, never stored). `payload` is `null` on
+ * your own asking, because grappa keeps no copy of what you sent, and `expires_at`
+ * is `null` on an answer: an answer has no deadline and waits for a dismissal.
+ */
+export interface E2eRequest {
+  id: number;
+  peer: string;
+  state: 'incoming' | 'outgoing' | 'accepted' | 'refused' | 'expired' | string;
+  payload?: string | null;
+  at?: string | null;
+  expires_at?: string | null;
+}
+
+/**
+ * `GET /networks/:slug/e2e/requests` — the table as of now, oldest first.
+ *
+ * A read of the table, not of the session: it answers with no session too, and it
+ * is not replayed, so a client asks on every (re)connect.
+ */
+export const e2eRequests = (server: string, token: string, network: string) =>
+  call<{ requests: E2eRequest[] }>('e2e_requests', { server, token, network, kind: 'list' });
+
+/**
+ * `POST /networks/:slug/e2e/requests` — ask a peer to start an encrypted chat.
+ *
+ * `from` is the sending device's `did` and must be **listed** (`422
+ * unknown_device`): a consent line comes from a device, not from the account. The
+ * asking is consent, not trust — keys still travel the ordinary way.
+ */
+export const e2eRequestAsk = (
+  server: string,
+  token: string,
+  network: string,
+  target: string,
+  from: string,
+  payload?: string,
+) =>
+  call<{ request: E2eRequest }>('e2e_requests', {
+    server,
+    token,
+    network,
+    kind: 'ask',
+    target,
+    from,
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+/**
+ * `POST …/e2e/requests/:id/accept` — yes, `{from, payload}` required.
+ *
+ * An accept starts the key exchange, so it cannot be sent for the user from `*`:
+ * it needs a listed device, and the body.
+ */
+export const e2eRequestAccept = (
+  server: string,
+  token: string,
+  network: string,
+  id: number,
+  from: string,
+  payload?: string,
+) =>
+  call<{ msgid: string }>('e2e_requests', {
+    server,
+    token,
+    network,
+    kind: 'accept',
+    id,
+    from,
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+/**
+ * `POST …/e2e/requests/:id/refuse` — no, and it needs no identity.
+ *
+ * Without `from`/`payload` grappa sends `REFUSE` from `*`, with payload `{"v":2}`:
+ * saying no is the one answer an account with no device can give.
+ */
+export const e2eRequestRefuse = (
+  server: string,
+  token: string,
+  network: string,
+  id: number,
+  from?: string,
+  payload?: string,
+) =>
+  call<{ msgid?: string }>('e2e_requests', {
+    server,
+    token,
+    network,
+    kind: 'refuse',
+    id,
+    ...(from === undefined ? {} : { from }),
+    ...(payload === undefined ? {} : { payload }),
+  });
+
+/**
+ * `DELETE …/e2e/requests/:id` — 204. A live `outgoing` request is **cancelled** (a
+ * line, so `{from, payload}` is required); an answer or a lapsed `incoming` one just
+ * goes.
+ *
+ * It is also the only way to free a room: a side is capped at 32 per network, and
+ * one's own requests never lapse.
+ */
+export const e2eRequestDismiss = (
+  server: string,
+  token: string,
+  network: string,
+  id: number,
+  from?: string,
+  payload?: string,
+) =>
+  call<unknown>('e2e_requests', {
+    server,
+    token,
+    network,
+    kind: 'dismiss',
+    id,
+    ...(from === undefined ? {} : { from }),
+    ...(payload === undefined ? {} : { payload }),
+  });
+
 export const e2eDevices = (server: string, token: string, network: string) =>
   call<{ devices: E2eDevice[] }>('e2e', { server, token, network, kind: 'devices' });
 
