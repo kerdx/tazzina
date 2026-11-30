@@ -24,6 +24,13 @@ interface Props {
   network: string;
   /** The devices this account has here; `from` has to be one of their `did`s. */
   devices: E2eDevice[];
+  /**
+   * Bumped by `e2e_request`/`e2e_request_gone`. The table is a REST read and the
+   * frames are not replayed, so a change another device made (or a peer's) is
+   * noticed here and nowhere else: the pane re-reads rather than the fold growing
+   * a second copy of the server's own state machine.
+   */
+  reloadKey?: number;
 }
 
 /**
@@ -41,7 +48,7 @@ interface Props {
  * device at all — grappa sends it from `*`, for the user — which is why it is the
  * one answer offered when this account has no device here.
  */
-export function E2eRequestsPane({ server, token, network, devices }: Props) {
+export function E2eRequestsPane({ server, token, network, devices, reloadKey }: Props) {
   const tr = useT();
   const [rows, setRows] = useState<E2eRequest[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +82,7 @@ export function E2eRequestsPane({ server, token, network, devices }: Props) {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, reloadKey]);
 
   /** Every write re-reads the table: the state machine lives on the server. */
   const write = (run: Promise<unknown>) => {

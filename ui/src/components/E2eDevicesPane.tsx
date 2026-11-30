@@ -12,6 +12,8 @@ interface Props {
   token: string;
   /** `/boot`'s id → slug pairs: the identity is per network, and the slug is the path. */
   networks: NetworkRef[];
+  /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
+  consentPing?: number;
 }
 
 /**
@@ -27,7 +29,7 @@ interface Props {
  * key the list names with no registered device is a peer encrypting to a key nobody
  * will ever read, and it is called out rather than hidden.
  */
-export function E2eDevicesPane({ server, token, networks }: Props) {
+export function E2eDevicesPane({ server, token, networks, consentPing }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
   const [devices, setDevices] = useState<E2eDevice[] | null>(null);
@@ -127,6 +129,7 @@ export function E2eDevicesPane({ server, token, networks }: Props) {
         token={token}
         network={slug}
         devices={devices ?? []}
+        reloadKey={consentPing}
       />
     </div>
   );

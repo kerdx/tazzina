@@ -710,6 +710,51 @@ describe('the lookup bundles', () => {
   });
 });
 
+
+describe('the consent table, pushed', () => {
+  // `CLIENT_PROTOCOL.md` §4i: two frames, on the user topic, to every device of
+  // the account. They are a **notification**, not state — the table is a REST read
+  // that is never replayed — so what the fold has to get right is that it carries
+  // the row that moved without inventing the table around it.
+  const user = 'grappa:user:tazzina';
+  const frame = (topic: string, payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic, payload }) as unknown as LiveLine;
+
+  it('carries the row an e2e_request named, and the network it is on', () => {
+    const applied = applyLive(
+      frame(user, {
+        kind: 'e2e_request',
+        network: 'azzurra',
+        request: { id: 12, peer: 'alice', state: 'incoming', payload: '{"v":2}' },
+      }),
+      [],
+      'tazzina',
+    );
+    expect(applied.e2eRequest).toEqual({ network: 'azzurra', id: 12, gone: false });
+    // A notification is not a row: nothing is appended to the conversation.
+    expect(applied.row).toBeNull();
+    expect(applied.changed).toBe(false);
+  });
+
+  it('carries the id of one that went', () => {
+    const applied = applyLive(
+      frame(user, { kind: 'e2e_request_gone', network: 'azzurra', id: 12 }),
+      [],
+      'tazzina',
+    );
+    expect(applied.e2eRequest).toEqual({ network: 'azzurra', id: 12, gone: true });
+  });
+
+  it('drops a frame with no id, rather than guessing one', () => {
+    const applied = applyLive(
+      frame(user, { kind: 'e2e_request', network: 'azzurra' }),
+      [],
+      'tazzina',
+    );
+    expect(applied.e2eRequest).toBeUndefined();
+  });
+});
+
 describe('query_windows_list on a room with several networks', () => {
   // The case as it was reported: an account on three networks, one query open on
   // the third with no message in it yet — so `/boot.heads` has no row and the

@@ -36,6 +36,8 @@ interface Props {
    * waiting for its next read.
    */
   keepNick?: { slug: string; keepNick: boolean };
+  /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
+  consentPing?: number;
   /** Move the local half of `strip_formatting` with the server's. */
   onStrip?: (strip: boolean) => void;
 }
@@ -66,6 +68,7 @@ export function SettingsSheet({
   session,
   onAttached,
   keepNick,
+  consentPing,
   onStrip,
 }: Props) {
   return (
@@ -108,6 +111,7 @@ export function SettingsSheet({
       session={session}
       onAttached={onAttached}
       keepNick={keepNick}
+      consentPing={consentPing}
       onStrip={onStrip}
     />
   );

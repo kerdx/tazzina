@@ -66,6 +66,8 @@ interface Props {
    * it so a switch moved on another device does not look untouched here.
    */
   keepNick?: { slug: string; keepNick: boolean };
+  /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
+  consentPing?: number;
   /**
    * The local half of `strip_formatting`: the server's key seeds
    * `display.format` at boot, and a write moves both.
@@ -100,6 +102,7 @@ export function SettingsDialog({
   session,
   onAttached,
   keepNick,
+  consentPing,
   onStrip,
 }: Props) {
   const tr = useT();
@@ -262,6 +265,7 @@ export function SettingsDialog({
                       server={session.server}
                       token={session.token}
                       networks={watchNetworks}
+                      consentPing={consentPing}
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.ignores.away')}</p>

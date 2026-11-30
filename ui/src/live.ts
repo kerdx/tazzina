@@ -95,6 +95,14 @@ export interface Applied {
   whowas?: { target: string; bundle: Record<string, unknown> };
   /** A `/banlist` answer: the channel, the type-A letter, and the rows it holds. */
   banlist?: { channel: string; mode: string; entries: Record<string, unknown>[] };
+  /**
+   * `e2e_request`/`e2e_request_gone`: **the consent table moved** (`CLIENT_PROTOCOL.md`
+   * §4i). The frame carries one row, or the id of one that went, and nothing here
+   * tries to reconstruct the table from it: the states are derived
+   * (`expired` is never stored), an answer is not replayed, and the only thing a
+   * pushed row can honestly say to a client that did not ask is «re-read it».
+   */
+  e2eRequest?: { network: string; id: number; gone: boolean };
   /** A refused verb, for the caller to show in the window it belongs to. */
   error?: string;
   /**
@@ -677,6 +685,24 @@ function applyEvent(
       : [];
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
+  }
+  if (kind === 'e2e_request' || kind === 'e2e_request_gone') {
+    // Consent, folded as a **notification** and not as state: the table is a REST
+    // read on purpose (`GET /networks/:slug/e2e/requests` answers with no session
+    // and is not replayed), and the five states include one the server derives. So
+    // the frame says which row changed and the pane re-reads, rather than a client
+    // growing a second copy of the table's rules.
+    const slug = typeof payload.network === 'string' ? payload.network : (network ?? '');
+    const request =
+      payload.request !== null && typeof payload.request === 'object'
+        ? (payload.request as Record<string, unknown>)
+        : null;
+    const id = typeof request?.id === 'number' ? request.id : payload.id;
+    if (typeof id !== 'number') return untouched(windows);
+    return {
+      ...untouched(windows),
+      e2eRequest: { network: slug, id, gone: kind === 'e2e_request_gone' },
+    };
   }
   if (kind === 'peer_away') {
     // A bare 301 for a peer we messaged, once, with no "back" on the wire: the

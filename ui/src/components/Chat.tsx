@@ -122,6 +122,8 @@ interface Props {
    * device, which the settings pane draws without re-reading the network.
    */
   keepNick?: { slug: string; keepNick: boolean };
+  /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
+  consentPing?: number;
   /** Move the local half of `strip_formatting` with the server's. */
   onStrip?: (strip: boolean) => void;
   /**
@@ -176,6 +178,7 @@ export function Chat({
   onAskTopic,
   onAttached,
   keepNick,
+  consentPing,
   onStrip,
   offers,
 }: Props) {
@@ -495,6 +498,7 @@ export function Chat({
           session={token ? { server: identity.server, token } : undefined}
           onAttached={onAttached}
           keepNick={keepNick}
+          consentPing={consentPing}
           onStrip={onStrip}
         />
       )}

@@ -261,6 +261,10 @@ export function App() {
    */
   const [netStates, setNetStates] = useState<Record<string, string>>({});
   /** A credential's `keep_nick`, as the socket last reported it. */
+  // Every `e2e_request`/`e2e_request_gone` bumps this. The consent table is a REST
+  // read by design, so the fold's whole job is to say «re-read it» — a counter is
+  // the smallest honest form of that, and the pane re-reads only while it is open.
+  const [consentPing, setConsentPing] = useState(0);
   const [keepNick, setKeepNick] = useState<{ slug: string; keepNick: boolean } | undefined>(
     undefined,
   );
@@ -745,6 +749,7 @@ export function App() {
           // A switch moved on another device: the settings pane draws it from
           // here instead of re-reading `/networks` on a frame it did not ask for.
           if (applied.keepNick) setKeepNick(applied.keepNick);
+          if (applied.e2eRequest) setConsentPing((count) => count + 1);
           if (applied.progress) {
             // `connecting` is the only value worth drawing: `connected` arrives on
             // its own state event, and a progress frame that outlived it would
@@ -1783,6 +1788,7 @@ export function App() {
       onDisconnect={leave}
       onAskTopic={askTopic}
       keepNick={keepNick}
+      consentPing={consentPing}
       onStrip={(strip) =>
         setDisplay((current) => ({ ...current, format: strip ? 'strip' : 'render' }))
       }
