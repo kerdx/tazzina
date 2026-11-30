@@ -13,6 +13,14 @@ interface Props {
   networks: NetworkRef[];
   /** The network the window was on when the pane opened. */
   network: string;
+  /**
+   * A counter the app bumps when `archive_changed`/`archive_purged` arrives.
+   *
+   * The pane is the only thing that wants the news, and it wants exactly one
+   * thing from it: read the listing again. A counter rather than the event
+   * itself, because two purges in a row are two refetches, not one.
+   */
+  signal?: number;
   onClose: () => void;
 }
 
@@ -25,7 +33,7 @@ interface Props {
  * takes: there is no id, and a purge answers 204 with no body, so the row leaves
  * the list because the list was read again, not because the click said so.
  */
-export function ArchiveDialog({ server, token, networks, network, onClose }: Props) {
+export function ArchiveDialog({ server, token, networks, network, signal = 0, onClose }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(network === '' ? (networks[0]?.slug ?? '') : network);
   const [entries, setEntries] = useState<ArchiveEntry[]>([]);
@@ -49,7 +57,7 @@ export function ArchiveDialog({ server, token, networks, network, onClose }: Pro
 
   useEffect(() => {
     load(slug);
-  }, [load, slug]);
+  }, [load, slug, signal]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

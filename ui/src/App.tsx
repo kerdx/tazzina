@@ -174,6 +174,15 @@ export function App() {
   const [directoryNetwork, setDirectoryNetwork] = useState<string | null>(null);
   /** The archive pane is open: what a network keeps and no longer shows. */
   const [archiveOpen, setArchiveOpen] = useState(false);
+  /**
+   * Bumped by `archive_changed`/`archive_purged`: the pane re-reads the listing.
+   *
+   * A counter rather than the payload, because the pane wants one thing from the
+   * news — read `/archive` again — and two purges in a row are two reads. The
+   * target rides along only so a purge of the row under the cursor can be told
+   * apart from a listing that grew.
+   */
+  const [archiveSignal, setArchiveSignal] = useState(0);
   /** Windows whose first page of scrollback has been asked for already. */
   const historyAsked = useRef(new Set<string>());
   /** Routes whose avatar has been asked for already, so a rerender asks once. */
@@ -581,6 +590,12 @@ export function App() {
             // pulse a network that is already up.
             const { slug, state } = applied.progress;
             setNetStates((current) => ({ ...current, [slug]: state }));
+          }
+          if (applied.archiveChanged) {
+            // Only the pane reads the archive, and it reads it when it is open:
+            // the counter is bumped whether or not it is, because the pane
+            // refetches on mount anyway.
+            setArchiveSignal((tick) => tick + 1);
           }
           if (applied.networksChanged) {
             // Three frames with one instruction: re-read the surfaces that own the
@@ -1580,6 +1595,7 @@ export function App() {
         token={stage.token ?? ''}
         networks={networks.current}
         network={latest.current.windows[0]?.network ?? networks.current[0]?.slug ?? ''}
+        signal={archiveSignal}
         onClose={() => setArchiveOpen(false)}
       />
     )}

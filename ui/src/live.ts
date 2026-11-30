@@ -108,6 +108,12 @@ export interface Applied {
   /** A credential's `keep_nick` moved, for the settings checkbox to stay true. */
   keepNick?: { slug: string; keepNick: boolean };
   /**
+   * The archive listing moved: `archive_changed` names the network, and
+   * `archive_purged` adds the target it dropped. A pane that is open re-reads
+   * `GET …/archive`; nothing else has anything to do with it.
+   */
+  archiveChanged?: { slug: string; target: string | null };
+  /**
    * A `/WHO` answer: the target asked about (a channel, or a mask) and the
    * roster it holds. A set, not a person, so it is drawn as one row per member.
    */
@@ -478,6 +484,21 @@ function applyEvent(
     // and `channels_changed` carries nothing at all — the attached set and the
     // channel set are facts only `/boot` and `/networks` have.
     return { ...untouched(windows), networksChanged: true };
+  }
+  if (kind === 'archive_changed' || kind === 'archive_purged') {
+    // The archive is a listing, not a window: `archive_changed` carries only the
+    // network slug and `archive_purged` adds the target it dropped, so the
+    // instruction is «read `/archive` again» — a pane that is open refetches, a
+    // pane that is closed has nothing to do.
+    const slug = typeof payload.network_slug === 'string' ? payload.network_slug : '';
+    if (slug === '') return untouched(windows);
+    return {
+      ...untouched(windows),
+      archiveChanged: {
+        slug,
+        target: typeof payload.target === 'string' ? payload.target : null,
+      },
+    };
   }
   if (kind === 'keep_nick_changed') {
     // One boolean, and it belongs to the credential rather than to a window: the
