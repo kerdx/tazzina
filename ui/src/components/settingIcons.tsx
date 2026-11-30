@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import {
   BellIcon,
+  DensityIcon,
   EyeIcon,
   GlobeIcon,
   LayoutIcon,
@@ -8,6 +9,7 @@ import {
   PaletteIcon,
   ServerIcon,
   SortIcon,
+  TextSizeIcon,
 } from './Icons';
 import type { PreferenceIcon } from '../preferences';
 
@@ -24,6 +26,8 @@ export const SETTING_ICONS: Record<PreferenceIcon, Glyph> = {
   globe: GlobeIcon,
   sort: SortIcon,
   layout: LayoutIcon,
+  density: DensityIcon,
+  text: TextSizeIcon,
   bell: BellIcon,
   list: ListIcon,
   server: ServerIcon,

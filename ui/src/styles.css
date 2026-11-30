@@ -1072,7 +1072,7 @@ kbd {
   min-width: 0;
   /* Tall enough for the count, so a row keeps its two-line rhythm whether its
      right edge holds a badge, a state or a time. */
-  min-height: 18px;
+  min-height: calc(18px * var(--type-scale));
 }
 
 /* The gutter the menu button rides in, reserved whether or not it is showing:
@@ -1193,11 +1193,13 @@ kbd {
 }
 
 .unread {
-  /* It sits on the same right edge as the timestamp it replaces. */
+  /* It sits on the same right edge as the timestamp it replaces. Both its size
+     and the head's floor follow the text scale, or a larger count would clip a
+     pill measured for 11px digits. */
   margin-left: auto;
   flex: none;
-  min-width: 18px;
-  height: 18px;
+  min-width: calc(18px * var(--type-scale));
+  height: calc(18px * var(--type-scale));
   padding: 0 5px;
   display: inline-grid;
   place-items: center;

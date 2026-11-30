@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DISPLAY,
+  applyScales,
   groupByNetwork,
   orderWindows,
   readDisplay,
@@ -33,6 +34,8 @@ describe('readDisplay', () => {
     expect(readDisplay('{"order":"alpha","layout":"boh"}')).toEqual({
       order: 'alpha',
       layout: 'tabs',
+      density: 'normal',
+      type: 'normal',
       notify: true,
       startup: 'default',
     });
@@ -42,6 +45,8 @@ describe('readDisplay', () => {
     expect(readDisplay('{"notify":false}')).toEqual({
       order: 'activity',
       layout: 'tabs',
+      density: 'normal',
+      type: 'normal',
       notify: false,
       startup: 'default',
     });
@@ -59,9 +64,53 @@ describe('readDisplay', () => {
     expect(readDisplay('{"startup":"primo"}').startup).toBe('default');
   });
 
+  it('keeps the density and the text size, and refuses a step it does not offer', () => {
+    expect(readDisplay('{"density":"roomy","type":"large"}')).toMatchObject({
+      density: 'roomy',
+      type: 'large',
+    });
+    // A smaller text than the palettes were measured for is not a step this
+    // app has: a stored one falls back instead of being honoured.
+    expect(readDisplay('{"density":"minuscola","type":"small"}')).toMatchObject({
+      density: 'normal',
+      type: 'normal',
+    });
+  });
+
   it('round-trips what it writes', () => {
-    const chosen = { order: 'alpha', layout: 'grouped', notify: false, startup: 'last' } as const;
+    const chosen = {
+      order: 'alpha',
+      layout: 'grouped',
+      density: 'compact',
+      type: 'xlarge',
+      notify: false,
+      startup: 'last',
+    } as const;
     expect(readDisplay(serialiseDisplay(chosen))).toEqual(chosen);
+  });
+});
+
+describe('applyScales', () => {
+  const stubRoot = () => {
+    const attributes: Record<string, string> = {};
+    return {
+      attributes,
+      setAttribute(name: string, value: string) {
+        attributes[name] = value;
+      },
+    };
+  };
+
+  it('carries the two choices as attributes on the root', () => {
+    const root = stubRoot();
+    applyScales(root, { ...DEFAULT_DISPLAY, density: 'compact', type: 'large' });
+    expect(root.attributes).toEqual({ 'data-density': 'compact', 'data-type': 'large' });
+  });
+
+  it('sends the defaults when nothing was chosen', () => {
+    const root = stubRoot();
+    applyScales(root, DEFAULT_DISPLAY);
+    expect(root.attributes).toEqual({ 'data-density': 'normal', 'data-type': 'normal' });
   });
 });
 

@@ -4,19 +4,36 @@ import type { Key } from './i18n';
 /**
  * How the conversation list is drawn.
  *
- * Two independent choices, because they answer different questions: *in what
- * order* (did somebody just say something here?) and *how much of the account
- * do I want to see at once* (one flat list with per-network tabs, or one column
- * with a heading per network).
+ * Four independent choices, because they answer different questions: *in what
+ * order* (did somebody just say something here?), *how much of the account do I
+ * want to see at once* (one flat list with per-network tabs, or one column with
+ * a heading per network), *how much air* each row is given, and *how big* the
+ * text is.
  */
 export type Order = 'activity' | 'alpha';
 export type Layout = 'tabs' | 'grouped';
+export type Density = 'compact' | 'normal' | 'roomy';
+export type TypeSize = 'normal' | 'large' | 'xlarge';
 /** Which saved server the door points at when the app opens. */
 export type Startup = 'default' | 'last';
 
 export interface Display {
   order: Order;
   layout: Layout;
+  /**
+   * The row's height. The numbers live in `tokens.css`, where the three steps
+   * are written down and argued; this file only carries the choice.
+   */
+  density: Density;
+  /**
+   * A scale over the type tokens, upward only.
+   *
+   * Below 100% the 11px tertiary ink would fall under the contrast this project
+   * measured and documented in `tokens.css`, so there is no smaller step to
+   * offer: a setting that makes the app harder to read than the default is not a
+   * preference, it is a bug with a switch.
+   */
+  type: TypeSize;
   /**
    * Desktop notifications on a mention.
    *
@@ -36,12 +53,15 @@ export interface Display {
 
 /**
  * The defaults are the behaviour a reader already knows: newest activity first,
- * networks as tabs. A settings screen that changes the app on first launch is a
- * settings screen nobody asked for.
+ * networks as tabs, the row height the list was drawn for, the type the palettes
+ * were measured against. A settings screen that changes the app on first launch
+ * is a settings screen nobody asked for.
  */
 export const DEFAULT_DISPLAY: Display = {
   order: 'activity',
   layout: 'tabs',
+  density: 'normal',
+  type: 'normal',
   notify: true,
   startup: 'default',
 };
@@ -50,6 +70,8 @@ export const DISPLAY_KEY = 'tazzina.display';
 
 const ORDERS: Order[] = ['activity', 'alpha'];
 const LAYOUTS: Layout[] = ['tabs', 'grouped'];
+const DENSITIES: Density[] = ['compact', 'normal', 'roomy'];
+const TYPE_SIZES: TypeSize[] = ['normal', 'large', 'xlarge'];
 const STARTUPS: Startup[] = ['default', 'last'];
 
 /**
@@ -72,6 +94,12 @@ export function readDisplay(stored: string | null): Display {
     layout: LAYOUTS.includes(record.layout as Layout)
       ? (record.layout as Layout)
       : DEFAULT_DISPLAY.layout,
+    density: DENSITIES.includes(record.density as Density)
+      ? (record.density as Density)
+      : DEFAULT_DISPLAY.density,
+    type: TYPE_SIZES.includes(record.type as TypeSize)
+      ? (record.type as TypeSize)
+      : DEFAULT_DISPLAY.type,
     notify: typeof record.notify === 'boolean' ? record.notify : DEFAULT_DISPLAY.notify,
     startup: STARTUPS.includes(record.startup as Startup)
       ? (record.startup as Startup)
@@ -101,6 +129,40 @@ export const LAYOUT_COPY: Record<Layout, { label: Key; hint: Key }> = {
   tabs: { label: 'shell.layout.tabs.label', hint: 'shell.layout.tabs.hint' },
   grouped: { label: 'shell.layout.grouped.label', hint: 'shell.layout.grouped.hint' },
 };
+
+export const DENSITY_COPY: Record<Density, { label: Key; hint: Key }> = {
+  compact: { label: 'shell.density.compact.label', hint: 'shell.density.compact.hint' },
+  normal: { label: 'shell.density.normal.label', hint: 'shell.density.normal.hint' },
+  roomy: { label: 'shell.density.roomy.label', hint: 'shell.density.roomy.hint' },
+};
+
+export const TYPE_COPY: Record<TypeSize, { label: Key; hint: Key }> = {
+  normal: { label: 'shell.type.normal.label', hint: 'shell.type.normal.hint' },
+  large: { label: 'shell.type.large.label', hint: 'shell.type.large.hint' },
+  xlarge: { label: 'shell.type.xlarge.label', hint: 'shell.type.xlarge.hint' },
+};
+
+/** The two attributes the root carries. The numbers they select live in `tokens.css`. */
+export interface ScaleAttributes {
+  'data-density': Density;
+  'data-type': TypeSize;
+}
+
+export function scaleAttributes(display: Display): ScaleAttributes {
+  return { 'data-density': display.density, 'data-type': display.type };
+}
+
+/** The root of the document, or a stub of it: both are attributes and nothing more. */
+export interface ScaleRoot {
+  setAttribute(name: string, value: string): void;
+}
+
+export function applyScales(root: ScaleRoot, display: Display): void {
+  const attributes = scaleAttributes(display);
+  for (const name of Object.keys(attributes) as (keyof ScaleAttributes)[]) {
+    root.setAttribute(name, attributes[name]);
+  }
+}
 
 /**
  * Pinned windows first, then the chosen order — inside both halves.

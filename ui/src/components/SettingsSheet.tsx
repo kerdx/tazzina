@@ -1,5 +1,5 @@
 import { SettingsDialog } from './SettingsDialog';
-import type { Display, Layout, Order, Startup } from '../settings';
+import type { Density, Display, Layout, Order, Startup, TypeSize } from '../settings';
 import type { Theme } from '../theme';
 import type { Locale } from '../i18n';
 import type { WatchState } from '../watch';
@@ -52,6 +52,8 @@ export function SettingsSheet({
         locale,
         order: display.order,
         layout: display.layout,
+        density: display.density,
+        type: display.type,
         notify: display.notify,
         startup: display.startup,
       }}
@@ -62,6 +64,10 @@ export function SettingsSheet({
           onDisplay({ ...display, order: value as Order });
         else if (id === 'layout' && typeof value === 'string')
           onDisplay({ ...display, layout: value as Layout });
+        else if (id === 'density' && typeof value === 'string')
+          onDisplay({ ...display, density: value as Density });
+        else if (id === 'type' && typeof value === 'string')
+          onDisplay({ ...display, type: value as TypeSize });
         else if (id === 'startup' && typeof value === 'string')
           onDisplay({ ...display, startup: value as Startup });
         else if (id === 'notify' && typeof value === 'boolean')

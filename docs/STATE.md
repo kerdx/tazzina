@@ -96,11 +96,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    lines, revisit.
 5. **`tazzina-serve` exists only because of (2)** and because this box has no WebKit. When the
    Tauri app builds, the dev shell is still useful for looking at the UI without a GPU.
-6. **Display choices are local, and applied on the spot.** Order and shape of the conversation
-   list live in `localStorage` (`tazzina.display`), not in grappa's `display_prefs`: they are how
-   *this* screen is read, and a settings panel with a Save button asks a question the radio group
-   already answered. The order sorts on `lastAt` (the row's `server_time`), never on the printed
-   `HH:MM` — 23:59 yesterday is not after 00:05 today.
+6. **Display choices are local, and applied on the spot.** Order, shape and density of the
+   conversation list and the size of the text live in `localStorage` (`tazzina.display`), not in
+   grappa's `display_prefs`: they are how *this* screen is read, and a settings panel with a Save
+   button asks a question the radio group already answered. The order sorts on `lastAt` (the row's
+   `server_time`), never on the printed `HH:MM` — 23:59 yesterday is not after 00:05 today. The
+   density and the text size are two attributes on `<html>` (`data-density`, `data-type`), and the
+   numbers they select — three row heights, three type scales — live only in `tokens.css`: no
+   component knows a pixel. The type scale has no step below 1, because 11px of `--text-tertiary`
+   is already the floor of what passes AA on these surfaces.
 7. **Pure logic lives in testable modules**: `boot.ts` (`/boot` → conversations), `layout.ts`
    (column clamps), `members.ts` (rank order). No `sort` or clamp arithmetic inline in components.
 8. **Nothing is invented.** No fake unread counters, no delivery ticks, no "typing…". IRC has none

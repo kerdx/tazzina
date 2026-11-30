@@ -52,7 +52,7 @@ import {
   withUnread,
 } from './thread';
 import type { Connection } from './socket';
-import { DISPLAY_KEY, readDisplay, serialiseDisplay } from './settings';
+import { DISPLAY_KEY, applyScales, readDisplay, serialiseDisplay } from './settings';
 import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
 import type { Locale } from './i18n';
 import type { Display } from './settings';
@@ -269,6 +269,13 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(DISPLAY_KEY, serialiseDisplay(display));
   }, [display]);
+
+  // Density and text size reach the whole document, the door included, so they
+  // are attributes on the root like the theme — not a style on one pane, or a
+  // menu rendered in a portal would come out at the old size.
+  useEffect(() => {
+    applyScales(document.documentElement, display);
+  }, [display.density, display.type]);
 
   useEffect(() => {
     setLocale(locale);

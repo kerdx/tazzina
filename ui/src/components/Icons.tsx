@@ -252,6 +252,23 @@ export const LayoutIcon = (p: Props) => (
   </Frame>
 );
 
+/** How far apart two rows stand: the same three lines, at two densities. */
+export const DensityIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M4 6h16M4 11h16M4 19h16" />
+  </Frame>
+);
+
+/** A capital, with the arrow that says which way this setting goes. */
+export const TextSizeIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M3.5 19 9 5.5 14.5 19" />
+    <path d="M5.8 14.2h6.4" />
+    <path d="M19 18.5V7" />
+    <path d="M16.6 9.4 19 7l2.4 2.4" />
+  </Frame>
+);
+
 /** The conversation list itself, for the group that holds its two choices. */
 export const ListIcon = (p: Props) => (
   <Frame {...p}>

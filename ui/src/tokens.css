@@ -457,23 +457,26 @@
   --radius-xl: 16px;
   --radius-pill: 999px;
 
-  --font-11: 11px;
-  --font-12: 12px;
-  --font-13: 13px;
-  --font-14: 14px;
-  --font-15: 15px;
-  --font-20: 20px;
-  --font-24: 24px;
-  --font-28: 28px;
+  --font-11: calc(11px * var(--type-scale));
+  --font-12: calc(12px * var(--type-scale));
+  --font-13: calc(13px * var(--type-scale));
+  --font-14: calc(14px * var(--type-scale));
+  --font-15: calc(15px * var(--type-scale));
+  --font-20: calc(20px * var(--type-scale));
+  --font-24: calc(24px * var(--type-scale));
+  --font-28: calc(28px * var(--type-scale));
 
   --leading-tight: 1.28;
   --leading-body: 1.45;
 
   --control: 32px;
-  /* One two-line conversation row. Density comes from this and from the avatar,
-     never from the type: the 11px tertiary ink used to get there is already at
-     the floor of what passes AA. */
-  --row: 48px;
+  /* Two scales the reader turns, carried as attributes on <html> like the theme
+     (see the blocks below and `settings.ts`): `--row-base` from the density,
+     `--type-scale` from the text size. The row is the product of the two, so
+     bigger text never lands in a row that was measured for smaller text. */
+  --row-base: 48px;
+  --type-scale: 1;
+  --row: calc(var(--row-base) * var(--type-scale));
   --sidebar: 400px;
   --rail: 340px;
   --header: 56px;
@@ -481,6 +484,39 @@
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --fast: 120ms;
   --normal: 180ms;
+}
+
+/* Density and text size, three steps each.
+ *
+ * The text only goes up. At 11px the tertiary ink is already at the floor of
+ * what passes AA on these surfaces — the palette comments in this file measure
+ * it — so a «smaller» step would be a setting that makes the app harder to read
+ * than the one it replaced. The row heights are the three that were tried by
+ * hand before this setting existed: 44 presses the two lines together, 48 is the
+ * one the list is drawn for, 56 is air.
+ */
+[data-density='compact'] {
+  --row-base: 44px;
+}
+
+[data-density='normal'] {
+  --row-base: 48px;
+}
+
+[data-density='roomy'] {
+  --row-base: 56px;
+}
+
+[data-type='normal'] {
+  --type-scale: 1;
+}
+
+[data-type='large'] {
+  --type-scale: 1.12;
+}
+
+[data-type='xlarge'] {
+  --type-scale: 1.24;
 }
 
 *,

@@ -17,6 +17,8 @@ export type PreferenceId =
   | 'locale'
   | 'order'
   | 'layout'
+  | 'density'
+  | 'type'
   | 'notify'
   | 'startup'
   | 'servers'
@@ -30,6 +32,8 @@ export type PreferenceIcon =
   | 'globe'
   | 'sort'
   | 'layout'
+  | 'density'
+  | 'text'
   | 'bell'
   | 'list'
   | 'server'
@@ -93,6 +97,19 @@ export const PREFERENCES: Preference[] = [
     ],
   },
   {
+    id: 'type',
+    group: 'look',
+    kind: 'choice',
+    label: 'shell.type.title',
+    note: 'shell.type.note',
+    icon: 'text',
+    choices: [
+      { value: 'normal', label: 'shell.type.normal.label', hint: 'shell.type.normal.hint' },
+      { value: 'large', label: 'shell.type.large.label', hint: 'shell.type.large.hint' },
+      { value: 'xlarge', label: 'shell.type.xlarge.label', hint: 'shell.type.xlarge.hint' },
+    ],
+  },
+  {
     id: 'order',
     group: 'list',
     kind: 'choice',
@@ -114,6 +131,19 @@ export const PREFERENCES: Preference[] = [
     choices: [
       { value: 'tabs', label: 'shell.layout.tabs.label', hint: 'shell.layout.tabs.hint' },
       { value: 'grouped', label: 'shell.layout.grouped.label', hint: 'shell.layout.grouped.hint' },
+    ],
+  },
+  {
+    id: 'density',
+    group: 'list',
+    kind: 'choice',
+    label: 'shell.density.title',
+    note: 'shell.density.note',
+    icon: 'density',
+    choices: [
+      { value: 'compact', label: 'shell.density.compact.label', hint: 'shell.density.compact.hint' },
+      { value: 'normal', label: 'shell.density.normal.label', hint: 'shell.density.normal.hint' },
+      { value: 'roomy', label: 'shell.density.roomy.label', hint: 'shell.density.roomy.hint' },
     ],
   },
   {
