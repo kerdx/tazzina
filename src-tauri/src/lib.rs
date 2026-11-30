@@ -307,6 +307,14 @@ async fn directory(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
+/// `GET /api/server-settings` — the operator's block, read-only: the auto-away
+/// default, the upload caps, the host aliases.
+#[tauri::command(rename_all = "snake_case")]
+async fn server_settings(server: String, token: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.server_settings().await.map_err(|error| error.detail())
+}
+
 /// `POST …/directory/refresh` — ask for a fresh LIST scan. `202` means asked:
 /// the scan is a background job and the `directory_*` pushes are its report.
 #[tauri::command(rename_all = "snake_case")]
@@ -1985,6 +1993,7 @@ pub fn run() {
             members,
             directory,
             directory_refresh,
+            server_settings,
             featured,
             me,
             history,

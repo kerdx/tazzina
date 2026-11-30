@@ -1124,6 +1124,14 @@ export const directory = (
   });
 
 /**
+ * `GET /api/server-settings` — the operator's block, read-only: the auto-away
+ * default, the upload caps and the host aliases (`ui/src/serverFacts.ts` folds
+ * it). The same block `server_settings_changed` pushes when it moves.
+ */
+export const serverSettings = (server: string, token: string) =>
+  call<Record<string, unknown>>('server_settings', { server, token });
+
+/**
  * `POST …/directory/refresh` — ask the bouncer for a fresh `LIST` scan.
  *
  * Measured on the local grappa: `202 {}`. The scan is a background job, so the

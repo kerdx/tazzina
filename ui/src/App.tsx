@@ -82,6 +82,7 @@ import { notificationOf, shouldNotify } from './notify';
 import { hostKey, whoisHost, whoisSummary } from './whois';
 import { LUSERS_SECTIONS, systemLine } from './systemLine';
 import type { SettingsPush } from './settingsPush';
+import type { Bundle, ServerFacts } from './serverFacts';
 import { lusersTarget } from './lusersTarget';
 import { THEME_KEY, applyTheme, initialTheme, themeMeta } from './theme';
 import type { Theme } from './theme';
@@ -290,6 +291,14 @@ export function App() {
   // value there (§4d), which is why this is not a diff to merge but a statement to
   // draw.
   const [settingsPush, setSettingsPush] = useState<SettingsPush | null>(null);
+  /**
+   * What the server says about itself: the operator's block (`server_settings_changed`)
+   * and the front-end bundle it serves (`bundle_hash`). Neither is written here —
+   * every key of the block has a door of its own — so both are facts the settings
+   * pane draws, and the pane keeps its own read for the case no push has landed.
+   */
+  const [serverFacts, setServerFacts] = useState<ServerFacts | null>(null);
+  const [bundle, setBundle] = useState<Bundle | null>(null);
   const [keepNick, setKeepNick] = useState<{ slug: string; keepNick: boolean } | undefined>(
     undefined,
   );
@@ -776,6 +785,8 @@ export function App() {
           if (applied.keepNick) setKeepNick(applied.keepNick);
           if (applied.e2eRequest) setConsentPing((count) => count + 1);
           if (applied.settingsPush) setSettingsPush(applied.settingsPush);
+          if (applied.serverFacts) setServerFacts(applied.serverFacts);
+          if (applied.bundle) setBundle(applied.bundle);
           if (applied.progress) {
             // `connecting` is the only value worth drawing: `connected` arrives on
             // its own state event, and a progress frame that outlived it would
@@ -1872,6 +1883,8 @@ export function App() {
       keepNick={keepNick}
       consentPing={consentPing}
       settingsPush={settingsPush}
+      serverFacts={serverFacts}
+      bundle={bundle}
       onStrip={(strip) =>
         setDisplay((current) => ({ ...current, format: strip ? 'strip' : 'render' }))
       }

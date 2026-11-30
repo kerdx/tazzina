@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { SettingsPush } from '../settingsPush';
+import type { Bundle, ServerFacts } from '../serverFacts';
 import type { GrappaWindow, Identity, Message } from '../types';
 import { RAIL, SIDEBAR, clampWidth, maxWidthFor } from '../layout';
 import type { Bounds } from '../layout';
@@ -127,6 +128,10 @@ interface Props {
   consentPing?: number;
   /** A setting another device changed (§4d): the pane draws the value it pushed. */
   settingsPush?: SettingsPush | null;
+  /** The operator's block, as `server_settings_changed` pushed it. */
+  serverFacts?: ServerFacts | null;
+  /** `bundle_hash`: the front-end bundle the server serves. */
+  bundle?: Bundle | null;
   /** Move the local half of `strip_formatting` with the server's. */
   onStrip?: (strip: boolean) => void;
   /**
@@ -183,6 +188,8 @@ export function Chat({
   keepNick,
   consentPing,
   settingsPush,
+  serverFacts = null,
+  bundle = null,
   onStrip,
   offers,
 }: Props) {
@@ -504,6 +511,8 @@ export function Chat({
           keepNick={keepNick}
           consentPing={consentPing}
           settingsPush={settingsPush}
+          serverFacts={serverFacts}
+          bundle={bundle}
           onStrip={onStrip}
         />
       )}

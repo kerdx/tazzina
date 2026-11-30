@@ -14,6 +14,7 @@ import {
 import type { DisplayPrefs } from '../displayPrefs';
 import type { NetworkRef } from '../boot';
 import type { SettingsPush } from '../settingsPush';
+import type { Bundle, ServerFacts } from '../serverFacts';
 import { ServerSettings } from './ServerSettings';
 import './network.css';
 
@@ -31,6 +32,10 @@ interface Props {
   onStripLocal?: (strip: boolean) => void;
   /** A setting another device changed (§4d): the pane draws the value it pushed. */
   settingsPush?: SettingsPush | null;
+  /** The operator's block, as the wire pushed it (or null before any push). */
+  serverFacts?: ServerFacts | null;
+  /** `bundle_hash`: the front-end bundle the server serves. */
+  bundle?: Bundle | null;
 }
 
 /**
@@ -55,7 +60,15 @@ const TTL_LADDER: { seconds: number | null; label: Key }[] = [
   { seconds: 2_592_000, label: 'shell.prefs.ttl.month' },
 ];
 
-export function PrefsPane({ server, token, networks, onStripLocal, settingsPush }: Props) {
+export function PrefsPane({
+  server,
+  token,
+  networks,
+  onStripLocal,
+  settingsPush,
+  serverFacts = null,
+  bundle = null,
+}: Props) {
   const tr = useT();
   const [ttl, setTtl] = useState<number | null>(null);
   const [confirm, setConfirm] = useState(false);
@@ -341,6 +354,8 @@ export function PrefsPane({ server, token, networks, onStripLocal, settingsPush 
         token={token}
         networks={networks}
         push={settingsPush ?? null}
+        facts={serverFacts}
+        bundle={bundle}
       />
 
       {saved !== null && <span className="perform-saved">{tr(saved)}</span>}

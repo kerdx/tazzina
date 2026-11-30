@@ -105,6 +105,10 @@ pub const HANDLED: &[&str] = &[
     // server keeps as a `notice` row, pushed for the conversations it cannot
     // speak in — the encrypted one
     "no_such_nick",
+    // what the server says about itself: the front-end bundle it serves, and the
+    // operator's own block when it moves (§8b/§8e). Facts to draw, never written
+    "bundle_hash",
+    "server_settings_changed",
     // a `/LIST` scan reporting on itself: a tally, a total, or the reason it gave
     // up. Three frames, one job, no rows — the snapshot is `GET …/directory`
     "directory_progress",

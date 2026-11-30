@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import type { SettingsPush } from '../settingsPush';
-import { setting } from '../api';
+import { serverSettings, setting } from '../api';
+import { factsOf, sizeOf, spanOf } from '../serverFacts';
+import type { Bundle, ServerFacts } from '../serverFacts';
 import type { Key } from '../i18n';
 import type { NetworkRef } from '../boot';
 import { muteEntry, muteKey } from '../mute';
@@ -19,6 +21,14 @@ interface Props {
    * keeping the last text it read.
    */
   push?: SettingsPush | null;
+  /**
+   * The operator's block, as `server_settings_changed` pushed it. The pane reads
+   * the same block once on open (`GET /api/server-settings`), so a session that
+   * joined before the push existed still shows the numbers the server keeps.
+   */
+  facts?: ServerFacts | null;
+  /** `bundle_hash`: the front-end bundle the server serves, shown as a fact. */
+  bundle?: Bundle | null;
 }
 
 /** The three words `ban-mask-form` accepts (`rest::BAN_MASK_FORMS`). */
@@ -53,7 +63,14 @@ const DEBOUNCE_LADDER: { seconds: number | null; label: Key }[] = [
  * a `200` with the old value is a server that did not take the write, and
  * showing the request instead would hide it.
  */
-export function ServerSettings({ server, token, networks, push = null }: Props) {
+export function ServerSettings({
+  server,
+  token,
+  networks,
+  push = null,
+  facts = null,
+  bundle = null,
+}: Props) {
   const tr = useT();
   const [banForm, setBanForm] = useState<string | null>(null);
   const [debounce, setDebounce] = useState<number | null>(null);
@@ -69,6 +86,8 @@ export function ServerSettings({ server, token, networks, push = null }: Props) 
   /** The mute composer: a network from `/boot`, a target typed by hand. */
   const [muteNet, setMuteNet] = useState(() => networks?.[0]?.slug ?? '');
   const [muteTarget, setMuteTarget] = useState('');
+  /** The operator's block, read on open and moved by the push. */
+  const [own, setOwn] = useState<ServerFacts | null>(null);
 
   const load = useCallback(() => {
     void Promise.all([
@@ -97,6 +116,15 @@ export function ServerSettings({ server, token, networks, push = null }: Props) 
         setLoaded(true);
       })
       .catch((cause: unknown) => setError(String(cause)));
+  }, [server, token]);
+
+  // The operator's block is a read of its own: it is the server's behaviour, not
+  // this account's, and it can be absent without any of the six keys above being
+  // absent — so a refusal here is silence, not an error about the pane.
+  useEffect(() => {
+    void serverSettings(server, token)
+      .then((reply) => setOwn(factsOf(reply)))
+      .catch(() => setOwn(null));
   }, [server, token]);
 
   useEffect(() => {
@@ -141,6 +169,13 @@ export function ServerSettings({ server, token, networks, push = null }: Props) 
     return <p className="settings-note">{error}</p>;
   }
   if (!loaded) return null;
+
+  /**
+   * The operator's block the pane draws: the push when one landed, the read when
+   * none has yet. The push is the newer of the two by construction — it is the
+   * server saying the block just moved — so it wins.
+   */
+  const shown = facts ?? own;
 
   /** The mute map, as the wire spells it: `key → {until: seconds|null}`. */
   const muted = (notify?.muted_targets ?? {}) as Record<string, { until?: number | null }>;
@@ -391,6 +426,59 @@ export function ServerSettings({ server, token, networks, push = null }: Props) 
       <p className="settings-note">
         {String(notify?.notification_sound ?? '')} · {tr('shell.server.sound.carried')}
       </p>
+
+      {/* What the server says about itself: the operator's numbers, in read-only
+          form. A native client writes none of them — each has a door of its own —
+          so the honest thing to do with them is show them and say where they
+          come from. */}
+      <h4 className="network-title">{tr('shell.server.facts.title')}</h4>
+      <p className="settings-note">
+        {bundle !== null && bundle.version !== ''
+          ? tr('shell.server.facts.bundle', { version: bundle.version, hash: bundle.hash })
+          : tr('shell.server.facts.bundleUnknown')}
+      </p>
+      {shown !== null && (
+        <>
+          <p className="settings-note">
+            {shown.autoAwayDefault === null
+              ? tr('shell.server.facts.awayNone')
+              : tr('shell.server.facts.away', { span: spanOf(shown.autoAwayDefault) })}
+          </p>
+          {shown.upload !== null && (
+            <ul className="settings-note">
+              {(
+                [
+                  ['image', 'shell.server.facts.image'],
+                  ['document', 'shell.server.facts.document'],
+                  ['audio', 'shell.server.facts.audio'],
+                  ['video', 'shell.server.facts.video'],
+                ] as const
+              ).map(([key, label]) => {
+                const cap = shown.upload?.[key] ?? null;
+                if (cap === null) return null;
+                return (
+                  <li key={key}>
+                    {tr(label)}: {sizeOf(cap)}
+                    {key === 'video' && shown.upload?.videoSeconds != null
+                      ? ` · ${tr('shell.server.facts.videoSpan', { span: spanOf(shown.upload.videoSeconds) })}`
+                      : ''}
+                  </li>
+                );
+              })}
+              {shown.upload.perUser !== null && (
+                <li>
+                  {tr('shell.server.facts.perUser')}: {sizeOf(shown.upload.perUser)}
+                </li>
+              )}
+            </ul>
+          )}
+          {shown.hosts.length > 0 && (
+            <p className="settings-note">
+              {tr('shell.server.facts.hosts', { hosts: shown.hosts.join(', ') })}
+            </p>
+          )}
+        </>
+      )}
 
       {saved !== null && <span className="perform-saved">{tr(saved)}</span>}
       {error !== null && <p className="settings-note">{error}</p>}

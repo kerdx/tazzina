@@ -1,6 +1,7 @@
 import { SettingsDialog } from './SettingsDialog';
 import type { Density, Display, Layout, Order, Startup, TypeSize } from '../settings';
 import type { SettingsPush } from '../settingsPush';
+import type { Bundle, ServerFacts } from '../serverFacts';
 import type { Theme } from '../theme';
 import type { Locale } from '../i18n';
 import type { WatchState } from '../watch';
@@ -41,6 +42,10 @@ interface Props {
   consentPing?: number;
   /** A setting another device changed (§4d): the pane draws the value it pushed. */
   settingsPush?: SettingsPush | null;
+  /** The operator's block, as `server_settings_changed` pushed it. */
+  serverFacts?: ServerFacts | null;
+  /** `bundle_hash`: the front-end bundle the server serves. */
+  bundle?: Bundle | null;
   /** Move the local half of `strip_formatting` with the server's. */
   onStrip?: (strip: boolean) => void;
 }
@@ -73,6 +78,8 @@ export function SettingsSheet({
   keepNick,
   consentPing,
   settingsPush,
+  serverFacts = null,
+  bundle = null,
   onStrip,
 }: Props) {
   return (
@@ -117,6 +124,8 @@ export function SettingsSheet({
       keepNick={keepNick}
       consentPing={consentPing}
       settingsPush={settingsPush}
+      serverFacts={serverFacts}
+      bundle={bundle}
       onStrip={onStrip}
     />
   );

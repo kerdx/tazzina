@@ -770,6 +770,7 @@ async fn main() -> Result<()> {
         .route("/dev/members", post(members))
         .route("/dev/directory", post(directory))
         .route("/dev/directory_refresh", post(directory_refresh))
+        .route("/dev/server_settings", post(server_settings))
         .route("/dev/featured", post(featured))
         .route("/dev/archive", post(archive))
         .route("/dev/archive_purge", post(archive_purge))
@@ -1806,6 +1807,19 @@ async fn directory(Json(args): Json<DirectoryArgs>) -> Result<Json<Value>, Failu
         .await
         .map_err(Failure::rest)?;
     Ok(Json(serde_json::to_value(reply).expect("wire types serialize")))
+}
+
+/// `GET /api/server-settings`: the operator's block, read-only.
+#[derive(Deserialize)]
+struct ServerSettingsArgs {
+    server: String,
+    token: String,
+}
+
+async fn server_settings(Json(args): Json<ServerSettingsArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest.server_settings().await.map_err(Failure::rest)?;
+    Ok(Json(reply))
 }
 
 /// `POST …/directory/refresh`: ask for a fresh LIST scan. `202 {}` is the whole

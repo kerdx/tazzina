@@ -666,6 +666,27 @@ fn summary(event: &Event) -> String {
         };
     }
 
+    // What the server says about itself: the bundle it serves, and the operator's
+    // block. Neither is this client's version, so neither is compared to it.
+    if event.kind == "bundle_hash" {
+        return match (event.str("version"), event.str("hash")) {
+            (Some(version), Some(hash)) => format!("{version} ({hash})"),
+            (Some(version), None) => version.to_string(),
+            _ => "-".to_string(),
+        };
+    }
+    if event.kind == "server_settings_changed" {
+        let away = event
+            .data
+            .get("auto_away")
+            .and_then(|away| away.get("default_debounce_seconds"))
+            .and_then(serde_json::Value::as_i64);
+        return match away {
+            Some(seconds) => format!("operator settings, auto-away {seconds} s"),
+            None => "operator settings".to_string(),
+        };
+    }
+
     // §4j: the 401 for a nick nobody holds, pushed for the conversations the
     // server cannot write into. The nick is the whole news.
     if event.kind == "no_such_nick" {
@@ -1103,6 +1124,23 @@ mod tests {
         assert!(
             line.contains("tazzina [+%]"),
             "the resulting prefixes: {line}"
+        );
+    }
+
+    #[test]
+    fn the_server_says_what_it_serves_and_what_it_keeps() {
+        let read = |payload: serde_json::Value| summary(&Event::decode(&payload).unwrap());
+        assert_eq!(
+            read(json!({"kind": "bundle_hash", "hash": "mt4l20Fs", "version": "1.7.0"})),
+            "1.7.0 (mt4l20Fs)"
+        );
+        assert_eq!(
+            read(json!({"kind": "server_settings_changed", "auto_away": {"default_debounce_seconds": 600}})),
+            "operator settings, auto-away 600 s"
+        );
+        assert_eq!(
+            read(json!({"kind": "server_settings_changed", "upload": {}})),
+            "operator settings"
         );
     }
 

@@ -2048,6 +2048,17 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `GET /api/server-settings` — the operator's own block: the auto-away
+    /// default, the upload caps and the host aliases. Read-only from here: every
+    /// key of it is written through a door of its own, and this client only ever
+    /// shows what the server says it does. Measured on the local grappa: `200`
+    /// with `{http_host_aliases, upload: {…9 caps}, auto_away:
+    /// {default_debounce_seconds}}`, the same block `server_settings_changed`
+    /// pushes when it moves.
+    pub async fn server_settings(&self) -> Result<Value, RestError> {
+        self.get_value("/api/server-settings").await
+    }
+
     /// `POST /networks/:slug/directory/refresh` — ask the bouncer for a fresh
     /// `LIST` scan. Measured on the local grappa: `202 {}`, and the scan is a
     /// background job — the answer says it started, never that it finished. The

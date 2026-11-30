@@ -13,6 +13,8 @@ import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
 import { nickOf } from './topics';
 import { DEFAULT_RANKS, foldIsupport, ranksOf } from './isupport';
+import { bundleOf, factsOf } from './serverFacts';
+import type { Bundle, ServerFacts } from './serverFacts';
 import { scanOf } from './directoryScan';
 import type { Scan } from './directoryScan';
 import { pushOf } from './settingsPush';
@@ -113,6 +115,15 @@ export interface Applied {
    * pushed row can honestly say to a client that did not ask is «re-read it».
    */
   e2eRequest?: { network: string; id: number; gone: boolean };
+  /**
+   * The operator's own block moved (`server_settings_changed`, §8b/§8e): the
+   * auto-away default, the upload caps, the host aliases. A native client writes
+   * none of it — every key has a door of its own — so the frame is a fact to
+   * draw, and the pane that shows the numbers draws this one.
+   */
+  serverFacts?: ServerFacts;
+  /** `bundle_hash`: the front-end bundle the server serves, `{hash, version}`. */
+  bundle?: Bundle;
   /**
    * `no_such_nick`: a nick somebody wrote to is not on the network
    * (`CLIENT_PROTOCOL.md` §4j, v54). The 401 itself is kept by the server as a
@@ -733,6 +744,17 @@ function applyEvent(
       : [];
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
+  }
+  if (kind === 'bundle_hash') {
+    // The bundle the server serves its own webview — not this shell's version,
+    // and not compared to it. Shown as a fact, because a client that announced a
+    // number it does not load would be claiming a build that is not running.
+    const bundle = bundleOf(payload);
+    if (bundle === null) return untouched(windows);
+    return { ...untouched(windows), bundle };
+  }
+  if (kind === 'server_settings_changed') {
+    return { ...untouched(windows), serverFacts: factsOf(payload) };
   }
   if (kind === 'no_such_nick') {
     const nick = typeof payload.nick === 'string' ? payload.nick : '';

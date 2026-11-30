@@ -881,6 +881,48 @@ describe('the consent table, pushed', () => {
   });
 });
 
+describe('what the server says about itself', () => {
+  // Two frames on the user topic, both facts about the server and neither about a
+  // window: `bundle_hash` at the join (measured on the local grappa: `{hash:
+  // "mt4l20Fs", version: "1.7.0"}`) and `server_settings_changed` whenever the
+  // operator's block moves.
+  const user = 'grappa:user:tazzina';
+  const frame = (payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic: user, payload }) as unknown as LiveLine;
+
+  it('carries the bundle the server serves', () => {
+    const applied = applyLive(
+      frame({ kind: 'bundle_hash', hash: 'mt4l20Fs', version: '1.7.0' }),
+      [],
+      'tazzina',
+    );
+    expect(applied.bundle).toEqual({ hash: 'mt4l20Fs', version: '1.7.0' });
+    expect(applied.changed).toBe(false);
+  });
+
+  it('folds the operator block into the numbers the pane draws', () => {
+    const applied = applyLive(
+      frame({
+        kind: 'server_settings_changed',
+        auto_away: { default_debounce_seconds: 600 },
+        http_host_aliases: ['localhost:4000'],
+        upload: { image_per_file_cap_bytes: 10485760 },
+      }),
+      [],
+      'tazzina',
+    );
+    expect(applied.serverFacts?.autoAwayDefault).toBe(600);
+    expect(applied.serverFacts?.hosts).toEqual(['localhost:4000']);
+    expect(applied.serverFacts?.upload?.image).toBe(10485760);
+    // A cap nobody sent is absent, not zero.
+    expect(applied.serverFacts?.upload?.video).toBeNull();
+  });
+
+  it('drops a bundle frame that names no bundle', () => {
+    expect(applyLive(frame({ kind: 'bundle_hash' }), [], 'tazzina').bundle).toBeUndefined();
+  });
+});
+
 describe('a nick nobody holds', () => {
   // `CLIENT_PROTOCOL.md` §4j, v54 — measured on the local grappa (protocol 68):
   // `{kind: "no_such_nick", network: <slug>, nick}` on the **user** topic, right

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterPreferences, usesMenu } from '../preferences';
 import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '../preferences';
 import type { SettingsPush } from '../settingsPush';
+import type { Bundle, ServerFacts } from '../serverFacts';
 import { useT } from '../i18n';
 import { LANGUAGE_LABELS } from '../preferencesCopy';
 import { SETTING_ICONS } from './settingIcons';
@@ -71,6 +72,10 @@ interface Props {
   consentPing?: number;
   /** A setting another device changed (§4d): the pane draws the value it pushed. */
   settingsPush?: SettingsPush | null;
+  /** The operator's block, as `server_settings_changed` pushed it. */
+  serverFacts?: ServerFacts | null;
+  /** `bundle_hash`: the front-end bundle the server serves. */
+  bundle?: Bundle | null;
   /**
    * The local half of `strip_formatting`: the server's key seeds
    * `display.format` at boot, and a write moves both.
@@ -107,6 +112,8 @@ export function SettingsDialog({
   keepNick,
   consentPing,
   settingsPush,
+  serverFacts = null,
+  bundle = null,
   onStrip,
 }: Props) {
   const tr = useT();
@@ -315,6 +322,8 @@ export function SettingsDialog({
                   session ? (
                     <PrefsPane
                       settingsPush={settingsPush}
+                      serverFacts={serverFacts}
+                      bundle={bundle}
                       server={session.server}
                       token={session.token}
                       // `strip_formatting` has a local twin: the pane writes
