@@ -13,6 +13,19 @@ rust-version = "1.85"
 name = "tazzina_desktop"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# The executable is called `tazzina`, not `tazzina-desktop`.
+#
+# Three names have to be one name for a Linux desktop to draw the icon in the
+# dock: the desktop entry's file stem, the icon file installed in hicolor, and
+# the window's Wayland `app_id`. The bundler derives the first two from the
+# binary name (`tauri-bundler`, `bundle/linux/freedesktop/mod.rs`) while the
+# desktop file itself is named after `productName`; the third comes from the
+# executable when `enableGTKAppId` is off. So the binary gets the name that
+# matches `productName` and everything lands on `tazzina`.
+[[bin]]
+name = "tazzina"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
