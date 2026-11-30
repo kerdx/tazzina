@@ -405,6 +405,20 @@ export const nickSet = (server: string, token: string, network: string, nick: st
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 
+/**
+ * `POST /session/networks` — attach an additional network to this identity.
+ *
+ * The server answers **204 with no body**; `{ok: true}` is the door's ack, and
+ * what makes the attach real is the next `/boot` — which is exactly why the
+ * screen has to ask for one. The slug must be on the operator's self-serve
+ * allowlist, so a refusal is an ordinary answer: measured on the local grappa,
+ * a network already held answers `403 network_not_visitor_enabled` (the
+ * allowlist resolves before the duplicate check) and a slug the deployment does
+ * not carry `503 network_unconfigured`.
+ */
+export const sessionAttach = (server: string, token: string, network: string) =>
+  call<{ ok: boolean }>('session_attach', { server, token, network });
+
 /** `POST …/messages`. The echo comes back here *and* on the channel topic. */
 export const sendMessage = (server: string, token: string, network: string, channel: string, body: string) =>
   call<{ row: WireRow | null }>('send', {

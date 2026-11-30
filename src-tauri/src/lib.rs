@@ -141,6 +141,23 @@ async fn share_consume(server: String, token: String) -> Result<LoginReply, Stri
     })
 }
 
+/// `POST /session/networks` — attach an additional network to this subject.
+///
+/// The server answers **204 with no body**; the ack here says the request was
+/// accepted and nothing more. What makes it real is the next `/boot`, which is
+/// what the app re-reads when this succeeds. The slug must be on the operator's
+/// self-serve allowlist: `403 network_not_visitor_enabled` and `409
+/// already_attached` are ordinary answers, and they travel with the server's own
+/// words.
+#[tauri::command(rename_all = "snake_case")]
+async fn session_attach(server: String, token: String, network: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.session_attach(&network)
+        .await
+        .map_err(|error| error.detail())?;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
 /// Networks, channels and the newest page of each, in one request — the cold
 /// boot that must not fan out per channel.
 #[tauri::command(rename_all = "snake_case")]
@@ -1225,6 +1242,7 @@ pub fn run() {
             login,
             totp_verify,
             share_consume,
+            session_attach,
             boot,
             send,
             notice,

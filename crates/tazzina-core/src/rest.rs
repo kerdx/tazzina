@@ -728,6 +728,30 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `POST /session/networks` — attach an **additional** network to this
+    /// subject and spawn its session.
+    ///
+    /// Body `{"network": "<slug>"}`, answer **204 with no body at all**, which is
+    /// why this returns the raw [`Value`] instead of a parsed reply: there is
+    /// nothing to parse, and inventing an `{ok: true}` here would be a shape the
+    /// server never sent.
+    ///
+    /// The slug must be a network the **operator** put in the self-serve
+    /// (`visitor_enabled`) allowlist — the gate is a property of the network and
+    /// not of the subject, so a user accretes exactly as a visitor does
+    /// (`session_controller.ex`, #481). A blank slug is a `400`, a network
+    /// outside the allowlist `403 network_not_visitor_enabled`, one already
+    /// attached `409 already_attached`, a full per-IP/network budget `503`, and an
+    /// upstream that will not come up `502`.
+    ///
+    /// Its sibling `DELETE /session/networks/:slug` is *not* here on purpose:
+    /// detaching is credential management, sits in the `:full_session` scope, and
+    /// answers a per-client token `403 client_token_scope`.
+    pub async fn session_attach(&self, network: &str) -> Result<Value, RestError> {
+        self.post_value("/session/networks", serde_json::json!({ "network": network }))
+            .await
+    }
+
     /// `POST …/messages` with `notice_target`: a NOTICE, filed in the window it
     /// was typed in but addressed to whoever `target` names (a channel or a
     /// nick). Measured on protocol 68: `201` with a `notice` row. Same door as

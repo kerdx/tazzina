@@ -53,6 +53,8 @@ interface Props {
    * bearer rather than a folded state.
    */
   session?: { server: string; token: string };
+  /** A network was attached: the app has to re-read `/boot` to see it. */
+  onAttached?: () => void;
 }
 
 /**
@@ -80,6 +82,7 @@ export function SettingsDialog({
   aliases,
   onAliasesSet,
   session,
+  onAttached,
 }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
@@ -215,6 +218,7 @@ export function SettingsDialog({
                       server={session.server}
                       token={session.token}
                       networks={watchNetworks}
+                      onAttached={onAttached}
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.network.away')}</p>

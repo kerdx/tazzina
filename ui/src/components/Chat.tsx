@@ -103,6 +103,11 @@ interface Props {
    * has to ask.
    */
   onAskTopic: (window: GrappaWindow) => void;
+  /**
+   * Ask the app for a fresh `/boot`: `POST /session/networks` answers 204 and
+   * the attached network only exists from the next read.
+   */
+  onAttached: () => void;
 }
 
 export function Chat({
@@ -144,6 +149,7 @@ export function Chat({
   onDisconnect,
   focus,
   onAskTopic,
+  onAttached,
 }: Props) {
   const tr = useT();
   const [activeId, setActiveId] = useState(windows[0]?.id ?? '');
@@ -450,6 +456,7 @@ export function Chat({
           aliases={aliases}
           onAliasesSet={onAliasesSet}
           session={token ? { server: identity.server, token } : undefined}
+          onAttached={onAttached}
         />
       )}
     </div>

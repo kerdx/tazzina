@@ -1353,6 +1353,9 @@ export function App() {
       onArchive={() => setArchiveOpen(true)}
       onDisconnect={() => setStage({ at: 'door' })}
       onAskTopic={askTopic}
+      // `POST /session/networks` answers 204: the network exists from the next
+      // `/boot`, and this is the read that makes it a window.
+      onAttached={resync}
     />
     {directoryOpen && stage.at === 'chat' && (
       <DirectoryDialog

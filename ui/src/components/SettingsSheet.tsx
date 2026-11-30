@@ -26,6 +26,11 @@ interface Props {
   onAliasesSet?: (next: Record<string, string>) => void;
   /** Address and bearer, for the rows that fetch on their own (the ignore list). */
   session?: { server: string; token: string };
+  /**
+   * A network was attached: the app re-reads `/boot`, because the server's
+   * answer carries no network at all.
+   */
+  onAttached?: () => void;
 }
 
 /**
@@ -52,6 +57,7 @@ export function SettingsSheet({
   aliases,
   onAliasesSet,
   session,
+  onAttached,
 }: Props) {
   return (
     <SettingsDialog
@@ -91,6 +97,7 @@ export function SettingsSheet({
       aliases={aliases}
       onAliasesSet={onAliasesSet}
       session={session}
+      onAttached={onAttached}
     />
   );
 }

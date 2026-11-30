@@ -11,6 +11,7 @@ import {
   networks as fetchNetworks,
   nickSet,
   serverPass,
+  sessionAttach,
 } from '../api';
 import type { Credential, NetworkRow } from '../api';
 import { avatarFilename, fromDataUrl, IMAGE_MIMES } from '../avatar';
@@ -32,6 +33,12 @@ interface Props {
   token: string;
   /** `/boot`'s id → slug pairs: the rows are per network, and the slug is the path. */
   networks: NetworkRef[];
+  /**
+   * Called after `POST /session/networks` succeeds, so the app can ask `/boot`
+   * again: the attach answers 204 and the new network exists only from the next
+   * read. Absent means the pane is not wired into a session that can re-boot.
+   */
+  onAttached?: () => void;
 }
 
 /**
@@ -49,7 +56,7 @@ interface Props {
  * already up and never reconnects. The screen says so where it matters instead of
  * pretending the two are the same write.
  */
-export function NetworkPane({ server, token, networks }: Props) {
+export function NetworkPane({ server, token, networks, onAttached }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
   const [rows, setRows] = useState<NetworkRow[] | null>(null);
@@ -58,6 +65,8 @@ export function NetworkPane({ server, token, networks }: Props) {
   /** The two secrets: write-only fields, never filled from a read. */
   const [password, setPassword] = useState('');
   const [secret, setSecret] = useState('');
+  /** The slug of the network to attach: a name, not a URL — the server has it. */
+  const [attachSlug, setAttachSlug] = useState('');
   /** Whether a server password exists — the only thing the server tells about it. */
   const [secretSet, setSecretSet] = useState(false);
   const [saved, setSaved] = useState<Key | null>(null);
@@ -138,8 +147,29 @@ export function NetworkPane({ server, token, networks }: Props) {
       .catch((why: unknown) => setError(String(why)));
   };
 
-  /** `PUT …/server_pass`: a value sets, `""` clears, and the answer is set-ness. */
-  const writeSecret = (value: string, label: Key) => {
+  /**
+   * `POST /session/networks` — one more network on this identity.
+   *
+   * The answer is a 204: the attach happened, and the network exists from the
+   * next `/boot`. So the pane asks the app for that read (`onAttached`) instead
+   * of drawing a row it did not get, and says what it did: the windows arrive
+   * with the re-boot, not with this click.
+   */
+  const attach = () => {
+    const name = attachSlug.trim();
+    if (name === '') return;
+    setError(null);
+    setSaved(null);
+    void sessionAttach(server, token, name)
+      .then(() => {
+        setAttachSlug('');
+        setSaved('shell.network.attach.saved');
+        onAttached?.();
+      })
+      .catch((why: unknown) => setError(String(why)));
+  };
+
+  /** `PUT …/server_pass`: a value sets, `""` clears, and the answer is set-ness. */  const writeSecret = (value: string, label: Key) => {
     setError(null);
     setSaved(null);
     setSecret('');
@@ -423,6 +453,39 @@ export function NetworkPane({ server, token, networks }: Props) {
           </div>
         </>
       )}
+
+      {/* A network that is not on this identity yet: the server holds the list,
+          we only hold a name. It answers 204 and nothing else, so the pane asks
+          for the re-boot instead of drawing a row it was not given. */}
+      <h4 className="network-title">{tr('shell.network.attach.title')}</h4>
+      <div className="network-fields">
+        <label className="network-field">
+          <span>{tr('shell.network.attach.field')}</span>
+          <input
+            type="text"
+            value={attachSlug}
+            spellCheck={false}
+            autoComplete="off"
+            placeholder={tr('shell.network.attach.placeholder')}
+            aria-label={tr('shell.network.attach.field')}
+            onChange={(event) => setAttachSlug(event.target.value)}
+          />
+        </label>
+      </div>
+      <p className="settings-note">{tr('shell.network.attach.note')}</p>
+      <div className="perform-actions">
+        <button
+          type="button"
+          className="perform-save"
+          disabled={attachSlug.trim() === ''}
+          onClick={attach}
+        >
+          {tr('shell.network.attach.submit')}
+        </button>
+        {saved === 'shell.network.attach.saved' && (
+          <span className="perform-saved">{tr('shell.network.attach.saved')}</span>
+        )}
+      </div>
 
       {(saved === 'shell.network.connecting' || saved === 'shell.network.parking') && (
         <span className="perform-saved">{tr('shell.network.saved')}</span>

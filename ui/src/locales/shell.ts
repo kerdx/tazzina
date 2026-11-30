@@ -153,6 +153,13 @@ export const it = {
   'shell.network.server_pass.absent': 'Nessuna password impostata.',
   'shell.network.server_pass.note':
     'La manda PASS quando la sessione sale, per i server che vogliono un segreto di registrazione. Non si legge: il server dice solo se c’è. Un token solo, senza spazi.',
+  'shell.network.attach.title': 'Aggiungi una rete',
+  'shell.network.attach.field': 'Slug della rete',
+  'shell.network.attach.placeholder': 'azzurra',
+  'shell.network.attach.submit': 'Aggiungi',
+  'shell.network.attach.saved': 'rete aggiunta: le finestre arrivano con l’aggiornamento',
+  'shell.network.attach.note':
+    'Solo le reti che l’operatore ha messo a disposizione si possono aggiungere: lo slug è il nome che il server dà alla rete, non un indirizzo. La risposta non porta la rete — la si vede al prossimo aggiornamento della sessione.',
   'shell.pref.theme': 'Tema',
   'shell.pref.theme.note': 'Sei temi, ognuno con la sua palette: si applica subito.',
   'shell.pref.language': 'Lingua',
@@ -376,6 +383,13 @@ export const en: Record<keyof typeof it, string> = {
   'shell.network.server_pass.absent': 'No password is set.',
   'shell.network.server_pass.note':
     'Sent as PASS when the session comes up, for servers that want a registration secret. It is never read back: the server only says whether there is one. One token, no spaces.',
+  'shell.network.attach.title': 'Add a network',
+  'shell.network.attach.field': 'Network slug',
+  'shell.network.attach.placeholder': 'azzurra',
+  'shell.network.attach.submit': 'Add',
+  'shell.network.attach.saved': 'network added: the windows arrive with the refresh',
+  'shell.network.attach.note':
+    'Only the networks the operator opened up can be added: the slug is the name the server gives the network, not an address. The answer carries no network — it shows at the next session refresh.',
   'shell.pref.theme': 'Theme',
   'shell.pref.theme.note': 'Six themes, each with its own palette: applied at once.',
   'shell.pref.language': 'Language',

@@ -528,6 +528,7 @@ async fn main() -> Result<()> {
         .route("/dev/login", post(login))
         .route("/dev/totp_verify", post(totp_verify))
         .route("/dev/share_consume", post(share_consume))
+        .route("/dev/session_attach", post(session_attach))
         .route("/dev/boot", post(boot))
         .route("/dev/send", post(send))
         .route("/dev/notice", post(notice))
@@ -648,6 +649,29 @@ async fn share_consume(Json(args): Json<ShareArgs>) -> Result<Json<Value>, Failu
 struct ShareArgs {
     server: String,
     token: String,
+}
+
+/// `POST /session/networks` — attach an additional network to this subject.
+///
+/// The server answers **204 with no body**, so the door answers `{"ok": true}`
+/// for the UI and nothing else: the new network shows up in the next `/boot`,
+/// which is what the app re-reads when this succeeds. The slug has to be on the
+/// operator's self-serve allowlist, so the refusals (`403
+/// network_not_visitor_enabled`, `409 already_attached`) are the ordinary answer
+/// and travel as the server wrote them.
+async fn session_attach(Json(args): Json<AttachArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    rest.session_attach(&args.network)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct AttachArgs {
+    server: String,
+    token: String,
+    network: String,
 }
 
 async fn boot(Json(args): Json<BootArgs>) -> Result<Json<Boot>, Failure> {
