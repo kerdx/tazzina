@@ -16,10 +16,10 @@ describe('filterPreferences', () => {
   it('shows everything for an empty query, one section per group', () => {
     const sections = filterPreferences('', label);
     expect(sections.map((section) => section.group.id)).toEqual(GROUPS.map((group) => group.id));
-    // look 4, list 3, alerts 1, watch 2, ignore 1, servers 2, connection 3 —
+    // look 4, list 3, alerts 1, watch 2, ignore 1, servers 2, connection 4 —
     // one group each, in order.
     expect(sections.flatMap((section) => section.preferences)).toHaveLength(
-      4 + 3 + 1 + 2 + 1 + 2 + 3,
+      4 + 3 + 1 + 2 + 1 + 2 + 4,
     );
   });
 

@@ -83,6 +83,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `lusers` is `{network_id}` plus the **optional** `mask` and `server` of `/LUSERS <mask> [<server>]` (a server with no mask is refused upstream, so it is never sent alone); the answer is `lusers_bundle` with twelve integer-or-nil fields, broadcast on the user topic and also emitted unsolicited at connect | `tests/live_lusers.rs`: `network` comes back as the **slug** while the verb takes the id, and the counts are numbers | `command.rs::Lusers`, `live.ts` (numeric-only fold), `systemLine.ts` (three rows) | `live_lusers.rs`, `live.test.ts`, `systemLine.test.ts` |
 | `open_query_window` and `close_query_window` are both `{network_id, target_nick}` on the user topic, answered `{:reply, :ok}`, and **each is followed by a fresh `query_windows_list`** — the server's own list is what every client draws | `tests/live_query.rs`: after the open the list carries the nick, after the close it does not | `command.rs::OpenQuery`/`CloseQuery`, `slash.ts::/close`, `thread.ts::markClosed` | `live_query.rs`, `slash.test.ts`, `windowMenu.test.ts` |
 | the perform list is `GET/PUT /networks/:slug/perform` with `{perform_list, oper_pass_set}` — the list is ONE newline-separated string of raw IRC lines run server-side at 001, the secret is write-only with leave-blank-to-keep (`""` clears, an absent key keeps), and nothing broadcasts a change | `tests/live_perform.rs`: the PUT is stored, a fresh GET says the same, and the test restores what it found | `rest::Perform`/`PerformChange`, `perform`/`perform_save` in both shells, `PerformList.tsx` | `live_perform.rs` |
+| a network's settings are one family of REST writes: `GET /networks` answers rows carrying `kind`, `id`, `slug`, `services_flavor`, the **live** nick, the identity, `connection_state(_reason/_changed_at)`, the five un-prefixed CTCP USERINFO fields, `keep_nick` and `avatar_url` (the list row — not `credential_to_json/1`); `PATCH /networks/:slug` takes `{connection_state: "connected"|"parked", reason?}` (a park carries the QUIT reason upstream), `…/identity` `{nick?, ident?, realname?}`, `…/profile` `{age?, gender?, location?, languages?, custom?}`, `…/keep_nick` `{keep_nick: bool}` — **required**, because silence is not «off». Identity and profile are omit-versus-blank (`""` erases, an absent key leaves), a new nick **reconnects** the session while the profile rides the settings bridge without one, and every answer is `credential_to_json/1`: the stored row, so a client draws what it wrote and not its guess | `tests/live_network.rs`: the rows carry the state the pane edits, `PATCH` with the state the network is already in is an idempotent 200 answering the credential, and an empty identity patch leaves all three fields alone | `rest::NetworkRow`/`Credential`, `networks`, `network_state`/`network_identity`/`network_profile`/`network_keep_nick`, the `networks`/`network` doors in both shells, `NetworkPane.tsx`, `network.ts` | `live_network.rs`, `network.test.ts`, `rest::tests` |
 | the vhost view is `GET/PUT /me/settings/vhost` with `{available: [{address, in_pool, granted, name}], selection}` — **one view for the whole identity**, not per network — and the `PUT` body is `{selection: [address, …]}` whose order is the order the server tries; an address outside the allowed set is a `403 forbidden_vhost` | `tests/live_vhost.rs`: reads, writes a selection, reads it back and restores the original | `rest::VhostView`/`VhostOption`, `vhost`/`vhost_set` in both shells, `VhostList.tsx` | `live_vhost.rs` |
 | the alias map is `GET/PUT /me/settings/aliases` with `{aliases: {name: expansion}}`, **one map for the whole identity**: the `PUT` replaces it (an empty map clears every alias, hence the `aliases` wrapper), and the server only normalises the shape (lower-cased name, trimmed expansion, a count cap). Expanding is the **client's** job, and tazzina does it in `alias.ts` with cicchetto's grammar: `$1`…`$9`, `$N-`, `$*`, the rest appended when there is no placeholder, depth cap 5, a cycle named in the error | `tests/live_aliases.rs`: an upper-case name and a padded expansion come back as `w` → `whois`, stored and not merely echoed | `rest::AliasMap`, `aliases`/`aliases_save` in both shells, `alias.ts`, `AliasList.tsx`, the expansion in `App.tsx::onSend` | `live_aliases.rs`, `alias.test.ts` |
 | the composer's history is the client's alone (`drafts.ts`): fifty lines per window, no immediate duplicate, up and down walk it only from the edge of the draft, and stepping past the newest returns the unsent draft | `drafts.test.ts` — the walk, the cap, the duplicate rule and the empty history | `drafts.ts`, `ChatPane.tsx` | `drafts.test.ts` |
@@ -410,6 +411,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `complete.test.ts` | Tab completes the word under the caret (not the last one), addresses a nick at the head of the line, leaves the punctuation alone (`anna,` not `anna ,`), gives only the shared prefix when several names fit, and answers `null` — so the key keeps its own meaning — when there is nothing to finish |
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
 | `i18n.test.ts` | every Italian key has an English one and nothing else, no key claimed by two areas, the same `{placeholders}` in both, no empty text, `?lang=` over storage over browser over Italian, `tc` one/other |
+| `network.test.ts` | the change sets the network pane sends: only the boxes that changed, `""` for a cleared one and no key at all for an untouched one (an untouched save is not a request); the answer folded back in keeps the **live** nick, because the credential carries the stored one, and keeps the network's own names; `failed` is not a state the client offers |
 
 ## 7. Roadmap, with acceptance criteria
 
@@ -784,9 +786,9 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 75 tests: 69 core + 6 CLI; the nine live tests are #[ignore]d
+cargo test                                   # 79 tests: 73 core + 6 CLI; the ten live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 377 UI tests, 37 files
+npm --prefix ui test                         # 403 UI tests, 39 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
@@ -801,7 +803,7 @@ cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + 
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
-# the nine live tests (§2 must be up; the password is the one the script prints)
+# the ten live tests (§2 must be up; the password is the one the script prints)
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignored --nocapture
@@ -811,6 +813,7 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_query    -- --ignor
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_perform  -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_vhost    -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_aliases  -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_network  -- --ignored --nocapture
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)

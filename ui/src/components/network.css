@@ -1,0 +1,69 @@
+/* The network pane: one form per network, two sections and a switch. Its own
+   file so the component carries its styles: `styles.css` is one screen's worth
+   of everything, and this page is one screen in it. */
+
+.network-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.network-actions button[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.network-reason {
+  flex: 1;
+  min-width: 12ch;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-12);
+  padding: 3px var(--space-2);
+}
+
+.network-title {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-12);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.network-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14ch, 1fr));
+  gap: var(--space-2);
+}
+
+.network-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-11);
+  color: var(--text-tertiary);
+}
+
+.network-field input {
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-md);
+  background: var(--control);
+  color: var(--text);
+  font-size: var(--font-12);
+  padding: 3px var(--space-2);
+}
+
+.network-keep {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--font-13);
+}
+
+.network-keep .settings-note {
+  display: block;
+}

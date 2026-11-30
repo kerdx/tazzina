@@ -27,7 +27,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tazzina_core::command as verb;
 use tazzina_core::phoenix::Frame;
-use tazzina_core::rest::{Login, LoginStep, Rest, RestError};
+use tazzina_core::rest::{
+    ConnectionState, IdentityChange, Login, LoginStep, ProfileChange, Rest, RestError,
+};
 use tazzina_core::wire::{Boot, Subject};
 use tower_http::cors::CorsLayer;
 use tazzina_core::event;
@@ -196,6 +198,114 @@ async fn aliases(Json(args): Json<AliasArgs>) -> Result<Json<Value>, Failure> {
     ))
 }
 
+/// `GET /networks` — the rows the settings screen opens on: identity, profile,
+/// keepnick and connection state of every network this subject holds.
+async fn networks(Json(args): Json<NetworksArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let rows = rest.networks().await.map_err(Failure::rest)?;
+    Ok(Json(
+        serde_json::to_value(rows).map_err(|error| Failure::blunt(error.to_string()))?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct NetworksArgs {
+    server: String,
+    token: String,
+}
+
+/// One door for the network's settings writes, because they are one family:
+/// park/connect (`PATCH /networks/:slug`), identity, profile, keepnick. The
+/// `kind` says which body is meant, and every answer is the credential the
+/// server saved — the row `/boot` is built from, not this client's guess.
+async fn network(Json(args): Json<NetworkArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = match args.kind.as_str() {
+        "state" => {
+            let state = match args.connection_state.as_deref() {
+                Some("parked") => ConnectionState::Parked,
+                Some("connected") => ConnectionState::Connected,
+                _ => {
+                    return Err(Failure::blunt(
+                        "connection_state must be connected or parked".into(),
+                    ))
+                }
+            };
+            rest.network_state(&args.network, state, args.reason).await
+        }
+        "identity" => {
+            rest.network_identity(
+                &args.network,
+                IdentityChange {
+                    nick: args.nick,
+                    ident: args.ident,
+                    realname: args.realname,
+                },
+            )
+            .await
+        }
+        "profile" => {
+            rest.network_profile(
+                &args.network,
+                ProfileChange {
+                    age: args.age,
+                    gender: args.gender,
+                    location: args.location,
+                    languages: args.languages,
+                    custom: args.custom,
+                },
+            )
+            .await
+        }
+        "keep_nick" => {
+            let keep = args.keep_nick.ok_or_else(|| {
+                Failure::blunt("keep_nick is required: silence is not «off»".into())
+            })?;
+            rest.network_keep_nick(&args.network, keep).await
+        }
+        other => {
+            return Err(Failure::blunt(format!(
+                "unknown network write `{other}`: state, identity, profile or keep_nick"
+            )))
+        }
+    }
+    .map_err(Failure::rest)?;
+    Ok(Json(
+        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct NetworkArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// `state` | `identity` | `profile` | `keep_nick`: which write this is.
+    kind: String,
+    #[serde(default)]
+    connection_state: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    nick: Option<String>,
+    #[serde(default)]
+    ident: Option<String>,
+    #[serde(default)]
+    realname: Option<String>,
+    #[serde(default)]
+    age: Option<String>,
+    #[serde(default)]
+    gender: Option<String>,
+    #[serde(default)]
+    location: Option<String>,
+    #[serde(default)]
+    languages: Option<String>,
+    #[serde(default)]
+    custom: Option<String>,
+    #[serde(default)]
+    keep_nick: Option<bool>,
+}
+
 #[derive(Deserialize)]
 struct AliasArgs {
     server: String,
@@ -337,6 +447,8 @@ async fn main() -> Result<()> {
         .route("/dev/perform", post(perform))
         .route("/dev/vhost", post(vhost))
         .route("/dev/aliases", post(aliases))
+        .route("/dev/network", post(network))
+        .route("/dev/networks", post(networks))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());

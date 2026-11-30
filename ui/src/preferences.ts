@@ -25,6 +25,7 @@ export type PreferenceId =
   | 'watchlist'
   | 'highlight'
   | 'ignores'
+  | 'network'
   | 'perform'
   | 'vhost'
   | 'aliases'
@@ -86,6 +87,7 @@ export interface Preference {
     | 'watch'
     | 'highlight'
     | 'ignores'
+    | 'network'
     | 'perform'
     | 'vhost'
     | 'aliases'
@@ -215,6 +217,16 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.ignores',
     note: 'shell.pref.ignores.note',
     icon: 'ignore',
+  },
+  {
+    // The network's own row, and the first one in the group: state and identity
+    // come before what an entry runs or which address it binds from.
+    id: 'network',
+    group: 'connection',
+    kind: 'network',
+    label: 'shell.pref.network',
+    note: 'shell.pref.network.note',
+    icon: 'server',
   },
   {
     // One network at a time, like the ignore list: the list belongs to the

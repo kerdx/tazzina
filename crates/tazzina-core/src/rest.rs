@@ -211,6 +211,157 @@ pub struct AliasMap {
     pub aliases: std::collections::BTreeMap<String, String>,
 }
 
+/// Where a network can be put: awake upstream, or parked with a QUIT reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionState {
+    Connected,
+    Parked,
+}
+
+impl ConnectionState {
+    /// The wire spelling `parse_connection_state/1` accepts, and nothing else.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ConnectionState::Connected => "connected",
+            ConnectionState::Parked => "parked",
+        }
+    }
+}
+
+/// The three identity fields, each optional: omitted is «leave it», `""` is
+/// «clear it».
+///
+/// `skip_serializing_if` is the whole point: a `null` would be a value the
+/// server has to refuse, and a missing key is the request that means «non
+/// toccare».
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct IdentityChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nick: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ident: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub realname: Option<String>,
+}
+
+/// The five CTCP USERINFO fields, same omit-versus-blank contract as
+/// [`IdentityChange`].
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ProfileChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub age: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gender: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub languages: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom: Option<String>,
+}
+
+/// One `(subject, network)` credential, as `credential_to_json/1` renders it.
+///
+/// The same row `/boot` is built from, which is why every settings write answers
+/// with it: a client that saved something can draw the saved value instead of
+/// its own guess.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Credential {
+    pub network: String,
+    #[serde(default)]
+    pub nick: Option<String>,
+    #[serde(default)]
+    pub ident: Option<String>,
+    #[serde(default)]
+    pub realname: Option<String>,
+    #[serde(default)]
+    pub sasl_user: Option<String>,
+    #[serde(default)]
+    pub auth_method: Option<String>,
+    #[serde(default)]
+    pub auth_command_template: Option<String>,
+    #[serde(default)]
+    pub autojoin_channels: Vec<String>,
+    #[serde(default)]
+    pub connection_state: Option<String>,
+    #[serde(default)]
+    pub connection_state_reason: Option<String>,
+    #[serde(default)]
+    pub connection_state_changed_at: Option<String>,
+    // The CTCP USERINFO profile is un-prefixed on the wire; the `profile_`
+    // prefix is a storage column, not a name a client should learn.
+    #[serde(default)]
+    pub age: Option<String>,
+    #[serde(default)]
+    pub gender: Option<String>,
+    #[serde(default)]
+    pub location: Option<String>,
+    #[serde(default)]
+    pub languages: Option<String>,
+    #[serde(default)]
+    pub custom: Option<String>,
+    #[serde(default)]
+    pub keep_nick: bool,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub inserted_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+/// One row of `GET /networks`, as `network_with_nick_to_json/4` renders it.
+///
+/// Not a [`Credential`]: the list row carries the network's own id, slug and
+/// `services_flavor`, adds the live connection, and omits the SASL and autojoin
+/// columns. It does carry the whole settings surface — identity, profile,
+/// `keep_nick` — which is why the settings screen can open on real values
+/// instead of asking the writer to guess them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NetworkRow {
+    /// `user` or `visitor`: the same row serving the two subject kinds.
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub id: Option<i64>,
+    pub slug: String,
+    #[serde(default)]
+    pub services_flavor: Option<String>,
+    /// The **live** nick when a session is up, the credential's otherwise.
+    #[serde(default)]
+    pub nick: Option<String>,
+    #[serde(default)]
+    pub ident: Option<String>,
+    #[serde(default)]
+    pub realname: Option<String>,
+    #[serde(default)]
+    pub connection_state: Option<String>,
+    #[serde(default)]
+    pub connection_state_reason: Option<String>,
+    #[serde(default)]
+    pub connection_state_changed_at: Option<String>,
+    #[serde(default)]
+    pub connection: Option<serde_json::Value>,
+    #[serde(default)]
+    pub age: Option<String>,
+    #[serde(default)]
+    pub gender: Option<String>,
+    #[serde(default)]
+    pub location: Option<String>,
+    #[serde(default)]
+    pub languages: Option<String>,
+    #[serde(default)]
+    pub custom: Option<String>,
+    #[serde(default)]
+    pub keep_nick: bool,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub inserted_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
 /// The perform surface of one network, as `networks_json.ex` renders it.
 ///
 /// `perform_list` is one **string**, newline-separated: the lines are raw IRC
@@ -386,6 +537,20 @@ impl Rest {
         let mut request = self
             .http
             .post(self.url(path)?)
+            .json(&body)
+            .header(CLIENT_ID_HEADER, &self.client_id);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        self.finish(request).await
+    }
+
+    /// A `PATCH`, which is how the network settings speak: the body names the
+    /// fields to change, and an omitted one is left alone.
+    async fn patch_value(&self, path: &str, body: Value) -> Result<Value, RestError> {
+        let mut request = self
+            .http
+            .patch(self.url(path)?)
             .json(&body)
             .header(CLIENT_ID_HEADER, &self.client_id);
         if let Some(token) = &self.token {
@@ -794,6 +959,86 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `GET /networks` — every network this subject holds a credential on.
+    ///
+    /// The list the settings screen reads before it lets anyone write: the
+    /// fields it edits are all here, so a form opens on stored values rather
+    /// than on blanks that a save would turn into erasures.
+    pub async fn networks(&self) -> Result<Vec<NetworkRow>, RestError> {
+        let value = self.get_value("/networks").await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PATCH /networks/:slug` — park or connect the network.
+    ///
+    /// Body `{connection_state: "connected"|"parked", reason?}`: a park carries
+    /// the QUIT reason upstream, so it is the same request the reference client
+    /// sends when an operator puts a network to sleep. The answer is the
+    /// credential, i.e. the row this client's `/boot` was built from.
+    pub async fn network_state(
+        &self,
+        network: &str,
+        state: crate::rest::ConnectionState,
+        reason: Option<String>,
+    ) -> Result<Credential, RestError> {
+        let path = format!("/networks/{}", escape_path(network));
+        let mut body = serde_json::json!({ "connection_state": state.as_str() });
+        if let Some(reason) = reason {
+            body["reason"] = serde_json::json!(reason);
+        }
+        let value = self.patch_value(&path, body).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PATCH /networks/:slug/identity` — nick, ident, realname.
+    ///
+    /// Omitted keys are left alone, `""` clears: the same omit-versus-blank
+    /// contract every settings door on this server keeps. Live-applied: the
+    /// server bounces the upstream connection so the network sees the new nick.
+    pub async fn network_identity(
+        &self,
+        network: &str,
+        change: IdentityChange,
+    ) -> Result<Credential, RestError> {
+        let path = format!("/networks/{}/identity", escape_path(network));
+        let value = self
+            .patch_value(&path, serde_json::to_value(change)?)
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PATCH /networks/:slug/profile` — the CTCP USERINFO profile.
+    ///
+    /// Unlike the identity this never bounces the session: the fields ride the
+    /// settings bridge to the running one.
+    pub async fn network_profile(
+        &self,
+        network: &str,
+        change: ProfileChange,
+    ) -> Result<Credential, RestError> {
+        let path = format!("/networks/{}/profile", escape_path(network));
+        let value = self
+            .patch_value(&path, serde_json::to_value(change)?)
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `PATCH /networks/:slug/keep_nick` — the keepnick switch.
+    ///
+    /// A boolean and nothing else: silence is not «off», so the key is required
+    /// and a missing one is a 400 the caller should never earn.
+    pub async fn network_keep_nick(
+        &self,
+        network: &str,
+        keep: bool,
+    ) -> Result<Credential, RestError> {
+        let path = format!("/networks/{}/keep_nick", escape_path(network));
+        let value = self
+            .patch_value(&path, serde_json::json!({ "keep_nick": keep }))
+            .await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// `GET /me/settings/vhost` — the addresses this subject may bind, and the
     /// selection already stored.
     ///
@@ -993,11 +1238,129 @@ impl From<serde_json::Error> for RestError {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_network_change_sends_only_the_fields_it_names() {
+        // Omitted is «leave it», `""` is «clear it»: a `null` would be a value
+        // the server has to refuse, so the key must be absent.
+        let nick_only = IdentityChange {
+            nick: Some("tazzina2".into()),
+            ..IdentityChange::default()
+        };
+        assert_eq!(
+            serde_json::to_value(nick_only).unwrap(),
+            serde_json::json!({ "nick": "tazzina2" })
+        );
+
+        let clearing = IdentityChange {
+            realname: Some(String::new()),
+            ..IdentityChange::default()
+        };
+        assert_eq!(
+            serde_json::to_value(clearing).unwrap(),
+            serde_json::json!({ "realname": "" })
+        );
+
+        // The profile's five fields travel un-prefixed: `profile_age` is a
+        // storage column, not a name a client should learn.
+        let profile = ProfileChange {
+            age: Some("40".into()),
+            location: Some("Bologna".into()),
+            ..ProfileChange::default()
+        };
+        assert_eq!(
+            serde_json::to_value(profile).unwrap(),
+            serde_json::json!({ "age": "40", "location": "Bologna" })
+        );
+
+        assert_eq!(ConnectionState::Connected.as_str(), "connected");
+        assert_eq!(ConnectionState::Parked.as_str(), "parked");
+    }
+
+    #[test]
+    fn a_credential_decodes_from_the_shape_the_server_renders() {
+        // Read off `Wire.credential_to_json/1`: the fields a settings write
+        // answers with, including the un-prefixed profile and the avatar URL.
+        let body = serde_json::json!({
+            "network": "azzurra",
+            "nick": "tazzina",
+            "ident": "tazzina",
+            "realname": "Tazzina",
+            "sasl_user": null,
+            "auth_method": "auto",
+            "auth_command_template": null,
+            "autojoin_channels": ["#tazzina"],
+            "connection_state": "parked",
+            "connection_state_reason": "notte",
+            "connection_state_changed_at": "2026-11-30T22:00:00Z",
+            "age": "40",
+            "gender": null,
+            "location": "Bologna",
+            "languages": "it, en",
+            "custom": null,
+            "keep_nick": true,
+            "avatar_url": "https://grappa.example/uploads/abc",
+            "inserted_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-11-30T22:00:00Z"
+        });
+        let credential: Credential = serde_json::from_value(body).unwrap();
+        assert_eq!(credential.network, "azzurra");
+        assert_eq!(credential.connection_state.as_deref(), Some("parked"));
+        assert_eq!(credential.age.as_deref(), Some("40"));
+        assert!(credential.gender.is_none());
+        assert!(credential.keep_nick);
+        assert_eq!(credential.autojoin_channels, vec!["#tazzina".to_string()]);
+    }
+
+    #[test]
+    fn a_network_row_decodes_from_the_shape_the_list_renders() {
+        // Read off `Wire.network_with_nick_to_json/4`: the row `GET /networks`
+        // answers, which is where the settings pane reads what to draw. It is
+        // NOT a credential — `id`, `slug` and `services_flavor` are the
+        // network's, and the SASL columns are not on the list at all.
+        let body = serde_json::json!({
+            "kind": "user",
+            "id": 7,
+            "slug": "azzurra",
+            "services_flavor": "atheme",
+            "nick": "tazzina",
+            "ident": "tazzina",
+            "realname": "Tazzina",
+            "connection_state": "connected",
+            "connection_state_reason": null,
+            "connection_state_changed_at": "2026-11-30T22:00:00Z",
+            "connection": { "server": "irc.example.org", "port": 6697, "tls": true, "registered": true },
+            "age": "40",
+            "gender": null,
+            "location": "Bologna",
+            "languages": "it, en",
+            "custom": null,
+            "keep_nick": true,
+            "avatar_url": null,
+            "inserted_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-11-30T22:00:00Z"
+        });
+        let row: NetworkRow = serde_json::from_value(body).unwrap();
+        assert_eq!(row.slug, "azzurra");
+        assert_eq!(row.id, Some(7));
+        assert_eq!(row.nick.as_deref(), Some("tazzina"));
+        assert_eq!(row.age.as_deref(), Some("40"));
+        assert!(row.keep_nick);
+        // `connection` is passed through untouched: this crate never reads it,
+        // and pinning the fields here would make a server addition a decode error.
+        assert_eq!(row.connection.unwrap()["port"], 6697);
+
+        // The minimum a row can be: a slug, and every other column absent.
+        let sparse: NetworkRow =
+            serde_json::from_value(serde_json::json!({ "slug": "blu" })).unwrap();
+        assert_eq!(sparse.slug, "blu");
+        assert!(!sparse.keep_nick);
+        assert!(sparse.connection_state.is_none());
+    }
+
     /// A failure with a cause, which is the shape `reqwest` hands us: the
     /// outer sentence says what was attempted, the source says what went wrong.
     #[derive(Debug)]
     struct Wrapped(&'static str, Option<Box<Wrapped>>);
-
     impl std::fmt::Display for Wrapped {
         fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             formatter.write_str(self.0)

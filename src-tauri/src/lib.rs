@@ -332,6 +332,15 @@ async fn ignore_set(
     }
 }
 
+/// `GET /networks` — the rows the settings screen opens on: identity, profile,
+/// keepnick and connection state of every network this subject holds.
+#[tauri::command]
+async fn networks(server: String, token: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let rows = rest.networks().await.map_err(|error| error.detail())?;
+    serde_json::to_value(rows).map_err(|error| error.to_string())
+}
+
 /// One door for the network's settings writes — park/connect, identity, profile,
 /// keepnick — because they are one family and every answer is the credential the
 /// server saved. `kind` says which body is meant.
@@ -1139,6 +1148,7 @@ pub fn run() {
             vhost,
             aliases,
             network,
+            networks,
             open,
             read_cursor,
             socket_start,

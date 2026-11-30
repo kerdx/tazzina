@@ -210,6 +210,114 @@ export const aliases = (server: string, token: string) =>
 export const aliasesSave = (server: string, token: string, map: Record<string, string>) =>
   call<AliasMap>('aliases', { server, token, aliases: map });
 
+/**
+ * One `(subject, network)` credential, as `credential_to_json/1` renders it.
+ *
+ * The same row `/boot` is built from, which is why every settings write answers
+ * with it: the screen draws the saved value instead of its own guess. The CTCP
+ * USERINFO fields are un-prefixed on the wire (`age`, not `profile_age`).
+ */
+export interface Credential {
+  network: string;
+  nick: string | null;
+  ident: string | null;
+  realname: string | null;
+  sasl_user: string | null;
+  auth_method: string | null;
+  auth_command_template: string | null;
+  autojoin_channels: string[];
+  connection_state: string | null;
+  connection_state_reason: string | null;
+  connection_state_changed_at: string | null;
+  age: string | null;
+  gender: string | null;
+  location: string | null;
+  languages: string | null;
+  custom: string | null;
+  keep_nick: boolean;
+  avatar_url: string | null;
+  inserted_at: string | null;
+  updated_at: string | null;
+}
+
+/** One row of `GET /networks`: the credential plus the network's own names. */
+export interface NetworkRow {
+  kind?: string | null;
+  id?: number | null;
+  slug: string;
+  services_flavor?: string | null;
+  /** The live nick when a session is up, the stored one otherwise. */
+  nick?: string | null;
+  ident?: string | null;
+  realname?: string | null;
+  connection_state?: string | null;
+  connection_state_reason?: string | null;
+  connection_state_changed_at?: string | null;
+  connection?: Record<string, unknown> | null;
+  age?: string | null;
+  gender?: string | null;
+  location?: string | null;
+  languages?: string | null;
+  custom?: string | null;
+  keep_nick?: boolean;
+  avatar_url?: string | null;
+  inserted_at?: string | null;
+  updated_at?: string | null;
+}
+
+/**
+ * `GET /networks` — every network, with the whole settings surface on it.
+ *
+ * The pane opens on these values rather than on blanks: every write here is
+ * omit-versus-blank (`""` erases), so a form filled from nothing would erase
+ * whatever it failed to ask about.
+ */
+export const networks = (server: string, token: string) =>
+  call<NetworkRow[]>('networks', { server, token });
+
+/** `PATCH /networks/:slug` — park (with a QUIT reason) or connect again. */
+export const networkState = (
+  server: string,
+  token: string,
+  network: string,
+  state: 'connected' | 'parked',
+  reason?: string,
+) =>
+  call<Credential>('network', {
+    server,
+    token,
+    network,
+    kind: 'state',
+    connection_state: state,
+    ...(reason === undefined ? {} : { reason }),
+  });
+
+/** `PATCH …/identity` — omitted keys are left alone, `""` clears. */
+export const networkIdentity = (
+  server: string,
+  token: string,
+  network: string,
+  change: { nick?: string; ident?: string; realname?: string },
+) => call<Credential>('network', { server, token, network, kind: 'identity', ...change });
+
+/** `PATCH …/profile` — the CTCP USERINFO fields, same omit-versus-blank rule. */
+export const networkProfile = (
+  server: string,
+  token: string,
+  network: string,
+  change: {
+    age?: string;
+    gender?: string;
+    location?: string;
+    languages?: string;
+    custom?: string;
+  },
+) => call<Credential>('network', { server, token, network, kind: 'profile', ...change });
+
+/** `PATCH …/keep_nick` — a boolean and nothing else. */
+export const networkKeepNick = (server: string, token: string, network: string, keep: boolean) =>
+  call<Credential>('network', { server, token, network, kind: 'keep_nick', keep_nick: keep });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 

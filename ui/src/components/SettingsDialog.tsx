@@ -12,6 +12,7 @@ import { HighlightList } from './HighlightList';
 import { IgnoreList } from './IgnoreList';
 import { AliasList } from './AliasList';
 import { PerformList } from './PerformList';
+import { NetworkPane } from './NetworkPane';
 import { VhostList } from './VhostList';
 import type { Theme } from '../theme';
 import type { WatchState } from '../watch';
@@ -205,7 +206,20 @@ export function SettingsDialog({
                   {tr(preference.label)}
                 </h3>
                 {preference.note && <p className="settings-note">{tr(preference.note)}</p>}
-                {preference.kind === 'ignores' ? (
+                {preference.kind === 'network' ? (
+                  // REST, per network, read when the page opens: the form opens
+                  // on stored values, because every write here is
+                  // omit-versus-blank.
+                  session && watchNetworks && watchNetworks.length > 0 ? (
+                    <NetworkPane
+                      server={session.server}
+                      token={session.token}
+                      networks={watchNetworks}
+                    />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.network.away')}</p>
+                  )
+                ) : preference.kind === 'ignores' ? (
                   // REST, per network, read when the page opens: nothing
                   // broadcasts a change, so this page fetches its own answer.
                   session && watchNetworks && watchNetworks.length > 0 ? (
