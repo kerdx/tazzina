@@ -170,6 +170,29 @@ pub enum Command {
     CloseQuery { network: i64, nick: String },
     /// The escape hatch: one line of IRC, handed to the server verbatim.
     Raw { network: i64, line: String },
+    /// `info`: the bare RFC INFO query, no arguments at all. The answer is one
+    /// ephemeral `server_reply` with `source: "info"` — not scrollback, which is
+    /// why the connect-time text of the same name is a different thing.
+    Info { network: i64 },
+    /// `version`: RFC VERSION, same family and same answer shape as
+    /// [`Command::Info`], with `source: "version"`.
+    Version { network: i64 },
+    /// `motd`: RFC MOTD, and the one of this family with an OPTIONAL target
+    /// server (`/MOTD <server>`). Absent means the current server; present is
+    /// validated upstream as a single wire token, so an injection-shaped target
+    /// dies there rather than in a line the client composed.
+    Motd {
+        network: i64,
+        target: Option<String>,
+    },
+    /// `admin`: RFC ADMIN, with the same optional target as [`Command::Motd`]
+    /// (bahamut hands both to the same `hunt_server`). Worth knowing before it
+    /// is ever a button: upstream ADMIN is a spy-level command, so the opers of
+    /// the target server see who asked.
+    Admin {
+        network: i64,
+        target: Option<String>,
+    },
 }
 
 impl Command {
@@ -193,6 +216,10 @@ impl Command {
             Command::Lusers { .. } => "lusers",
             Command::Umode { .. } => "umode",
             Command::Raw { .. } => "raw",
+            Command::Info { .. } => "info",
+            Command::Version { .. } => "version",
+            Command::Motd { .. } => "motd",
+            Command::Admin { .. } => "admin",
         }
     }
 
@@ -338,6 +365,19 @@ impl Command {
                 "network_id": network,
                 "line": line,
             }),
+            // A bare query is `{network_id}` and nothing else: an empty `target`
+            // would be a server the ircd has to refuse, so the key is absent
+            // unless a target was named.
+            Command::Info { network } | Command::Version { network } => {
+                json!({ "network_id": network })
+            }
+            Command::Motd { network, target } | Command::Admin { network, target } => {
+                let mut payload = json!({ "network_id": network });
+                if let Some(target) = target {
+                    payload["target"] = json!(target);
+                }
+                payload
+            }
         }
     }
 
@@ -359,6 +399,10 @@ impl Command {
             | Command::Who { network, .. }
             | Command::Lusers { network, .. }
             | Command::Umode { network, .. }
+            | Command::Info { network, .. }
+            | Command::Version { network, .. }
+            | Command::Motd { network, .. }
+            | Command::Admin { network, .. }
             | Command::Raw { network, .. } => *network,
         }
     }
@@ -388,6 +432,12 @@ impl Command {
             | Command::Who { .. }
             | Command::Lusers { .. }
             | Command::Umode { .. }
+            // The four read-only server queries are about the network, not a
+            // window: the answer is ephemeral and lands in `$server`.
+            | Command::Info { .. }
+            | Command::Version { .. }
+            | Command::Motd { .. }
+            | Command::Admin { .. }
             | Command::Raw { .. } => None,
         }
     }
@@ -512,6 +562,19 @@ pub fn from_json(value: &Value) -> Option<Command> {
             network,
             channel: text("channel")?,
             text: text("text"),
+        },
+        // The four read-only server queries: two bare, two with an optional
+        // target server. An empty string is not a target — the ircd would have
+        // to refuse it — so a blank one is dropped here, not sent.
+        "info" => Command::Info { network },
+        "version" => Command::Version { network },
+        "motd" => Command::Motd {
+            network,
+            target: text("target").filter(|target| !target.trim().is_empty()),
+        },
+        "admin" => Command::Admin {
+            network,
+            target: text("target").filter(|target| !target.trim().is_empty()),
         },
         _ => return None,
     })
@@ -697,6 +760,44 @@ mod tests {
             from_json(&orphan).unwrap().payload(),
             json!({"network_id": 3})
         );
+    }
+
+    #[test]
+    fn the_read_only_server_queries_are_bare_unless_a_target_is_named() {
+        // `info` and `version` have no positional arguments at all: the payload
+        // is the network and nothing else, or an empty key the ircd must refuse.
+        for (event, command) in [
+            ("info", Command::Info { network: 3 }),
+            ("version", Command::Version { network: 3 }),
+        ] {
+            assert_eq!(command.event(), event);
+            assert_eq!(command.payload(), json!({ "network_id": 3 }));
+            assert_eq!(command.network(), 3);
+            // No window: the answer is ephemeral and lands in `$server`.
+            assert_eq!(command.channel(), None);
+            let incoming = json!({"type": "verb", "event": event, "network": 3, "payload": {}});
+            assert_eq!(
+                from_json(&incoming).unwrap().payload(),
+                json!({ "network_id": 3 })
+            );
+        }
+
+        // `motd` and `admin` take an optional target server. A blank one is not
+        // a target — it is dropped here rather than sent to earn a 402.
+        for event in ["motd", "admin"] {
+            let filled = json!({"type": "verb", "event": event, "network": 3,
+                                "payload": {"target": "irc.example"}});
+            assert_eq!(
+                from_json(&filled).unwrap().payload(),
+                json!({ "network_id": 3, "target": "irc.example" })
+            );
+            let blank = json!({"type": "verb", "event": event, "network": 3,
+                               "payload": {"target": "  "}});
+            assert_eq!(
+                from_json(&blank).unwrap().payload(),
+                json!({ "network_id": 3 })
+            );
+        }
     }
 
     #[test]

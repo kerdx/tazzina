@@ -878,3 +878,64 @@ describe('what the network advertises about itself', () => {
     expect(applied.changed).toBe(false);
   });
 });
+
+describe('a server query answer', () => {
+  const server = room({
+    id: 'azzurra/$server',
+    name: '$server',
+    kind: 'dm',
+    members: [],
+  });
+
+  it('lands in $server: a heading naming the source, then the server’s own lines', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: {
+          kind: 'server_reply',
+          network: 'azzurra',
+          source: 'motd',
+          lines: ['- irc.example Message of the day -', '- be nice'],
+        },
+      },
+      [server],
+      'kerd',
+    );
+    const bodies = (applied.rows ?? []).map((row) => row.body);
+    expect(bodies).toEqual([
+      'MOTD: risposta del server',
+      '- irc.example Message of the day -',
+      '- be nice',
+    ]);
+    expect((applied.rows ?? []).every((row) => row.windowId === 'azzurra/$server')).toBe(true);
+    // A block, not a line: the heading carries the time, the lines do not.
+    expect(applied.rows?.[0].time).not.toBe('');
+    expect(applied.rows?.[1].time).toBe('');
+  });
+
+  it('says nothing when there is no $server window to land in', () => {
+    const applied = applyLive(
+      {
+        type: 'frame',
+        event: 'event',
+        payload: { kind: 'server_reply', network: 'azzurra', source: 'info', lines: ['a'] },
+      },
+      [room()],
+      'kerd',
+    );
+    expect(applied.rows).toBeUndefined();
+    expect(applied.row).toBeNull();
+  });
+
+  it('drops an answer with no source or no lines', () => {
+    for (const payload of [
+      { kind: 'server_reply', network: 'azzurra', source: '', lines: ['a'] },
+      { kind: 'server_reply', network: 'azzurra', source: 'info', lines: [] },
+      { kind: 'server_reply', network: 'azzurra', source: 'info' },
+    ]) {
+      const applied = applyLive({ type: 'frame', event: 'event', payload }, [server], 'kerd');
+      expect(applied.rows).toBeUndefined();
+    }
+  });
+});

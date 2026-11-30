@@ -270,3 +270,31 @@ describe('COMMANDS', () => {
     expect([...cases, ...GRANTS].sort()).toEqual([...COMMANDS].sort());
   });
 });
+
+describe('the read-only server queries', () => {
+  it('asks the two bare ones with nothing at all', () => {
+    // No arguments, no positional framing: the payload is empty and the server
+    // primes its own accumulator.
+    expect(parseSlash('/info', at)).toEqual({ kind: 'verb', event: 'info', payload: {} });
+    expect(parseSlash('/version', at)).toEqual({
+      kind: 'verb',
+      event: 'version',
+      payload: {},
+    });
+  });
+
+  it('names the optional target server, and sends nothing for a blank one', () => {
+    expect(parseSlash('/motd', at)).toEqual({ kind: 'verb', event: 'motd', payload: {} });
+    expect(parseSlash('/motd irc.example', at)).toEqual({
+      kind: 'verb',
+      event: 'motd',
+      payload: { target: 'irc.example' },
+    });
+    expect(parseSlash('/admin', at)).toEqual({ kind: 'verb', event: 'admin', payload: {} });
+    expect(parseSlash('/admin irc.example', at)).toEqual({
+      kind: 'verb',
+      event: 'admin',
+      payload: { target: 'irc.example' },
+    });
+  });
+});

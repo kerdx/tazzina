@@ -545,6 +545,42 @@ function applyEvent(
     }
     return { ...untouched(windows), rows };
   }
+  if (kind === 'server_reply') {
+    // A `/info`, `/version`, `/motd` or `/admin` answer: ephemeral, on the user
+    // topic, and it names its network by **slug** (the one event of the family
+    // that does). The lines are the server's own text in wire order — never
+    // re-flowed here, because a MOTD's shapes are the network's, not ours — and
+    // they land in `$server`, the window a network's own news already uses.
+    const source = typeof payload.source === 'string' ? payload.source : '';
+    const lines = Array.isArray(payload.lines)
+      ? payload.lines.filter((line): line is string => typeof line === 'string')
+      : [];
+    if (source === '' || lines.length === 0) return untouched(windows);
+    const target = windows.find(
+      (window) => window.network === network && window.name === '$server',
+    );
+    if (!target) return untouched(windows);
+    const stamp = clockOf(Date.now());
+    const rows: Message[] = [
+      {
+        id: `server-reply-${Date.now()}-head`,
+        windowId: target.id,
+        author: '',
+        time: stamp,
+        body: t('live.serverReply', { source: source.toUpperCase() }),
+        kind: 'system',
+      },
+      ...lines.map((line, index) => ({
+        id: `server-reply-${Date.now()}-${index}`,
+        windowId: target.id,
+        author: '',
+        time: '',
+        body: line,
+        kind: 'system' as const,
+      })),
+    ];
+    return { ...untouched(windows), rows };
+  }
   if (kind === 'umode_changed' || kind === 'supported_umodes_changed') {
     // Our own modes, per network, on the user topic: `umode_changed` is what is
     // set now, `supported_umodes_changed` what the network would accept. The

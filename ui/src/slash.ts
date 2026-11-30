@@ -70,6 +70,10 @@ export const COMMANDS: readonly string[] = [
   'who',
   'whowas',
   'lusers',
+  'info',
+  'version',
+  'motd',
+  'admin',
   'umode',
   'banlist',
   'names',
@@ -178,6 +182,19 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       const [mask, server] = args;
       if (!mask) return verb('lusers', {});
       return verb('lusers', server ? { mask, server } : { mask });
+    }
+    case 'info':
+    case 'version': {
+      // The two bare server queries: no arguments at all, and the answer is one
+      // ephemeral `server_reply` that lands in the `$server` window.
+      return verb(word, {});
+    }
+    case 'motd':
+    case 'admin': {
+      // The same family, with an OPTIONAL target server. A blank argument is not
+      // a target: it would be a 402 upstream, so nothing is sent for it.
+      const [target] = args;
+      return verb(word, target ? { target } : {});
     }
     case 'whowas': {
       // The same person question as `/whois`, about someone who is not here.
