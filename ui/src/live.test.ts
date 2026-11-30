@@ -881,6 +881,53 @@ describe('the consent table, pushed', () => {
   });
 });
 
+describe('who the server says this account is', () => {
+  // `session_identity_changed` = `{kind, network_id, account, identified}` (§4),
+  // measured on the local grappa at the user-topic join: `{"account":null,
+  // "identified":false,...}`. `identified` is the gate the server itself reads, so
+  // it — not the presence of a `+r` — is what a client draws.
+  const user = 'grappa:user:tazzina';
+  const frame = (payload: Record<string, unknown>) =>
+    ({ type: 'frame', event: 'event', topic: user, payload }) as unknown as LiveLine;
+
+  it('carries the verdict and the account, by numeric network id', () => {
+    const applied = applyLive(
+      frame({ kind: 'session_identity_changed', network_id: 1, account: 'tazzina', identified: true }),
+      [],
+      'tazzina',
+    );
+    expect(applied.identity).toEqual({ networkId: 1, account: 'tazzina', identified: true });
+    expect(applied.changed).toBe(false);
+  });
+
+  it('keeps «not identified» and «no account name» apart', () => {
+    const anonymous = applyLive(
+      frame({ kind: 'session_identity_changed', network_id: 1, account: null, identified: true }),
+      [],
+      'tazzina',
+    );
+    expect(anonymous.identity).toEqual({ networkId: 1, account: null, identified: true });
+    // A word where the boolean belongs is not a verdict: guessing `true` would be
+    // the worst of the two mistakes.
+    const wordy = applyLive(
+      frame({ kind: 'session_identity_changed', network_id: 1, account: 'x', identified: 'yes' }),
+      [],
+      'tazzina',
+    );
+    expect(wordy.identity?.identified).toBe(false);
+  });
+
+  it('drops a frame with no network id, rather than filing it under one', () => {
+    expect(
+      applyLive(
+        frame({ kind: 'session_identity_changed', account: 'tazzina', identified: true }),
+        [],
+        'tazzina',
+      ).identity,
+    ).toBeUndefined();
+  });
+});
+
 describe('a tracking list that is full', () => {
   // `presence_error` = `{kind, network_id, reason: "list_full", detail}` (§5e).
   // `reason` is a closed set with one member, and the frame is a state about a

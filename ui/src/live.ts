@@ -116,6 +116,14 @@ export interface Applied {
    */
   e2eRequest?: { network: string; id: number; gone: boolean };
   /**
+   * `session_identity_changed`: the NickServ verdict for **this** account on one
+   * network — `{network_id, account, identified}` — pushed at the join and
+   * whenever Services answers (§4). `identified` is the gate the server itself
+   * reads, so it is the one this client draws: a `+r` the ircd did not confirm is
+   * exactly the misreading the frame exists to prevent.
+   */
+  identity?: { networkId: number; account: string | null; identified: boolean };
+  /**
    * `presence_error`: the network's watch list is at its cap (`{network_id,
    * reason: "list_full", detail}`, §5e). The REST add answers the same fact with
    * a `422 list_full` where the click was, so this is the word for the case the
@@ -753,6 +761,16 @@ function applyEvent(
       : [];
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
+  }
+  if (kind === 'session_identity_changed') {
+    const id = typeof payload.network_id === 'number' ? payload.network_id : null;
+    if (id === null) return untouched(windows);
+    const account = typeof payload.account === 'string' ? payload.account : null;
+    // `identified` is a boolean on the wire; a server that sent a word here would
+    // be one this build does not know, and guessing `true` would be the worst of
+    // the two mistakes.
+    const identified = payload.identified === true;
+    return { ...untouched(windows), identity: { networkId: id, account, identified } };
   }
   if (kind === 'presence_error') {
     // `reason` is a closed set with one member (`session_wire.ex` guards it), so

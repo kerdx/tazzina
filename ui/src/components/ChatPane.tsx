@@ -40,6 +40,12 @@ function clockOfIso(at: string | undefined): string {
 }
 
 interface Props {
+  /**
+   * The NickServ verdict for this account on the window's network, as
+   * `session_identity_changed` reported it. `null` before the frame lands — which
+   * is not «not identified», it is «the server has not said».
+   */
+  identity?: { account: string | null; identified: boolean } | null;
   window: GrappaWindow;
   messages: Message[];
   note: string;
@@ -102,6 +108,7 @@ export function ChatPane({
   onChannel,
   completeWith,
   session,
+  identity = null,
   offers = [],
   onAskNames,
 }: Props) {
@@ -295,7 +302,16 @@ export function ChatPane({
                 ) : null}
               </>
             ) : isServer ? (
-              tr('list.networkSubtitle')
+              // The network's own window is where this account's standing on it
+              // belongs: the verdict is the gate the server reads, and `null` is
+              // «not said yet», never «not identified».
+              identity === null
+                ? tr('list.networkSubtitle')
+                : identity.identified
+                  ? identity.account === null
+                    ? tr('list.identity.identifiedNoName')
+                    : tr('list.identity.identified', { account: identity.account })
+                  : tr('list.identity.not')
             ) : (
               dmSubtitle
             )}

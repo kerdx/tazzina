@@ -130,6 +130,12 @@ interface Props {
   settingsPush?: SettingsPush | null;
   /** `presence_error` per network id: the server's tracking list is full. */
   watchErrors?: Record<string, string>;
+  /**
+   * The NickServ verdict per network slug (`session_identity_changed`). The
+   * `$server` window's header is where it is read: that window is the network
+   * talking about itself, and this is the one fact about *this* account it has.
+   */
+  identities?: Record<string, { account: string | null; identified: boolean }>;
   /** The operator's block, as `server_settings_changed` pushed it. */
   serverFacts?: ServerFacts | null;
   /** `bundle_hash`: the front-end bundle the server serves. */
@@ -191,6 +197,7 @@ export function Chat({
   consentPing,
   settingsPush,
   watchErrors = {},
+  identities = {},
   serverFacts = null,
   bundle = null,
   onStrip,
@@ -429,6 +436,7 @@ export function Chat({
               channels: windows.filter((w) => w.kind === 'channel').map((w) => w.name),
             }}
             session={token ? { server: identity.server, token } : undefined}
+            identity={identities[active.network] ?? null}
             offers={offers[active.id] ?? []}
           />
         ) : (

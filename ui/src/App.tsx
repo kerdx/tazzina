@@ -305,6 +305,14 @@ export function App() {
    * it concerns, because the nick whose dot never lights is the row that needs it.
    */
   const [watchErrors, setWatchErrors] = useState<Record<string, string>>({});
+  /**
+   * The NickServ verdict per network **slug**, as `session_identity_changed`
+   * reports it. Keyed by slug rather than by the frame's numeric id because the
+   * window header reads it, and a window knows its network by name.
+   */
+  const [identities, setIdentities] = useState<
+    Record<string, { account: string | null; identified: boolean }>
+  >({});
   const [bundle, setBundle] = useState<Bundle | null>(null);
   const [keepNick, setKeepNick] = useState<{ slug: string; keepNick: boolean } | undefined>(
     undefined,
@@ -792,6 +800,16 @@ export function App() {
           if (applied.keepNick) setKeepNick(applied.keepNick);
           if (applied.e2eRequest) setConsentPing((count) => count + 1);
           if (applied.settingsPush) setSettingsPush(applied.settingsPush);
+          if (applied.identity) {
+            // The frame names the network by id; every window names it by slug.
+            const { networkId, account, identified } = applied.identity;
+            const slug =
+              networks.current.find((network) => network.id === networkId)?.slug ??
+              latest.current.windows.find((window) => window.networkId === networkId)?.network;
+            if (slug !== undefined) {
+              setIdentities((current) => ({ ...current, [slug]: { account, identified } }));
+            }
+          }
           if (applied.presenceError) {
             const { networkId, detail } = applied.presenceError;
             setWatchErrors((current) => ({ ...current, [String(networkId)]: detail }));
@@ -1912,6 +1930,7 @@ export function App() {
       consentPing={consentPing}
       settingsPush={settingsPush}
       watchErrors={watchErrors}
+      identities={identities}
       serverFacts={serverFacts}
       bundle={bundle}
       onStrip={(strip) =>

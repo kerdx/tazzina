@@ -707,6 +707,20 @@ fn summary(event: &Event) -> String {
         };
     }
 
+    // §4: the NickServ verdict for this account on that network. `identified` is
+    // the gate the server reads, so it is the word to print — not a `+r` guess.
+    if event.kind == "session_identity_changed" {
+        let network = event.i64("network_id").unwrap_or(0);
+        let identified = event.data.get("identified").and_then(serde_json::Value::as_bool);
+        let account = event.str("account");
+        return match (identified, account) {
+            (Some(true), Some(account)) => format!("network {network} identified as {account}"),
+            (Some(true), None) => format!("network {network} identified, no account name"),
+            (Some(false), _) => format!("network {network} not identified"),
+            (None, _) => format!("network {network} identity unknown"),
+        };
+    }
+
     // §5e: the tracking list's own refusal — one reason, and the server's detail.
     if event.kind == "presence_error" {
         return format!(
@@ -1213,6 +1227,28 @@ mod tests {
         assert!(
             line.contains("tazzina [+%]"),
             "the resulting prefixes: {line}"
+        );
+    }
+
+    #[test]
+    fn the_nickserv_verdict_reads_as_one_line() {
+        let read = |payload: serde_json::Value| summary(&Event::decode(&payload).unwrap());
+        assert_eq!(
+            read(json!({"kind": "session_identity_changed", "network_id": 1,
+                        "account": "tazzina", "identified": true})),
+            "network 1 identified as tazzina"
+        );
+        assert_eq!(
+            read(json!({"kind": "session_identity_changed", "network_id": 1,
+                        "account": null, "identified": false})),
+            "network 1 not identified"
+        );
+        // A server that says nothing about `identified` is not a `false`: the
+        // third word exists so the CLI does not print «not identified» for a
+        // frame that never said so.
+        assert_eq!(
+            read(json!({"kind": "session_identity_changed", "network_id": 1})),
+            "network 1 identity unknown"
         );
     }
 
