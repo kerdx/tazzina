@@ -11,7 +11,7 @@
 | repo | `github.com/kerdx/tazzina` (public, MIT, default branch `main`) |
 | local | `/home/kerd/Progetti/irc` |
 | toolchain | rustc 1.99.1 (rustup, `~/.cargo/bin` on PATH), node 24.19, npm 11.16, no bun |
-| tests | **117 Rust** test functions run by `cargo test` (111 core + 6 CLI; the thirty-seven live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 154), **613 UI** cases in 64 files — all three are what §9's commands print |
+| tests | **117 Rust** test functions run by `cargo test` (111 core + 6 CLI; the thirty-seven live tests are `#[ignore]`d, and §9's `#[test]` count — live included — reads 154), **620 UI** cases in 64 files — all three are what §9's commands print |
 | gh | logged in as `kerdx`, `repo` scope |
 | desktop | `src-tauri` **compiles and launches** (`cargo tauri dev`), WebKit 2.52, tauri-cli 2.12; the app has not been driven end-to-end yet |
 
@@ -866,7 +866,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ```sh
 cargo test                                   # 117 tests: 111 core + 6 CLI; the thirty-seven live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 613 UI cases, 64 files
+npm --prefix ui test                         # 620 UI cases, 64 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch

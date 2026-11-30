@@ -6,6 +6,11 @@ import './styles.css';
 import './theme.css';
 import { App } from './App';
 import { Crash } from './components/Crash';
+import { loadHistories } from './drafts';
+
+// The composer's history is read once, before the first render: a reload that
+// restored it halfway would draw an arrow that answers nothing.
+loadHistories();
 
 // The webview's own menu offers Reload, Back and Inspect: Reload throws the
 // session away and lands on the door, so a right-click on a channel used to log

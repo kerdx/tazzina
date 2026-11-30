@@ -18,7 +18,7 @@ import {
 import { MessageList } from './MessageList';
 import { RichText } from './RichText';
 import { complete } from '../complete';
-import { historyOf, recall, remember } from '../drafts';
+import { historyOf, recall, rememberAndPersist } from '../drafts';
 import { appendQuote, quoteOf } from '../quote';
 import { NamesDialog } from './NamesDialog';
 import { DccBanner } from './DccBanner';
@@ -198,7 +198,7 @@ export function ChatPane({
     onSend(draft.trim());
     // Remembered before the field is cleared: the line that just left is exactly
     // the one the reader wants back when they press up.
-    setHistory(remember(window.id, draft));
+    setHistory(rememberAndPersist(window.id, draft));
     setRecalled(-1);
     setDraft('');
   };

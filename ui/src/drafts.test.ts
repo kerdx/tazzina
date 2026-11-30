@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { HISTORY_LIMIT, recall, recordLine } from './drafts';
+import {
+  HISTORY_KEY,
+  HISTORY_LIMIT,
+  WINDOW_LIMIT,
+  decodeHistories,
+  encodeHistories,
+  historyOf,
+  loadHistories,
+  pruneHistories,
+  recall,
+  recordLine,
+  rememberAndPersist,
+  rememberWindow,
+  setHistoryStore,
+} from './drafts';
 
 describe('recordLine', () => {
   it('keeps the newest line last and ignores an empty one', () => {
@@ -45,5 +59,82 @@ describe('recall', () => {
   it('leaves an empty history alone', () => {
     expect(recall([], -1, 'up', 'bozza')).toEqual({ at: -1, text: 'bozza' });
     expect(recall([], 0, 'down', 'bozza')).toEqual({ at: -1, text: 'bozza' });
+  });
+});
+
+describe('the history that survives a reload', () => {
+  const store = () => {
+    const data = new Map<string, string>();
+    return {
+      data,
+      read: (key: string) => data.get(key) ?? null,
+      write: (key: string, value: string) => void data.set(key, value),
+    };
+  };
+
+  it('round-trips through the encoded key', () => {
+    const histories = { 'azzurra/#prova': ['ciao', 'come va'] };
+    expect(decodeHistories(encodeHistories(histories))).toEqual(histories);
+  });
+
+  it('tolerates a key that is not JSON, is not an object, or holds rubbish', () => {
+    expect(decodeHistories(null)).toEqual({});
+    expect(decodeHistories('non json')).toEqual({});
+    expect(decodeHistories('[1,2]')).toEqual({});
+    expect(
+      decodeHistories('{"a":["ok",3,""],"b":"non una lista","c":[]}'),
+    ).toEqual({ a: ['ok'] });
+  });
+
+  it('caps a window at fifty lines, keeping the newest', () => {
+    const many = Array.from({ length: 80 }, (_, index) => `riga ${index}`);
+    const decoded = decodeHistories(JSON.stringify({ a: many }));
+    expect(decoded.a).toHaveLength(HISTORY_LIMIT);
+    expect(decoded.a[decoded.a.length - 1]).toBe('riga 79');
+  });
+
+  it('moves a window to the end when it is used, so pruning keeps it', () => {
+    const before = { a: ['uno'], b: ['due'], c: ['tre'] };
+    const after = rememberWindow(before, 'a', 'quattro');
+    expect(Object.keys(after)).toEqual(['b', 'c', 'a']);
+    expect(after.a).toEqual(['uno', 'quattro']);
+  });
+
+  it('drops the oldest windows past the limit', () => {
+    const histories: Record<string, string[]> = {};
+    for (let index = 0; index < WINDOW_LIMIT + 3; index += 1) {
+      histories[`w${index}`] = [`riga ${index}`];
+    }
+    const pruned = pruneHistories(histories);
+    expect(Object.keys(pruned)).toHaveLength(WINDOW_LIMIT);
+    expect(Object.keys(pruned)[0]).toBe('w3');
+  });
+
+  it('reads and writes through the store it was given', () => {
+    const fake = store();
+    fake.data.set(HISTORY_KEY, JSON.stringify({ 'azzurra/#prova': ['ciao'] }));
+    setHistoryStore(fake);
+    loadHistories();
+    expect(historyOf('azzurra/#prova')).toEqual(['ciao']);
+
+    rememberAndPersist('azzurra/#prova', 'di nuovo');
+    expect(historyOf('azzurra/#prova')).toEqual(['ciao', 'di nuovo']);
+    expect(decodeHistories(fake.data.get(HISTORY_KEY) ?? null)).toEqual({
+      'azzurra/#prova': ['ciao', 'di nuovo'],
+    });
+    setHistoryStore(null);
+  });
+
+  it('survives a store that refuses to write', () => {
+    setHistoryStore({
+      read: () => null,
+      write: () => {
+        throw new Error('quota');
+      },
+    });
+    loadHistories();
+    expect(() => rememberAndPersist('x', 'ciao')).not.toThrow();
+    expect(historyOf('x')).toEqual(['ciao']);
+    setHistoryStore(null);
   });
 });

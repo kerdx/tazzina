@@ -14,6 +14,13 @@
  *   what was being typed (`at: -1` is "the composer as it was");
  * - a line sent twice in a row is recorded once: pressing up twice to re-read
  *   the same sentence is not a request to send it twice.
+ *
+ * The history **survives a reload**: what you typed in a channel an hour ago is
+ * still there when you come back, which is the behaviour every shell that keeps a
+ * history has taught. It lives in `localStorage` under one key, capped twice — fifty
+ * lines a window (the session's own limit) and twelve windows, oldest forgotten —
+ * because a client that grows without a ceiling on a shared machine is a client that
+ * fills somebody's disk with their own conversations.
  */
 
 /** How many lines one window remembers. Enough to hold a session's worth. */
@@ -78,4 +85,141 @@ export function recall(
   const next = at + 1;
   if (next >= history.length) return { at: -1, text: live };
   return { at: next, text: history[next] };
+}
+
+/** How many windows keep a history. Beyond this the oldest is forgotten. */
+export const WINDOW_LIMIT = 12;
+
+/** The key the histories live under, one entry for all of them. */
+export const HISTORY_KEY = 'tazzina.history';
+
+/** Every window's history, as the map it is read back into. */
+export type Histories = Record<string, string[]>;
+
+/**
+ * A store, injected so the persistence is testable without a browser.
+ *
+ * `localStorage` throws in a private window on some engines and is absent in the
+ * Rust shell's webview under a file URL: a throwing store must not take the
+ * composer with it, which is why every call site here swallows the failure.
+ */
+export interface HistoryStore {
+  read: (key: string) => string | null;
+  write: (key: string, value: string) => void;
+}
+
+const VOLATILE: HistoryStore = { read: () => null, write: () => {} };
+
+let store: HistoryStore | null = null;
+
+/** Point the module at a store (the app points it at `localStorage`). */
+export function setHistoryStore(next: HistoryStore | null): void {
+  store = next;
+  for (const id of [...HISTORY.keys()]) HISTORY.delete(id);
+}
+
+function activeStore(): HistoryStore {
+  if (store !== null) return store;
+  try {
+    const scope = globalThis as { localStorage?: Storage };
+    const storage = scope.localStorage;
+    if (storage !== undefined) {
+      return {
+        read: (key) => storage.getItem(key),
+        write: (key, value) => storage.setItem(key, value),
+      };
+    }
+  } catch {
+    // A store that throws on access is a store we do not have.
+  }
+  return VOLATILE;
+}
+
+/** Serialise the histories. An empty map is `{}`, never `null`. */
+export function encodeHistories(histories: Histories): string {
+  return JSON.stringify(histories);
+}
+
+/**
+ * Read them back, tolerating everything a hand-edited or older key can hold.
+ *
+ * A value that is not an object, an entry that is not an array of strings, a window
+ * with no lines: all of it is dropped rather than repaired. A history is a
+ * convenience, and one that cannot be read is not worth a broken composer.
+ */
+export function decodeHistories(text: string | null): Histories {
+  if (text === null || text === '') return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: Histories = {};
+  for (const [id, lines] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!Array.isArray(lines)) continue;
+    const kept = lines
+      .filter((line): line is string => typeof line === 'string' && line.trim() !== '')
+      .slice(-HISTORY_LIMIT);
+    if (kept.length > 0) out[id] = kept;
+  }
+  return out;
+}
+
+/**
+ * Record a line for a window, and put that window at the end of the order.
+ *
+ * The insertion order of the object *is* the recency order, because
+ * `decodeHistories` rebuilds it in the order the key holds: a window that was used
+ * moves to the back, and the oldest keys are what `pruneHistories` drops.
+ */
+export function rememberWindow(histories: Histories, id: string, line: string): Histories {
+  const next: Histories = {};
+  for (const [key, lines] of Object.entries(histories)) {
+    if (key !== id) next[key] = lines;
+  }
+  const kept = recordLine(histories[id] ?? [], line);
+  if (kept.length > 0) next[id] = kept;
+  return next;
+}
+
+/** Keep the last `WINDOW_LIMIT` windows and drop the rest. */
+export function pruneHistories(histories: Histories): Histories {
+  const entries = Object.entries(histories);
+  if (entries.length <= WINDOW_LIMIT) return histories;
+  const out: Histories = {};
+  for (const [id, lines] of entries.slice(entries.length - WINDOW_LIMIT)) out[id] = lines;
+  return out;
+}
+
+/** Load the persisted histories into the module map, once. */
+export function loadHistories(): void {
+  const stored = decodeHistories(activeStore().read(HISTORY_KEY));
+  HISTORY.clear();
+  for (const [id, lines] of Object.entries(stored)) HISTORY.set(id, lines);
+}
+
+/** Write the module map back, pruned. Best-effort: a full quota is not an error. */
+function persist(): void {
+  const asObject: Histories = {};
+  for (const [id, lines] of HISTORY) asObject[id] = lines;
+  const pruned = pruneHistories(asObject);
+  if (Object.keys(pruned).length !== Object.keys(asObject).length) {
+    const keep = new Set(Object.keys(pruned));
+    for (const id of [...HISTORY.keys()]) if (!keep.has(id)) HISTORY.delete(id);
+  }
+  try {
+    activeStore().write(HISTORY_KEY, encodeHistories(pruned));
+  } catch {
+    // A refused write (quota, private mode) leaves the session's own history in
+    // memory, which is where it was before this existed.
+  }
+}
+
+/** The histories, read and written through the store. */
+export function rememberAndPersist(windowId: string, line: string): string[] {
+  const next = remember(windowId, line);
+  persist();
+  return next;
 }
