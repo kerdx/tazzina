@@ -34,6 +34,7 @@ export const it = {
   'shell.startup.last.hint': 'Riprende da dove sei stato l’ultima volta.',
   'shell.group.alerts': 'Avvisi',
   'shell.group.watch': 'Watchlist',
+  'shell.group.ignore': 'Ignora',
   'shell.pref.theme': 'Tema',
   'shell.pref.theme.note': 'Sei temi, ognuno con la sua palette: si applica subito.',
   'shell.pref.language': 'Lingua',
@@ -50,6 +51,10 @@ export const it = {
   'shell.pref.highlight.note':
     'La lista vive sul server: una parola che compare in un canale diventa una menzione.',
   'shell.pref.highlight.away': 'Si popola quando sei dentro un server.',
+  'shell.pref.ignores': 'Maschere ignorate',
+  'shell.pref.ignores.note':
+    'Il server scarta le righe che combaciano, prima che arrivino qui: la maschera da sola, o con il testo che deve comparire.',
+  'shell.pref.ignores.away': 'Si popola quando sei dentro un server.',
   'shell.settings.search': 'Cerca nelle impostazioni',
   'shell.settings.empty': 'Nessuna impostazione per «{query}».',
   'shell.settings.count': '{n} impostazioni',
@@ -127,6 +132,7 @@ export const en: Record<keyof typeof it, string> = {
   'shell.startup.last.hint': 'Picks up where you left off.',
   'shell.group.alerts': 'Alerts',
   'shell.group.watch': 'Watchlist',
+  'shell.group.ignore': 'Ignore',
   'shell.pref.theme': 'Theme',
   'shell.pref.theme.note': 'Six themes, each with its own palette: applied at once.',
   'shell.pref.language': 'Language',
@@ -143,6 +149,10 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.highlight.note':
     'The list lives on the server: a word that appears in a channel becomes a mention.',
   'shell.pref.highlight.away': 'Filled in once you are inside a server.',
+  'shell.pref.ignores': 'Ignored masks',
+  'shell.pref.ignores.note':
+    'The server drops matching lines before they arrive here: the mask alone, or with the text that has to appear in the line.',
+  'shell.pref.ignores.away': 'Filled in once you are inside a server.',
   'shell.settings.search': 'Search settings',
   'shell.settings.empty': 'No setting matches «{query}».',
   'shell.settings.count': '{n} settings',

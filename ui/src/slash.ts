@@ -21,6 +21,8 @@ export type Slash =
   | { kind: 'part'; reason?: string }
   /** Out of the channel and straight back in — `/rejoin [key]`. */
   | { kind: 'rejoin'; key?: string }
+  /** Refuse an invitation — `/decline [#channel]`, its own window by default. */
+  | { kind: 'decline'; channel: string }
   | { kind: 'notice'; body: string }
   /** A conversation with one person, opened by the client and named by them. */
   | { kind: 'query'; nick: string; body?: string }
@@ -67,6 +69,7 @@ export const COMMANDS: readonly string[] = [
   'join',
   'part',
   'rejoin',
+  'decline',
   'topic',
   'help',
   'raw',
@@ -202,6 +205,13 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       // channel comes back only if it is said again.
       const key = args[0] ?? '';
       return { kind: 'rejoin', ...(key === '' ? {} : { key }) };
+    }
+    case 'decline': {
+      // An invitation is a state of a window you are not in, so the name is the
+      // one you were invited to — this window unless the line names another.
+      const channel = args[0] ?? context.channel;
+      if (!channel) return { kind: 'notice', body: t('commands.needChannel') };
+      return { kind: 'decline', channel };
     }
     case 'topic':
       // An empty tail clears it: `topic_clear` on the wire, not a message.

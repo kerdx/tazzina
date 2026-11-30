@@ -23,8 +23,15 @@ export type PreferenceId =
   | 'startup'
   | 'servers'
   | 'watchlist'
-  | 'highlight';
-export type PreferenceGroupId = 'look' | 'list' | 'alerts' | 'watch' | 'servers';
+  | 'highlight'
+  | 'ignores';
+export type PreferenceGroupId =
+  | 'look'
+  | 'list'
+  | 'alerts'
+  | 'watch'
+  | 'ignore'
+  | 'servers';
 
 /** The icon set a settings row can ask for, as ids: this file holds no JSX. */
 export type PreferenceIcon =
@@ -37,7 +44,8 @@ export type PreferenceIcon =
   | 'bell'
   | 'list'
   | 'server'
-  | 'presence';
+  | 'presence'
+  | 'ignore';
 
 export interface PreferenceGroup {
   id: PreferenceGroupId;
@@ -50,6 +58,7 @@ export const GROUPS: PreferenceGroup[] = [
   { id: 'list', label: 'shell.group.list', icon: 'list' },
   { id: 'alerts', label: 'shell.group.alerts', icon: 'bell' },
   { id: 'watch', label: 'shell.group.watch', icon: 'presence' },
+  { id: 'ignore', label: 'shell.group.ignore', icon: 'ignore' },
   { id: 'servers', label: 'shell.group.servers', icon: 'server' },
 ];
 
@@ -64,7 +73,7 @@ export interface PreferenceChoice {
 export interface Preference {
   id: PreferenceId;
   group: PreferenceGroupId;
-  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight';
+  kind: 'choice' | 'switch' | 'servers' | 'watch' | 'highlight' | 'ignores';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -169,6 +178,14 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.watchlist',
     note: 'shell.pref.watchlist.note',
     icon: 'presence',
+  },
+  {
+    id: 'ignores',
+    group: 'ignore',
+    kind: 'ignores',
+    label: 'shell.pref.ignores',
+    note: 'shell.pref.ignores.note',
+    icon: 'ignore',
   },
   {
     id: 'servers',

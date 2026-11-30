@@ -75,6 +75,8 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | `open_query_window` / `close_query_window` are `{network_id, target_nick}` on the **user** topic, answered `{:reply, :ok}` — so they are verbs a webview may send, whatever an earlier note here said | the same scratch socket: both answered `ok` and each broadcast a fresh `query_windows_list` | `command::Command::OpenQuery`, `App.tsx::onQuery` | `command::tests` |
 | the watch list is per network: `GET /networks/:slug/notify` → `{"entries":[{network_id,nick,added_at}],"presence":{"ax":"offline"}}`, `POST …/notify {"nicks":[…]}` → 201 entries, `DELETE …/notify/:nick` and `DELETE …/notify` → `{"ok":true}`. On the user topic: `notify_list` `{networks:{"<id>":[…]}}` (full list, keyed by numeric id as a string), `presence_snapshot` `{network_id, nicks:{nick: online|offline|unknown}}`, `presence_changed` `{network_id, nick, presence, initial, source}` | the local grappa: REST shapes above; the events read off the reference client's decoders and seen live (adding «ax» pushed `notify_list`, ax joining the ircd pushed `presence_changed` online) | `rest::notify_*`, `live.ts` → `watch.ts` (`foldWatch`), settings ▸ Watchlist | `watch.test.ts` |
 | `banlist` is `{network_id, channel, mode?}`; `mode` is a **type-A letter** and optional — absent means `b` — and the answer is `banlist_bundle` = `{channel, mode, entries:[{mask, setter?, set_ts?}]}`. A letter the network never published is refused with the token `unsupported_list_mode` | `wire.ex`/`router.ex` (`#376`/`#1251`), then the local grappa: `b` on `#prova` answered `mode: "b"` and no entries, `z` was refused | `command::Command::Banlist`, `command::ERROR_TOKENS`, `live.ts`, `App.tsx::answerRow` | `command::tests`, `live.test.ts`, `systemLine.test.ts` |
+| the highlight list answers on the **user topic**: `watchlist` `{action: list\|add\|del, pattern}` → `{patterns}` (the whole list) on the caller's own `ref`; `add` prepends, `del` answers `not_found` for a word that is not there | `tests/live_watchlist.rs`, run against the local grappa | `watchlist.rs`, `highlights.ts` | `live_watchlist.rs` |
+| an ignore entry is a **pair**: the same mask with two text patterns is two rules, the pattern rides the query on the `DELETE`, and removing nothing is a 200 `not_ignored` | `tests/live_ignores.rs` | `rest::ignore_*`, `IgnoreList.tsx` | `live_ignores.rs` |
 | a TOTP login is **two requests**: `POST /auth/login` answers **202** `{"two_factor_required": true, "challenge_token": "…"}` — no `error` field — and `POST /auth/totp/verify {"challenge_token": …, "code": …}` answers 200 `{token, subject}`. A wrong code is 401 `invalid_two_factor` **and burns the challenge** (a retry needs a fresh login), and the challenge is bound to the `x-grappa-client-id` of the login that asked: a verify under a different id answers 401 even with the right code | the local grappa with TOTP enrolled on the harness account (`POST /me/totp/enrollment` + `…/enrollment/confirm`, removed again with `DELETE /me/totp` so plain logins keep working); a relay that minted a fresh client id per request could never verify its own challenge | `rest::login_step` / `rest::totp_verify`, `rest::installation_id` (one id per shell process), the door's code step (`Onboarding.tsx`) | `rest::tests::a_202_two_factor_body_is_a_challenge_not_a_refusal`, `doorError.test.ts` |
 
 Event kinds seen on a live socket that the UI does *not* classify yet, in case they matter later:
@@ -707,14 +709,17 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 ## 9. Commands
 
 ```sh
-cargo test                                   # 58 tests: 52 core + 6 CLI
+cargo test                                   # 71 tests: 65 core + 6 CLI; the two live tests are #[ignore]d
 cargo clippy --all-targets                   # no warnings, keep it that way
-npm --prefix ui test                         # 200 UI tests, 20 files
+npm --prefix ui test                         # 307 UI tests, 30 files
 npm --prefix ui run build                    # tsc --noEmit + vite
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge
+# the two live tests (§2 must be up; the password is the one the script prints)
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_watchlist -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_ignores  -- --ignored --nocapture
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)

@@ -17,6 +17,7 @@ import {
   uploadFile,
   notifyAdd,
   notifyRemove,
+  declineInvite,
 } from './api';
 import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
@@ -972,6 +973,17 @@ export function App() {
           });
         return;
       }
+      if (parsed.kind === 'decline') {
+        // A refusal that never reaches the IRC server: IRC has no DECLINE, so
+        // this drops the invitation the bouncer holds and says so.
+        void declineInvite(stage.identity.server, stage.token, window.network, parsed.channel)
+          .then(() => say(window, t('commands.declineAsked', { channel: parsed.channel })))
+          .catch((problem: unknown) => {
+            const text = problem instanceof Error ? problem.message : String(problem);
+            say(window, t('app.declineRefused', { channel: parsed.channel, text }));
+          });
+        return;
+      }
       if (parsed.kind === 'rejoin') {
         // Out and back in is two requests and the order between them is the
         // whole feature: a JOIN while the session still holds the channel is a
@@ -1132,6 +1144,7 @@ export function App() {
     <>
     <Chat
       identity={stage.identity}
+      token={stage.token}
       windows={room.windows}
       messages={room.messages}
       note={stage.note}

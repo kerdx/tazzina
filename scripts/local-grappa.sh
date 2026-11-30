@@ -27,6 +27,11 @@ up() {
   if ! docker inspect "$IRCD" >/dev/null 2>&1; then
     echo "starting $IRCD (ergo) on $NET"
     docker run -d --name "$IRCD" --network "$NET" ghcr.io/ergochat/ergo:stable >/dev/null
+  else
+    # A container that exists but is stopped is the common case after a reboot:
+    # without this the script skipped `docker run`, never waited, and died on the
+    # first `curl` with the exit status curl uses for "cannot connect".
+    docker start "$IRCD" >/dev/null
   fi
 
   if ! docker inspect "$NAME" >/dev/null 2>&1; then
@@ -39,17 +44,21 @@ up() {
       -p 127.0.0.1:4000:4000 \
       -v "$VOL":/data \
       ghcr.io/vjt/grappa:latest >/dev/null
-
-    printf 'waiting for grappa'
-    for _ in $(seq 1 60); do
-      if curl -fsS --max-time 2 http://localhost:4000/api/config >/dev/null 2>&1; then
-        echo " — up"
-        break
-      fi
-      printf '.'
-      sleep 2
-    done
+  else
+    docker start "$NAME" >/dev/null
   fi
+
+  # Waited for either way: a container that just started needs the boot, and a
+  # stopped one that was restarted needs it too.
+  printf 'waiting for grappa'
+  for _ in $(seq 1 60); do
+    if curl -fsS --max-time 2 http://localhost:4000/api/config >/dev/null 2>&1; then
+      echo " — up"
+      break
+    fi
+    printf '.'
+    sleep 2
+  done
 
   # Idempotent: create-user fails loudly if it already exists, which is fine.
   docker exec "$NAME" /app/bin/grappa create-user "$USER" --password "$PASSWORD" >/dev/null 2>&1 ||

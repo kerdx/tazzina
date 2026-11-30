@@ -982,11 +982,21 @@ kbd {
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
 
-.watch-add {
+.watch-add,
+.ignore-add {
   padding: 2px 0 0;
 }
 
-.watch-add input {
+/* An ignore rule is a pair, so the field is two: the mask, and the text that
+   has to appear in the line for the mask to apply. */
+.ignore-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.watch-add input,
+.ignore-add input {
   width: 100%;
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
@@ -996,7 +1006,8 @@ kbd {
   padding: 3px var(--space-2);
 }
 
-.watch-add input:focus-visible {
+.watch-add input:focus-visible,
+.ignore-add input:focus-visible {
   outline: 2px solid var(--accent-line);
   outline-offset: 1px;
 }

@@ -372,6 +372,37 @@ function applyEvent(
     const mode = typeof payload.mode === 'string' && payload.mode !== '' ? payload.mode : 'b';
     return { ...untouched(windows), banlist: { channel, mode, entries } };
   }
+  if (kind === 'peer_away') {
+    // A bare 301 for a peer we messaged, once, with no "back" on the wire: the
+    // peer's away text is all the server ever says, and §9a makes the absence
+    // of a back row the signal. So it lands as one row in the conversation it
+    // concerns — a banner that never clears would claim more than the wire can
+    // retract, and a channel has no row to clear it from.
+    const peer = typeof payload.peer === 'string' ? payload.peer : '';
+    const message = typeof payload.message === 'string' ? payload.message : '';
+    if (peer === '' || message === '') return untouched(windows);
+    const lower = peer.toLowerCase();
+    const target =
+      windows.find(
+        (window) =>
+          window.network === network &&
+          window.kind === 'dm' &&
+          window.name.toLowerCase() === lower,
+      ) ?? windows.find((window) => window.network === network && window.name === '$server');
+    if (!target) return untouched(windows);
+    return {
+      windows,
+      changed: false,
+      row: {
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        windowId: target.id,
+        author: '',
+        time: clockOf(Date.now()),
+        body: t('live.peerAway', { peer, message }),
+        kind: 'system',
+      },
+    };
+  }
   if (kind === 'query_windows_list') {
     // The open conversations, pushed at every join and after every open or
     // close (`Grappa.QueryWindows.Wire`). Measured on the local grappa:

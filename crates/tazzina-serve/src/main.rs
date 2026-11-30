@@ -167,6 +167,20 @@ struct NotifyRemoveArgs {
     nick: String,
 }
 
+/// One ignore entry. `watching` is the same word the watch list uses for
+/// "remove": one control, one verb, whichever list it edits.
+#[derive(Deserialize)]
+struct IgnoreArgs {
+    server: String,
+    token: String,
+    network: String,
+    mask: String,
+    #[serde(default)]
+    text_pattern: Option<String>,
+    #[serde(default)]
+    watching: bool,
+}
+
 #[derive(Deserialize)]
 struct CursorArgs {
     server: String,
@@ -219,11 +233,14 @@ async fn main() -> Result<()> {
         .route("/dev/read_cursor", post(read_cursor))
         .route("/dev/join", post(join))
         .route("/dev/part", post(part))
+        .route("/dev/invite_decline", post(invite_decline))
         .route("/dev/upload", post(upload))
         .route("/dev/notify_list", post(notify_list))
         .route("/dev/notify_add", post(notify_add))
         .route("/dev/notify_remove", post(notify_remove))
         .route("/dev/notify_clear", post(notify_clear))
+        .route("/dev/ignores", post(ignores))
+        .route("/dev/ignore_set", post(ignore_set))
         .route("/dev/socket", get(socket))
         .fallback_service(ServeDir::new(&cli.ui).not_found_service(ServeFile::new(index)))
         .layer(CorsLayer::permissive());
@@ -379,6 +396,17 @@ async fn part(Json(args): Json<PartArgs>) -> Result<Json<Value>, Failure> {
     Ok(Json(reply))
 }
 
+/// `DELETE …/invites/:channel` — refusing an invitation, which sends nothing
+/// upstream: it drops the server's own `:invited` key.
+async fn invite_decline(Json(args): Json<PartArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .invite_decline(&args.network, &args.channel)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(reply))
+}
+
 /// `POST /api/uploads` — the file travels as base64 in JSON, so the dev shell
 /// and the Tauri command take one shape. The server answers 201
 /// `{url, slug, expires_at}`; 413/415 arrive as `Failure`.
@@ -431,6 +459,29 @@ async fn notify_clear(Json(args): Json<WatchArgs>) -> Result<Json<Value>, Failur
         .notify_clear(&args.network)
         .await
         .map_err(Failure::rest)?;
+    Ok(Json(reply))
+}
+
+/// `GET /networks/:slug/ignores` — the mask rules, as the server keeps them.
+async fn ignores(Json(args): Json<WatchArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .ignores(&args.network)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
+}
+
+/// `POST …/ignores {mask, text_pattern}` and `DELETE …/ignores/:mask?…`.
+async fn ignore_set(Json(args): Json<IgnoreArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let pattern = args.text_pattern.as_deref();
+    let reply = if args.watching {
+        rest.ignore_remove(&args.network, &args.mask, pattern).await
+    } else {
+        rest.ignore_add(&args.network, &args.mask, pattern).await
+    }
+    .map_err(Failure::rest)?;
     Ok(Json(reply))
 }
 

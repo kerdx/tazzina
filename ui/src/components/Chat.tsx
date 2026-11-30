@@ -34,6 +34,12 @@ function readWidth(key: string, bounds: Bounds): number {
 
 interface Props {
   identity: Identity;
+  /**
+   * The bearer, for the settings rows that fetch on their own. Optional because
+   * the chat stage types it so: with no token there is no session to ask, and
+   * the ignore page says so instead of calling nothing.
+   */
+  token?: string;
   windows: GrappaWindow[];
   messages: Message[];
   note: string;
@@ -95,6 +101,7 @@ interface Props {
 
 export function Chat({
   identity,
+  token,
   windows,
   messages,
   note,
@@ -427,6 +434,7 @@ export function Chat({
           highlights={highlights}
           highlightsError={highlightError}
           onHighlightSet={onHighlightSet}
+          session={token ? { server: identity.server, token } : undefined}
         />
       )}
     </div>

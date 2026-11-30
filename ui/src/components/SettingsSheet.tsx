@@ -21,6 +21,8 @@ interface Props {
   highlights?: string[] | null;
   highlightsError?: string | null;
   onHighlightSet?: (pattern: string, watching: boolean) => void;
+  /** Address and bearer, for the rows that fetch on their own (the ignore list). */
+  session?: { server: string; token: string };
 }
 
 /**
@@ -44,6 +46,7 @@ export function SettingsSheet({
   highlights,
   highlightsError,
   onHighlightSet,
+  session,
 }: Props) {
   return (
     <SettingsDialog
@@ -80,6 +83,7 @@ export function SettingsSheet({
       highlights={highlights}
       highlightsError={highlightsError}
       onHighlightSet={onHighlightSet}
+      session={session}
     />
   );
 }

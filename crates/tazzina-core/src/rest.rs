@@ -169,6 +169,31 @@ pub struct NotifyState {
     pub presence: std::collections::HashMap<String, String>,
 }
 
+/// One row of `GET /networks/:slug/ignores`.
+///
+/// The pair *is* the entry, not a decoration on the mask: the same mask may
+/// appear twice with two text patterns, and `text_pattern` is `null` when the
+/// rule is the mask alone. Read off `grappa_web/controllers/ignores_json.ex`,
+/// which always emits the key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IgnoreEntry {
+    pub mask: String,
+    #[serde(default)]
+    pub text_pattern: Option<String>,
+}
+
+/// The ignore list of one network. `masks` is the server's plain list, `entries`
+/// the same rules with their pattern; both come in every answer, including the
+/// mutation envelopes, and nothing broadcasts a change — the answer is the
+/// state, exactly like the highlight list.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IgnoreState {
+    #[serde(default)]
+    pub masks: Vec<String>,
+    #[serde(default)]
+    pub entries: Vec<IgnoreEntry>,
+}
+
 /// The measured 202 shape, decoded: `two_factor_required` with a
 /// `challenge_token` is a question, not a refusal. A legacy 2xx body with an
 /// `error` token stays a refusal.
@@ -573,6 +598,21 @@ impl Rest {
         self.delete_value(&path).await
     }
 
+    /// `DELETE /networks/:slug/invites/:channel` — refuse an invitation.
+    ///
+    /// Nothing goes upstream: IRC has no DECLINE, so this drops the server's
+    /// own `:invited` key and answers `{"ok": true}` (`invites_controller.ex`,
+    /// which also broadcasts `window_invite_declined`). Accepting is the ordinary
+    /// `POST …/channels`, so an invite needs no second route to say yes.
+    pub async fn invite_decline(&self, network: &str, channel: &str) -> Result<Value, RestError> {
+        let path = format!(
+            "/networks/{}/invites/{}",
+            escape_path(network),
+            escape_path(channel)
+        );
+        self.delete_value(&path).await
+    }
+
     /// `GET /networks/:slug/notify` — the watch list and the presence the
     /// server already knows. The live updates ride the user topic
     /// (`notify_list`, `presence_snapshot`, `presence_changed`).
@@ -602,6 +642,42 @@ impl Rest {
     /// `DELETE /networks/:slug/notify` — empty the list.
     pub async fn notify_clear(&self, network: &str) -> Result<Value, RestError> {
         let path = format!("/networks/{}/notify", escape_path(network));
+        self.delete_value(&path).await
+    }
+
+    /// `GET /networks/:slug/ignores` — the mask rules of one network.
+    pub async fn ignores(&self, network: &str) -> Result<IgnoreState, RestError> {
+        let path = format!("/networks/{}/ignores", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `POST /networks/:slug/ignores` — `{mask, text_pattern}`; 201 with the
+    /// whole list back, and the server's `outcome` in the same envelope.
+    pub async fn ignore_add(
+        &self,
+        network: &str,
+        mask: &str,
+        text_pattern: Option<&str>,
+    ) -> Result<Value, RestError> {
+        let path = format!("/networks/{}/ignores", escape_path(network));
+        self.post_value(
+            &path,
+            serde_json::json!({ "mask": mask, "text_pattern": text_pattern }),
+        )
+        .await
+    }
+
+    /// `DELETE /networks/:slug/ignores/:mask[?text_pattern=…]` — the pattern
+    /// rides the query, not the path: it is not part of the entry's identity
+    /// segment, and the server normalises both sides before comparing.
+    pub async fn ignore_remove(
+        &self,
+        network: &str,
+        mask: &str,
+        text_pattern: Option<&str>,
+    ) -> Result<Value, RestError> {
+        let path = ignore_path(network, mask, text_pattern);
         self.delete_value(&path).await
     }
 
@@ -689,6 +765,24 @@ fn escape_path(segment: &str) -> String {
         }
     }
     out
+}
+
+/// The path of one ignore entry: the mask is a segment, the text pattern a query
+/// value. Both are percent-encoded, because a mask carries `!`/`@` and the
+/// pattern can carry anything at all — an unencoded `?` there would silently
+/// truncate it into a different rule.
+fn ignore_path(network: &str, mask: &str, text_pattern: Option<&str>) -> String {
+    let base = format!(
+        "/networks/{}/ignores/{}",
+        escape_path(network),
+        escape_path(mask)
+    );
+    match text_pattern {
+        Some(pattern) if !pattern.is_empty() => {
+            format!("{base}?text_pattern={}", escape_path(pattern))
+        }
+        _ => base,
+    }
 }
 
 impl From<serde_json::Error> for RestError {
@@ -896,5 +990,24 @@ mod tests {
             "?after=7&limit=50"
         );
         assert_eq!(Page::default().query(), "");
+    }
+
+    /// The pair, as a URL: the mask is a segment (it carries `!`, `*`, `@`) and
+    /// the text pattern is a query value, which is the shape the controller
+    /// reads back. An empty pattern is the mask-only rule, not `?text_pattern=`.
+    #[test]
+    fn an_ignore_path_keeps_the_pattern_in_the_query_and_escapes_both() {
+        assert_eq!(
+            ignore_path("azzurra", "evil!*@*", None),
+            "/networks/azzurra/ignores/evil%21%2A%40%2A"
+        );
+        assert_eq!(
+            ignore_path("azzurra", "evil!*@*", Some("porca miseria")),
+            "/networks/azzurra/ignores/evil%21%2A%40%2A?text_pattern=porca%20miseria"
+        );
+        assert_eq!(
+            ignore_path("azzurra", "x", Some("")),
+            "/networks/azzurra/ignores/x"
+        );
     }
 }

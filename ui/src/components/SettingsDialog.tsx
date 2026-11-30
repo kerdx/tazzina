@@ -9,6 +9,7 @@ import { ChevronDownIcon } from './Icons';
 import { ThemeSwatch } from './ThemeSwatch';
 import { Watchlist } from './Watchlist';
 import { HighlightList } from './HighlightList';
+import { IgnoreList } from './IgnoreList';
 import type { Theme } from '../theme';
 import type { WatchState } from '../watch';
 import type { NetworkRef } from '../boot';
@@ -35,6 +36,12 @@ interface Props {
   highlightsError?: string | null;
   /** Add (watching=false) or remove (watching=true) a highlight word. */
   onHighlightSet?: (pattern: string, watching: boolean) => void;
+  /**
+   * The session, for the rows that talk REST on their own: the ignore list is
+   * per network and read when its page opens, so it needs the address and the
+   * bearer rather than a folded state.
+   */
+  session?: { server: string; token: string };
 }
 
 /**
@@ -59,6 +66,7 @@ export function SettingsDialog({
   highlights,
   highlightsError,
   onHighlightSet,
+  session,
 }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
@@ -185,7 +193,19 @@ export function SettingsDialog({
                   {tr(preference.label)}
                 </h3>
                 {preference.note && <p className="settings-note">{tr(preference.note)}</p>}
-                {preference.kind === 'highlight' ? (
+                {preference.kind === 'ignores' ? (
+                  // REST, per network, read when the page opens: nothing
+                  // broadcasts a change, so this page fetches its own answer.
+                  session && watchNetworks && watchNetworks.length > 0 ? (
+                    <IgnoreList
+                      server={session.server}
+                      token={session.token}
+                      networks={watchNetworks}
+                    />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
+                  )
+                ) : preference.kind === 'highlight' ? (
                   // Server state, like the watch list below it: the answer to a
                   // push, so it needs a session and a socket that can carry one.
                   highlights && onHighlightSet ? (

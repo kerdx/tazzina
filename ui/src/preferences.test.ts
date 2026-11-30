@@ -17,7 +17,7 @@ describe('filterPreferences', () => {
     const sections = filterPreferences('', label);
     expect(sections.map((section) => section.group.id)).toEqual(GROUPS.map((group) => group.id));
     // look 3, list 3, alerts 1, watch 2, servers 2 — one group each, in order.
-    expect(sections.flatMap((section) => section.preferences)).toHaveLength(3 + 3 + 1 + 2 + 2);
+    expect(sections.flatMap((section) => section.preferences)).toHaveLength(3 + 3 + 1 + 2 + 1 + 2);
   });
 
   it('matches the words of a row, of its note and of its choices', () => {

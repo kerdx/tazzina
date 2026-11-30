@@ -114,6 +114,34 @@ export const notifyAdd = (server: string, token: string, network: string, nicks:
 export const notifyRemove = (server: string, token: string, network: string, nick?: string) =>
   call<unknown>('notify_remove', { server, token, network, ...(nick ? { nick } : {}) });
 
+/**
+ * One ignore rule. The pair is the entry: the same mask twice with two text
+ * patterns is two rules, and `text_pattern` is `null` for the mask alone.
+ */
+export interface IgnoreEntry {
+  mask: string;
+  text_pattern: string | null;
+}
+
+/** `GET /networks/:slug/ignores` → `{masks, entries}`. */
+export interface IgnoreState {
+  masks: string[];
+  entries: IgnoreEntry[];
+}
+
+export const ignores = (server: string, token: string, network: string) =>
+  call<IgnoreState>('ignores', { server, token, network });
+
+/** `POST …/ignores` (watching=false) or `DELETE …/ignores/:mask` (watching=true). */
+export const ignoreSet = (
+  server: string,
+  token: string,
+  network: string,
+  mask: string,
+  text_pattern: string | null,
+  watching: boolean,
+) => call<unknown>('ignore_set', { server, token, network, mask, text_pattern, watching });
+
 export const boot = (server: string, token: string) =>
   call<WireBoot>('boot', { server, token });
 
@@ -267,3 +295,30 @@ export const part = (
   reason?: string,
 ) =>
   call<unknown>('part', { server, token, network, channel, ...(reason ? { reason } : {}) });
+
+/**
+ * `DELETE …/invites/:channel` — refuse an invitation. Nothing goes upstream:
+ * IRC has no DECLINE, so this only drops the server's own `:invited` key.
+ */
+export const declineInvite = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+) => call<unknown>('invite_decline', { server, token, network, channel });
+
+/**
+ * Open a link in the browser, whichever shell this is.
+ *
+ * In the app the click crosses to Rust, which checks the scheme again and hands
+ * the address to the system's own browser; in the dev shell it is a tab, and the
+ * browser's rules apply. Either way the webview itself never navigates: the
+ * window is the session.
+ */
+export const openUrl = async (url: string): Promise<void> => {
+  if (invoke()) {
+    await call<void>('open_url', { url });
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+};

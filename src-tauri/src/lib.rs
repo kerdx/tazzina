@@ -241,6 +241,20 @@ async fn part(
         .map_err(|error| error.detail())
 }
 
+/// `DELETE …/invites/:channel` — refusing an invitation.
+#[tauri::command(rename_all = "snake_case")]
+async fn invite_decline(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.invite_decline(&network, &channel)
+        .await
+        .map_err(|error| error.detail())
+}
+
 /// `POST /api/uploads` — the file travels as base64 in JSON so the webview and
 /// the dev shell send one shape. 201 `{url, slug, expires_at}`; a 413/415 is
 /// an Err the door can print.
@@ -259,6 +273,41 @@ async fn upload(
         .await
         .map_err(|error| error.detail())?;
     serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
+/// `GET /networks/:slug/ignores` — the mask rules of one network.
+#[tauri::command(rename_all = "snake_case")]
+async fn ignores(server: String, token: String, network: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = rest
+        .ignores(&network)
+        .await
+        .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
+/// `POST /networks/:slug/ignores {mask, text_pattern}` and the `DELETE` beside
+/// it: one command for the pair, because the pair is the entry.
+#[tauri::command(rename_all = "snake_case")]
+async fn ignore_set(
+    server: String,
+    token: String,
+    network: String,
+    mask: String,
+    text_pattern: Option<String>,
+    watching: bool,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let pattern = text_pattern.as_deref();
+    if watching {
+        rest.ignore_remove(&network, &mask, pattern)
+            .await
+            .map_err(|error| error.detail())
+    } else {
+        rest.ignore_add(&network, &mask, pattern)
+            .await
+            .map_err(|error| error.detail())
+    }
 }
 
 /// `GET /networks/:slug/notify` — the watch list and the presence the server
@@ -869,10 +918,13 @@ pub fn run() {
             history,
             join,
             part,
+            invite_decline,
             upload,
             notify_list,
             notify_add,
             notify_remove,
+            ignores,
+            ignore_set,
             open,
             read_cursor,
             socket_start,
