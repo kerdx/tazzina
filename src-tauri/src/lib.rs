@@ -806,6 +806,18 @@ async fn history(
     Ok(json!(rows))
 }
 
+/// `DELETE /auth/logout` — revoke the session and close the socket.
+///
+/// 204 with no body, so the command answers `{ok: true}` of its own making
+/// rather than decoding nothing. The upstream IRC link stays up for a registered
+/// subject: that is «Esci», not «quit».
+#[tauri::command(rename_all = "snake_case")]
+async fn logout(server: String, token: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    rest.logout().await.map_err(|error| error.detail())?;
+    Ok(json!({ "ok": true }))
+}
+
 /// `GET …/peer_avatar/:slug` — a peer's cached avatar, bytes and all.
 ///
 /// The route comes from the wire (`avatar_url`), so it is passed through
@@ -1473,6 +1485,7 @@ pub fn run() {
             history,
             message_count,
             peer_avatar,
+            logout,
             join,
             part,
             invite_decline,

@@ -820,6 +820,19 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `DELETE /auth/logout` — revoke the web session and close the socket.
+    ///
+    /// Answers **204 with no body**, so there is nothing to decode: success is
+    /// the absence of an error. What it does *not* do is tear the upstream
+    /// connection down — for a registered subject the bouncer keeps the session
+    /// (and the IRC link) alive, which is the difference between «Esci» and
+    /// «quit»; a client that wants the latter parks its networks first
+    /// (`PATCH /networks/:slug`). Every later call with this token is a `401`.
+    pub async fn logout(&self) -> Result<(), RestError> {
+        self.delete_value("/auth/logout").await?;
+        Ok(())
+    }
+
     /// Everything a cold boot needs for unread state, in one request.
     pub async fn me(&self) -> Result<Value, RestError> {
         self.get_value("/me").await

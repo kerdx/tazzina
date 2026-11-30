@@ -66,6 +66,18 @@ async function call<T>(
 export const probe = (server: string, signal?: AbortSignal) =>
   call<Probe>('probe', { server }, signal);
 
+/**
+ * `DELETE /auth/logout` — revoke the web session and close the socket.
+ *
+ * The server answers **204 with no body**, so there is nothing to read back: the
+ * absence of an error is the whole answer. It does *not* quit IRC — a
+ * registered subject's bouncer session keeps running upstream, which is the
+ * difference between «esci» and «chiudi tutto»; a client that wants the latter
+ * parks its networks first. Every later call with this token is a `401`.
+ */
+export const logout = (server: string, token: string) =>
+  call<{ ok: boolean }>('logout', { server, token });
+
 export const login = async (
   server: string,
   identifier: string,

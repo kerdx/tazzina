@@ -124,6 +124,13 @@ struct HistoryArgs {
     limit: Option<u32>,
 }
 
+/// `DELETE /auth/logout`: address and bearer, nothing else.
+#[derive(Deserialize)]
+struct LogoutArgs {
+    server: String,
+    token: String,
+}
+
 /// `GET …/peer_avatar/:slug`: the one argument is the route the wire carried.
 #[derive(Deserialize)]
 struct PeerAvatarArgs {
@@ -682,6 +689,7 @@ async fn main() -> Result<()> {
         .route("/dev/archive_purge", post(archive_purge))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
+        .route("/dev/logout", post(logout))
         .route("/dev/peer_avatar", post(peer_avatar))
         .route("/dev/message_count", post(message_count))
         .route("/dev/read_cursor", post(read_cursor))
@@ -900,6 +908,14 @@ async fn peer_avatar(Json(args): Json<PeerAvatarArgs>) -> Result<Json<Value>, Fa
     let rest = client(&args.server)?.with_token(args.token);
     let avatar = rest.peer_avatar(&args.route).await.map_err(Failure::rest)?;
     Ok(Json(json!(avatar)))
+}
+
+/// `DELETE /auth/logout` — revoke the session. 204, so there is nothing to send
+/// back but «done»; an error is the only failure to report.
+async fn logout(Json(args): Json<LogoutArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    rest.logout().await.map_err(Failure::rest)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// `GET …/messages/count` (§5e): how many rows sit after an id. Without a `cap`

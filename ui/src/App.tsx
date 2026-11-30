@@ -10,6 +10,7 @@ import {
   displayPrefs as fetchDisplayPrefs,
   messageCount as fetchMessageCount,
   notice as sendNotice,
+  logout,
   probe,
   notify as raiseNotification,
   setLocale as tellShell,
@@ -489,6 +490,24 @@ export function App() {
       // A cache that cannot be written is a cache for this session only.
     }
   }, []);
+
+  /**
+   * Leave: revoke the session, then go back to the door.
+   *
+   * `DELETE /auth/logout` is the door's own verb and it answers 204 — the
+   * absence of an error is the whole answer. The reader is returned to the door
+   * **whatever** the call does: sitting in a chat whose token the server may
+   * already have forgotten is worse than leaving on a failed request, and the
+   * next login replaces the token anyway.
+   */
+  const leave = useCallback(() => {
+    if (stage.at === 'chat' && stage.token) {
+      void logout(stage.identity.server, stage.token).catch(() => {
+        /* the door is still the right place to be */
+      });
+    }
+    setStage({ at: 'door' });
+  }, [stage]);
 
   const resync = useCallback(() => {
     if (stage.at !== 'chat' || !stage.token) return;
@@ -1584,7 +1603,7 @@ export function App() {
         setDirectoryOpen(true);
       }}
       onArchive={() => setArchiveOpen(true)}
-      onDisconnect={() => setStage({ at: 'door' })}
+      onDisconnect={leave}
       onAskTopic={askTopic}
       // `POST /session/networks` answers 204: the network exists from the next
       // `/boot`, and this is the read that makes it a window.
