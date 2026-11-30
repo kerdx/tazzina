@@ -1001,6 +1001,36 @@ impl Rest {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// `POST /api/uploads/encrypted` — ciphertext the server never decrypts.
+    ///
+    /// The door is the plain one's twin with three differences the wire insists
+    /// on: no MIME is sent or stored (the row IS the marker — `application/
+    /// octet-stream`, which the plain door's allowlist refuses, so the type is
+    /// derived rather than kept in step), the public `url` carries no extension
+    /// (`MimeExt` maps no octet-stream) and `GET /uploads/:slug` serves it as an
+    /// `attachment`. The per-file cap is the largest category cap plus the 16
+    /// bytes of an AES-GCM tag (`Uploads.encrypted_per_file_cap_bytes/0`), which
+    /// is why a client seals first and asks about the cap never.
+    pub async fn upload_encrypted_b64(
+        &self,
+        filename: &str,
+        data_b64: &str,
+        expire_secs: Option<u64>,
+    ) -> Result<Upload, RestError> {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data_b64)?;
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(filename.to_string())
+            .mime_str("application/octet-stream")
+            .map_err(RestError::Transport)?;
+        let mut form = reqwest::multipart::Form::new().part("file", part);
+        if let Some(expire) = expire_secs {
+            form = form.text("expire", expire.to_string());
+        }
+        let value = self.post_multipart("/api/uploads/encrypted", form).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// `PUT /networks/:slug/avatar` — the credential's own avatar, multipart
     /// field `file`, and only an image MIME is accepted.
     ///

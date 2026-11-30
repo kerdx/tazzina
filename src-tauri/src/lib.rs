@@ -313,6 +313,25 @@ async fn upload(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
+/// `POST /api/uploads/encrypted` — the same base64 shape as `upload`, for
+/// ciphertext the server never decrypts: no MIME is sent (the stored type is the
+/// marker), and the answer's `url` carries no extension.
+#[tauri::command(rename_all = "snake_case")]
+async fn upload_encrypted(
+    server: String,
+    token: String,
+    filename: String,
+    data_b64: String,
+    expire: Option<u64>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = rest
+        .upload_encrypted_b64(&filename, &data_b64, expire)
+        .await
+        .map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
 /// `GET …/archive` — what a network keeps and no longer shows.
 #[tauri::command(rename_all = "snake_case")]
 async fn archive(server: String, token: String, network: String) -> Result<Value, String> {
@@ -1490,6 +1509,7 @@ pub fn run() {
             part,
             invite_decline,
             upload,
+            upload_encrypted,
             notify_list,
             notify_add,
             notify_remove,

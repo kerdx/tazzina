@@ -212,6 +212,15 @@ struct UploadArgs {
 }
 
 #[derive(Deserialize)]
+struct UploadEncryptedArgs {
+    server: String,
+    token: String,
+    filename: String,
+    data_b64: String,
+    expire: Option<u64>,
+}
+
+#[derive(Deserialize)]
 struct WatchArgs {
     server: String,
     token: String,
@@ -697,6 +706,7 @@ async fn main() -> Result<()> {
         .route("/dev/part", post(part))
         .route("/dev/invite_decline", post(invite_decline))
         .route("/dev/upload", post(upload))
+        .route("/dev/upload_encrypted", post(upload_encrypted))
         .route("/dev/notify_list", post(notify_list))
         .route("/dev/notify_add", post(notify_add))
         .route("/dev/notify_remove", post(notify_remove))
@@ -1030,6 +1040,18 @@ async fn upload(Json(args): Json<UploadArgs>) -> Result<Json<Value>, Failure> {
             &args.data_b64,
             args.expire,
         )
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
+}
+
+/// `POST /api/uploads/encrypted` — ciphertext the server never decrypts. The
+/// bytes travel as base64 in JSON, like the plain door, so the two shells send
+/// one shape; no MIME is sent, because the stored type IS the marker.
+async fn upload_encrypted(Json(args): Json<UploadEncryptedArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest
+        .upload_encrypted_b64(&args.filename, &args.data_b64, args.expire)
         .await
         .map_err(Failure::rest)?;
     Ok(Json(serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?))
