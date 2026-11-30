@@ -10,6 +10,7 @@ import { Avatar } from './Avatar';
 import { modLabel } from '../keys';
 import { isNavKey, nextRow } from '../listNav';
 import {
+  ArchiveIcon,
   BellOffIcon,
   CloseIcon,
   GlobeIcon,
@@ -36,6 +37,8 @@ interface Props {
   onCommand: (window: GrappaWindow, command: string) => void;
   /** Opens the channel directory of the network in view. */
   onDirectory?: () => void;
+  /** Opens the archive of the network in view: what is kept and not shown. */
+  onArchive?: () => void;
 }
 
 // A plain helper, so `t`/`tc` rather than a hook: the language is read at call
@@ -66,6 +69,7 @@ export function Sidebar({
   layout,
   onCommand,
   onDirectory,
+  onArchive,
 }: Props) {
   const tr = useT();
   const [menu, setMenu] = useState<{ window: GrappaWindow; at: { x: number; y: number } } | null>(
@@ -278,6 +282,17 @@ export function Sidebar({
             title={tr('list.directoryOpen')}
           >
             <GlobeIcon size={18} />
+          </button>
+        )}
+        {onArchive && (
+          <button
+            type="button"
+            className="icon-button dir-open"
+            onClick={onArchive}
+            aria-label={tr('list.archiveOpen')}
+            title={tr('list.archiveOpen')}
+          >
+            <ArchiveIcon size={18} />
           </button>
         )}
 

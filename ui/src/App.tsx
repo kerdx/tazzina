@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
 import { DirectoryDialog } from './components/DirectoryDialog';
 import { Onboarding } from './components/Onboarding';
+import { ArchiveDialog } from './components/ArchiveDialog';
 import {
   boot as fetchBoot,
   history as fetchHistory,
@@ -149,6 +150,8 @@ export function App() {
   const [noOlder, setNoOlder] = useState<Record<string, boolean>>({});
   /** The channel directory pane is open. */
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  /** The archive pane is open: what a network keeps and no longer shows. */
+  const [archiveOpen, setArchiveOpen] = useState(false);
   /** Windows whose first page of scrollback has been asked for already. */
   const historyAsked = useRef(new Set<string>());
   /** The socket the composer writes verbs to; null between sessions. */
@@ -1176,6 +1179,7 @@ export function App() {
       onRead={onRead}
       onLoadOlder={onLoadOlder}
       onDirectory={() => setDirectoryOpen(true)}
+      onArchive={() => setArchiveOpen(true)}
       onDisconnect={() => setStage({ at: 'door' })}
       onAskTopic={askTopic}
     />
@@ -1190,6 +1194,15 @@ export function App() {
         windows={room.windows}
         onJoin={onDirectoryJoin}
         onClose={() => setDirectoryOpen(false)}
+      />
+    )}
+    {archiveOpen && stage.at === 'chat' && (
+      <ArchiveDialog
+        server={stage.identity.server}
+        token={stage.token ?? ''}
+        networks={networks.current}
+        network={latest.current.windows[0]?.network ?? networks.current[0]?.slug ?? ''}
+        onClose={() => setArchiveOpen(false)}
       />
     )}
     </>

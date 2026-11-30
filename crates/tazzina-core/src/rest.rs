@@ -194,6 +194,29 @@ pub struct IgnoreState {
     pub entries: Vec<IgnoreEntry>,
 }
 
+/// One row of `GET /networks/:slug/archive`.
+///
+/// `target` is the **display name** of the window (a sigil-prefixed channel or a
+/// peer nick), and it is what the `DELETE` takes: there is no id and no url
+/// (`archive_controller.ex`). `last_activity` is the newest `server_time` in the
+/// window, in **milliseconds**, the same unit as a row's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArchiveEntry {
+    pub target: String,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub last_activity: Option<i64>,
+}
+
+/// `GET /networks/:slug/archive` — what the network keeps, newest activity
+/// first, with the joined channels and the open queries already excluded.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArchiveList {
+    #[serde(default)]
+    pub archive: Vec<ArchiveEntry>,
+}
+
 /// The measured 202 shape, decoded: `two_factor_required` with a
 /// `challenge_token` is a question, not a refusal. A legacy 2xx body with an
 /// `error` token stays a refusal.
@@ -643,6 +666,27 @@ impl Rest {
     pub async fn notify_clear(&self, network: &str) -> Result<Value, RestError> {
         let path = format!("/networks/{}/notify", escape_path(network));
         self.delete_value(&path).await
+    }
+
+    /// `GET /networks/:slug/archive` — the windows the network still keeps but
+    /// no longer shows: joined channels and open queries are excluded by the
+    /// server, so every row here is something a reader parted or closed.
+    pub async fn archive(&self, network: &str) -> Result<ArchiveList, RestError> {
+        let path = format!("/networks/{}/archive", escape_path(network));
+        let value = self.get_value(&path).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    /// `DELETE /networks/:slug/archive/:target` — purge one target's scrollback.
+    /// 204 and an empty body on success; `target` is the display name from the
+    /// list (a channel name or a nick), not an id.
+    pub async fn archive_purge(&self, network: &str, target: &str) -> Result<(), RestError> {
+        let path = format!(
+            "/networks/{}/archive/{}",
+            escape_path(network),
+            escape_path(target)
+        );
+        self.delete_value(&path).await.map(|_| ())
     }
 
     /// `GET /networks/:slug/ignores` — the mask rules of one network.

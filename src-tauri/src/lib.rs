@@ -275,6 +275,28 @@ async fn upload(
     serde_json::to_value(reply).map_err(|error| error.to_string())
 }
 
+/// `GET …/archive` — what a network keeps and no longer shows.
+#[tauri::command(rename_all = "snake_case")]
+async fn archive(server: String, token: String, network: String) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let reply = rest.archive(&network).await.map_err(|error| error.detail())?;
+    serde_json::to_value(reply).map_err(|error| error.to_string())
+}
+
+/// `DELETE …/archive/:target` — purge one target's scrollback (204, no body).
+#[tauri::command(rename_all = "snake_case")]
+async fn archive_purge(
+    server: String,
+    token: String,
+    network: String,
+    target: String,
+) -> Result<(), String> {
+    let rest = client(&server)?.with_token(token);
+    rest.archive_purge(&network, &target)
+        .await
+        .map_err(|error| error.detail())
+}
+
 /// `GET /networks/:slug/ignores` — the mask rules of one network.
 #[tauri::command(rename_all = "snake_case")]
 async fn ignores(server: String, token: String, network: String) -> Result<Value, String> {
@@ -848,6 +870,51 @@ fn socket_stop(live: State<'_, Live>) {
     *live.0.lock().expect("the session lock was poisoned") = None;
 }
 
+/// The address a click on a link may open, or why it is not a link.
+///
+/// The UI filters too (`links.ts`), and this is the same gate on the side that
+/// touches the system: the webview's word is not a permission. `javascript:` and
+/// `data:` are the two ways an anchor is not a link; `file:` would open the disk
+/// from a chat window.
+fn browser_url(raw: &str) -> Result<String, String> {
+    let parsed = Url::parse(raw).map_err(|problem| format!("not a link: {problem}"))?;
+    let scheme = parsed.scheme();
+    if !matches!(scheme, "http" | "https") || parsed.host_str().unwrap_or_default().is_empty() {
+        return Err(format!("«{scheme}» is not opened from the chat"));
+    }
+    Ok(raw.to_string())
+}
+
+/// Hand the address to the system's own browser: this process has no window to
+/// show a web page in, and the reader asked for theirs.
+#[cfg(target_os = "macos")]
+fn open_in_browser(url: &str) -> std::io::Result<()> {
+    std::process::Command::new("open").arg(url).spawn().map(|_| ())
+}
+
+#[cfg(target_os = "windows")]
+fn open_in_browser(url: &str) -> std::io::Result<()> {
+    std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_in_browser(url: &str) -> std::io::Result<()> {
+    std::process::Command::new("xdg-open")
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+}
+
+/// A link in the thread, opened where links belong.
+#[tauri::command(rename_all = "snake_case")]
+async fn open_url(url: String) -> Result<(), String> {
+    let target = browser_url(&url)?;
+    open_in_browser(&target).map_err(|problem| problem.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
@@ -924,12 +991,15 @@ pub fn run() {
             notify_add,
             notify_remove,
             ignores,
+            archive,
+            archive_purge,
             ignore_set,
             open,
             read_cursor,
             socket_start,
             verb,
             watchlist_push,
+            open_url,
             socket_stop
         ])
         .run(tauri::generate_context!())
@@ -979,7 +1049,7 @@ fn client(server: &str) -> Result<Rest, String> {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::{no_dmabuf, tray_labels};
+    use super::{browser_url, no_dmabuf, tray_labels};
 
     /// The one boundary no other test can see.
     ///
@@ -1001,7 +1071,32 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 17, "the handler list changed size");
+        assert_eq!(commands.len(), 29, "the handler list changed size");
+    }
+
+    /// The other side of the same gate as `links.ts`: a message is somebody
+    /// else's text, and this is the function that decides whether it becomes an
+    /// instruction on the reader's machine.
+    #[test]
+    fn only_web_addresses_reach_the_browser() {
+        assert_eq!(
+            browser_url("https://x.test/a"),
+            Ok("https://x.test/a".to_string())
+        );
+        assert_eq!(
+            browser_url("http://127.0.0.1:4000/uploads/a.png"),
+            Ok("http://127.0.0.1:4000/uploads/a.png".to_string())
+        );
+        for raw in [
+            "javascript:alert(1)",
+            "data:text/html,<b>x</b>",
+            "file:///etc/passwd",
+            "ftp://x.test/a",
+            "http://",
+            "/uploads/a.png",
+        ] {
+            assert!(browser_url(raw).is_err(), "{raw} should not be opened");
+        }
     }
 
     #[test]

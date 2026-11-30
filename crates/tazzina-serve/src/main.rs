@@ -228,6 +228,8 @@ async fn main() -> Result<()> {
         .route("/dev/members", post(members))
         .route("/dev/directory", post(directory))
         .route("/dev/featured", post(featured))
+        .route("/dev/archive", post(archive))
+        .route("/dev/archive_purge", post(archive_purge))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
         .route("/dev/read_cursor", post(read_cursor))
@@ -520,10 +522,34 @@ struct FeaturedArgs {
     network: String,
 }
 
+/// One purge: the target is the display name from the list, not an id.
+#[derive(Deserialize)]
+struct ArchivePurgeArgs {
+    server: String,
+    token: String,
+    network: String,
+    target: String,
+}
+
 async fn featured(Json(args): Json<FeaturedArgs>) -> Result<Json<Value>, Failure> {
     let rest = client(&args.server)?.with_token(args.token);
     let reply = rest.featured(&args.network).await.map_err(Failure::rest)?;
     Ok(Json(serde_json::to_value(reply).expect("wire types serialize")))
+}
+
+/// `GET …/archive` and `DELETE …/archive/:target` — what a network still keeps.
+async fn archive(Json(args): Json<WatchArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let reply = rest.archive(&args.network).await.map_err(Failure::rest)?;
+    Ok(Json(serde_json::to_value(reply).expect("wire types serialize")))
+}
+
+async fn archive_purge(Json(args): Json<ArchivePurgeArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    rest.archive_purge(&args.network, &args.target)
+        .await
+        .map_err(Failure::rest)?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn members(Json(args): Json<MembersArgs>) -> Result<Json<Value>, Failure> {

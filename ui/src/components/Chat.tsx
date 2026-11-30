@@ -87,6 +87,8 @@ interface Props {
   onRead: (window: GrappaWindow) => void;
   /** Opens the channel directory of the network in view. */
   onDirectory: () => void;
+  /** Opens the archive of the network in view. */
+  onArchive: () => void;
   onLoadOlder: (window: GrappaWindow) => void;
   onDisconnect: () => void;
   /** A window the app wants shown now; `seq` re-fires for the same window. */
@@ -131,6 +133,7 @@ export function Chat({
   onRefreshMembers,
   onRead,
   onDirectory,
+  onArchive,
   onLoadOlder,
   onDisconnect,
   focus,
@@ -334,6 +337,7 @@ export function Chat({
           layout={display.layout}
           onCommand={(window, command) => onSend(window, command)}
           onDirectory={onDirectory}
+          onArchive={onArchive}
         />
 
         {active ? (

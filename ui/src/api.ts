@@ -322,3 +322,18 @@ export const openUrl = async (url: string): Promise<void> => {
   }
   window.open(url, '_blank', 'noopener,noreferrer');
 };
+
+/** One row of `GET /networks/:slug/archive`: a window kept and no longer shown. */
+export interface ArchiveEntry {
+  target: string;
+  kind?: string | null;
+  /** Newest `server_time` in the window, in milliseconds (same unit as a row's). */
+  last_activity?: number | null;
+}
+
+export const archive = (server: string, token: string, network: string) =>
+  call<{ archive: ArchiveEntry[] }>('archive', { server, token, network });
+
+/** `DELETE …/archive/:target` — the target is the display name, not an id. */
+export const archivePurge = (server: string, token: string, network: string, target: string) =>
+  call<unknown>('archive_purge', { server, token, network, target });

@@ -287,3 +287,12 @@ export const ServerIcon = (p: Props) => (
     <path d="M6.9 7.7h.01M6.9 16.3h.01" />
   </Frame>
 );
+
+/** The archive: a box you keep, closed, with the seam where the lid meets it. */
+export const ArchiveIcon = (p: Props) => (
+  <Frame {...p}>
+    <rect x="4.2" y="3.6" width="15.6" height="4.6" rx="1.4" />
+    <path d="M5.6 8.2v10.4a1.8 1.8 0 0 0 1.8 1.8h9.2a1.8 1.8 0 0 0 1.8-1.8V8.2" />
+    <path d="M9.4 12.6h5.2" />
+  </Frame>
+);
