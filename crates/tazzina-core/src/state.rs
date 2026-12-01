@@ -6,12 +6,15 @@
 //! list in every answer (a fold over one window is still a list, and a sparse answer would
 //! make every caller merge).
 //!
-//! What is here is a **slice**: the frames whose fold is state and nothing else — the
-//! credential's state, the badge, the network's own facts, the channel's mode set and
-//! creation time, a rename, and the three «re-read the surfaces» instructions. The row and
-//! digest kinds are the next slice, and until they land the caller must keep reading them
-//! from the TypeScript fold: a frame this function does not know comes back untouched,
-//! which is safe for a kind that changes nothing and a lie for one that does.
+//! It is now the whole fold: every kind `live.ts` knew — the credential's state, the
+//! network's own facts, the channel's mode set and creation time, a rename, the three
+//! «re-read the surfaces» instructions, the rows, the digests (`digest.rs`), and the two
+//! families the app folds itself (`watch`, `dcc`). What a row *says* is not here: the
+//! sentence is i18n and the clock is the reader's, so a phrased row leaves `body` empty
+//! and carries its `event` instead (`systemLine` in the UI does the words).
+//!
+//! A kind nobody knows still comes back untouched, which is safe for a frame that changes
+//! nothing and a lie for one that does — hence the UI keeps folding in TS until the flip.
 
 use serde_json::{json, Value};
 
@@ -20,8 +23,8 @@ use crate::isupport;
 use crate::isupport::ranks_of;
 use crate::mode::ModeState;
 use crate::window::{
-    Applied, ArchiveChanged, KeepNick, Message, MessageEvent, NetworkState, Progress, Severity,
-    Window, WindowKind, WindowState,
+    Applied, ArchiveChanged, KeepNick, Message, MessageEvent, NetworkState, Opened, Progress,
+    Severity, Window, WindowKind, WindowState,
 };
 
 /// The window a network talks to itself in — the channel topic the shells join as
@@ -89,7 +92,7 @@ pub fn parse_topic(topic: &str) -> Option<Topic<'_>> {
 /// `topic` is the Phoenix topic the frame arrived on, `payload` the event body. A payload
 /// without a `kind` is not an event and changes nothing.
 pub fn apply(topic: &str, payload: &Value, windows: Vec<Window>) -> Applied {
-    apply_as(topic, payload, windows, None)
+    apply_with(topic, payload, windows, None, &[])
 }
 
 /// The same fold, told which nick is ours — a row is «mine» by that comparison alone, and
@@ -99,6 +102,22 @@ pub fn apply_as(
     payload: &Value,
     windows: Vec<Window>,
     own_nick: Option<&str>,
+) -> Applied {
+    apply_with(topic, payload, windows, own_nick, &[])
+}
+
+/// The full fold: our nick, and the id → slug pairs `/boot` gave.
+///
+/// The pairs are a parameter and not state because a network's number is only knowable
+/// from `/boot`, and the fold must not grow a copy of what the caller already holds. A
+/// window's own `network_id` is the second door, for a list pushed before `/boot` was
+/// read — it still names a network the first window already knows.
+pub fn apply_with(
+    topic: &str,
+    payload: &Value,
+    windows: Vec<Window>,
+    own_nick: Option<&str>,
+    networks: &[(i64, String)],
 ) -> Applied {
     let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("");
     let parsed = parse_topic(topic);
@@ -293,24 +312,68 @@ pub fn apply_as(
                 .iter()
                 .position(|window| window.network == slug && window.name.to_lowercase() == folded);
             // Only the five frames that say a channel **exists** may create a window;
-            // everything else is a fact about one, and a fact with nothing to be about is
-            // dropped rather than turned into an empty row.
+            // everything else — a PART, a `closed` — is a fact about one, and a fact with
+            // nothing to be about is dropped rather than turned into an empty row.
+            let opens = matches!(
+                state,
+                WindowState::Pending
+                    | WindowState::Invited
+                    | WindowState::Joined
+                    | WindowState::Failed
+                    | WindowState::Kicked
+            );
             let Some(at) = at else {
-                if state != WindowState::Joined {
+                if !opens {
                     return Applied::untouched(windows);
                 }
                 let mut next = windows;
                 let mut window = Window::blank(slug, name);
                 window.state = Some(state);
                 next.push(window);
-                return Applied::changed(next);
+                let mut applied = Applied::changed(next);
+                // The relay joined its topics at connect time, so it has to be told
+                // about this window or it would never carry a line.
+                applied.opened = Some(Opened {
+                    network: slug.to_string(),
+                    window: name.to_string(),
+                });
+                applied.rows = state_row(kind, payload, &format!("{slug}/{name}"));
+                return applied;
             };
             let mut next = windows;
             let mut window = next[at].clone();
             window.state = Some(state);
             // A PART or a KICK ends the traffic but keeps the thread: the rows are still
             // worth reading, so the window stays and only `state` moves.
+            let id = window.id.clone();
             next[at] = window;
+            let mut applied = Applied::changed(next);
+            applied.rows = state_row(kind, payload, &id);
+            applied
+        }
+        "window_invite_declined" => {
+            // #976: the invite was refused — here or on another device — and the window
+            // it drew is gone, not emptied: a declined invite lands in no state at all,
+            // and a greyed pseudo-row is the very line the reader just took away. A
+            // window that already joined is not an invite, and stays.
+            let Some(name) = name(payload, parsed.as_ref()) else {
+                return Applied::untouched(windows);
+            };
+            let Some(slug) = network else {
+                return Applied::untouched(windows);
+            };
+            let folded = name.to_lowercase();
+            let Some(at) = windows
+                .iter()
+                .position(|window| window.network == slug && window.name.to_lowercase() == folded)
+            else {
+                return Applied::untouched(windows);
+            };
+            if windows[at].state != Some(WindowState::Invited) {
+                return Applied::untouched(windows);
+            }
+            let mut next = windows;
+            next.remove(at);
             Applied::changed(next)
         }
         "message" => apply_row(payload, windows, own_nick),
@@ -652,6 +715,131 @@ pub fn apply_as(
             }
         }
 
+        "query_windows_list" => {
+            // The open conversations, pushed at every join and after every open or close.
+            // Measured on the local grappa: `{windows: {"1": [{network_id: 1,
+            // target_nick: "pluto", opened_at: …}]}}` — the map is keyed by the network's
+            // **numeric id as a string**, and the entry repeats it beside the nick.
+            let Some(listed) = payload.get("windows").and_then(Value::as_object) else {
+                return Applied::untouched(windows);
+            };
+            let slug_of = |id: i64, windows: &[Window]| -> Option<String> {
+                networks
+                    .iter()
+                    .find(|(known, _)| *known == id)
+                    .map(|(_, slug)| slug.clone())
+                    .or_else(|| {
+                        windows
+                            .iter()
+                            .find(|window| window.network_id == Some(id))
+                            .map(|window| window.network.clone())
+                    })
+            };
+            let mut copy = windows.clone();
+            // What the server says it holds, as `slug\0folded nick`: the list is the whole
+            // set and not a delta, so both directions are readable off it.
+            let mut held: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for (key, entries) in listed {
+                let Some(entries) = entries.as_array() else {
+                    continue;
+                };
+                for entry in entries {
+                    let target = entry
+                        .get("target_nick")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if target.is_empty() {
+                        continue;
+                    }
+                    let lower = target.to_lowercase();
+                    // A key that is not a number is a slug: an older server named the
+                    // network instead of numbering it, and the name is used as it stands.
+                    let numbered = entry
+                        .get("network_id")
+                        .and_then(Value::as_i64)
+                        .or_else(|| key.parse::<i64>().ok());
+                    let (slug, id) = match numbered {
+                        Some(id) => match slug_of(id, &windows) {
+                            Some(slug) => (slug, Some(id)),
+                            None => continue,
+                        },
+                        None => (key.clone(), None),
+                    };
+                    if slug.is_empty() {
+                        continue;
+                    }
+                    held.insert(format!("{slug}\u{0}{lower}"));
+                    // The list carries the peer's canonical spelling, and a window opened
+                    // by typing the nick is the same conversation: fold, or the list mints
+                    // a twin for every nick with an uppercase letter.
+                    if copy
+                        .iter()
+                        .any(|window| window.network == slug && window.name.to_lowercase() == lower)
+                    {
+                        continue;
+                    }
+                    let mut window = Window::blank(&slug, target);
+                    window.network_id = id;
+                    copy.push(window);
+                }
+            }
+            // The other direction, which is what a second device makes visible: a
+            // conversation the list no longer carries was closed, and this client is the
+            // one that had not heard. It is **closed**, not dropped — the scrollback stays
+            // readable and `/query` reopens it. Two are left alone: one already closed has
+            // nothing to learn, and one with no row at all was minted a moment ago by a
+            // `/query` typed here, and the push that follows that verb is what carries it.
+            let mut changed = copy.len() != windows.len();
+            let next: Vec<Window> = copy
+                .into_iter()
+                .map(|window| {
+                    if window.kind != WindowKind::Dm {
+                        return window;
+                    }
+                    let key = format!("{}\u{0}{}", window.network, window.name.to_lowercase());
+                    if held.contains(&key) {
+                        if window.state != Some(WindowState::Closed) {
+                            return window;
+                        }
+                        changed = true;
+                        return Window {
+                            state: None,
+                            ..window
+                        };
+                    }
+                    if window.state == Some(WindowState::Closed) || window.last_activity.is_empty()
+                    {
+                        return window;
+                    }
+                    changed = true;
+                    Window {
+                        state: Some(WindowState::Closed),
+                        ..window
+                    }
+                })
+                .collect();
+            if !changed {
+                return Applied::untouched(windows);
+            }
+            Applied::changed(next)
+        }
+        // Two families that are not this fold's business at all: they ride the user
+        // topic and the app folds them itself, because it holds the id → slug pairs the
+        // REST calls need. Handed up raw rather than half-read.
+        "notify_list" | "presence_snapshot" | "presence_changed" => Applied {
+            watch: Some(payload.clone()),
+            ..Applied::untouched(windows)
+        },
+        "dcc_offer" | "dcc_offer_resolved" => {
+            // A consent prompt, held by the session until somebody answers or the hold
+            // runs out (§4b). Not window state: the caller files it under the window the
+            // payload names, and the banner comes down on the resolution whatever this
+            // client clicked — the decision may have been taken on another device.
+            Applied {
+                dcc: Some(payload.clone()),
+                ..Applied::untouched(windows)
+            }
+        }
         // The digest kinds: a frame that names something instead of changing a window.
         // The reading rules live in `digest.rs`; here is only the decision of what a
         // frame is, and the frames that are there and wrong come back untouched.
@@ -1334,6 +1522,26 @@ fn server_event(windows: Vec<Window>, network: Option<&str>, kind: &str, meta: V
     }
 }
 
+/// The row a window-state frame draws, if it draws one.
+///
+/// `join_failed`, `kicked` and `window_invited` are the three that speak: the other
+/// two are the window appearing or leaving, which the list already shows.
+fn state_row(kind: &str, payload: &Value, window_id: &str) -> Option<Vec<Message>> {
+    let meta = match kind {
+        "join_failed" => json!({
+            "reason": text(payload, "reason"),
+            "numeric": payload.get("numeric").map(|numeric| numeric.to_string()),
+        }),
+        "kicked" => json!({
+            "by": text(payload, "by"),
+            "reason": text(payload, "reason").filter(|reason| !reason.is_empty()),
+        }),
+        "window_invited" => json!({ "inviter": text(payload, "inviter") }),
+        _ => return None,
+    };
+    Some(vec![event_row(window_id, kind, meta)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1806,6 +2014,166 @@ mod tests {
         let dm = Window::blank("azzurra", "pluto");
         let server = Window::blank("azzurra", SERVER_WINDOW);
         vec![channel, dm, server]
+    }
+
+    #[test]
+    fn the_watch_list_and_a_dcc_prompt_are_handed_up_as_they_arrived() {
+        // Neither is window state: the app holds the id → slug pairs a presence call
+        // needs, and the banner files the offer under the window the payload names.
+        let watch = json!({ "kind": "presence_changed", "network_id": 7,
+                            "nick": "pluto", "online": true });
+        let applied = apply("grappa:user:azzurra", &watch, talking());
+        assert_eq!(applied.watch.expect("the frame")["nick"], "pluto");
+        let dcc = json!({ "kind": "dcc_offer", "network": "azzurra", "peer": "pluto",
+                          "id": "x1" });
+        let applied = apply("grappa:user:azzurra", &dcc, talking());
+        assert_eq!(applied.dcc.expect("the frame")["id"], "x1");
+    }
+
+    #[test]
+    fn a_query_listed_by_the_server_opens_a_window_and_says_so() {
+        // Measured shape: the map is keyed by the network id as a string, and the nick
+        // is `target_nick` — with the peer's own capitalisation.
+        let payload = json!({ "kind": "query_windows_list",
+                              "windows": { "7": [{ "network_id": 7, "target_nick": "Minni" }] } });
+        let applied = apply_with(
+            "grappa:user:azzurra",
+            &payload,
+            talking(),
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        let dm = applied
+            .windows
+            .iter()
+            .find(|window| window.name == "Minni")
+            .expect("the conversation the server says it holds");
+        assert_eq!(dm.network, "azzurra");
+        assert_eq!(dm.network_id, Some(7));
+        assert!(applied.changed);
+
+        // `talking()` already holds `pluto` and the list spells the peer `Pluto`: the two
+        // are one conversation, and a client that folded one side only would mint a twin
+        // for every nick with an uppercase letter.
+        let same = json!({ "kind": "query_windows_list",
+                           "windows": { "7": [{ "network_id": 7, "target_nick": "Pluto" }] } });
+        let applied = apply_with(
+            "grappa:user:azzurra",
+            &same,
+            talking(),
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        assert!(applied.windows.iter().all(|window| window.name != "Pluto"));
+        assert!(!applied.changed);
+    }
+
+    #[test]
+    fn a_conversation_the_server_dropped_is_closed_and_not_deleted() {
+        // A second device closed it: the scrollback stays readable and `/query` reopens.
+        let mut closed_by_other = Window::blank("azzurra", "pluto");
+        closed_by_other.last_activity = "10:00".into();
+        let windows = vec![closed_by_other];
+        let payload = json!({ "kind": "query_windows_list", "windows": {} });
+        let applied = apply_with(
+            "grappa:user:azzurra",
+            &payload,
+            windows,
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        assert_eq!(applied.windows.len(), 1);
+        assert_eq!(applied.windows[0].state, Some(WindowState::Closed));
+    }
+
+    #[test]
+    fn a_conversation_with_no_row_at_all_is_not_closed_by_a_push() {
+        // It was minted a moment ago by a `/query` typed here, and the push that follows
+        // that verb is what carries it: closing it would undo the reader's own click.
+        let mut fresh = Window::blank("azzurra", "pluto");
+        fresh.last_activity = String::new();
+        let payload = json!({ "kind": "query_windows_list", "windows": {} });
+        let applied = apply_with(
+            "grappa:user:azzurra",
+            &payload,
+            vec![fresh],
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        assert_eq!(applied.windows[0].state, None);
+        assert!(!applied.changed);
+    }
+
+    #[test]
+    fn a_conversation_the_list_carries_again_is_reopened() {
+        let mut closed = Window::blank("azzurra", "pluto");
+        closed.state = Some(WindowState::Closed);
+        closed.last_activity = "10:00".into();
+        let payload = json!({ "kind": "query_windows_list",
+                              "windows": { "7": [{ "network_id": 7, "target_nick": "pluto" }] } });
+        let applied = apply_with(
+            "grappa:user:azzurra",
+            &payload,
+            vec![closed],
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        assert_eq!(applied.windows[0].state, None);
+    }
+
+    #[test]
+    fn a_window_the_fold_brings_into_being_tells_the_relay_to_subscribe() {
+        let payload =
+            json!({ "kind": "window_pending", "network": "azzurra", "channel": "#nuovo" });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let opened = applied.opened.expect("a subscription");
+        assert_eq!(opened.network, "azzurra");
+        assert_eq!(opened.window, "#nuovo");
+        assert_eq!(
+            applied.windows.last().map(|w| w.name.as_str()),
+            Some("#nuovo")
+        );
+    }
+
+    #[test]
+    fn a_refused_invite_takes_its_window_away_and_a_joined_one_stays() {
+        let mut invited = Window::blank("azzurra", "#invito");
+        invited.state = Some(WindowState::Invited);
+        let payload = json!({ "kind": "window_invite_declined", "network": "azzurra",
+                              "channel": "#invito" });
+        let applied = apply(
+            "grappa:channel:azzurra/#invito",
+            &payload,
+            vec![invited.clone()],
+        );
+        assert!(applied.windows.is_empty());
+        // A window that already joined is not an invite, and stays.
+        let mut joined = invited;
+        joined.state = Some(WindowState::Joined);
+        let applied = apply("grappa:channel:azzurra/#invito", &payload, vec![joined]);
+        assert_eq!(applied.windows.len(), 1);
+    }
+
+    #[test]
+    fn a_refusal_and_a_kick_say_what_happened_in_the_window_they_happened_in() {
+        let failed = json!({ "kind": "join_failed", "network": "azzurra", "channel": "#chiuso",
+                             "reason": "invite only", "numeric": 473 });
+        let applied = apply("grappa:user:azzurra", &failed, talking());
+        let rows = applied.rows.expect("a row");
+        assert_eq!(rows[0].event.clone().expect("event").kind, "join_failed");
+        assert_eq!(
+            rows[0].event.clone().expect("event").meta.expect("meta")["numeric"],
+            "473"
+        );
+        let kicked = json!({ "kind": "kicked", "network": "azzurra", "channel": "#tazzina",
+                             "by": "chan", "reason": "basta" });
+        let applied = apply("grappa:user:azzurra", &kicked, talking());
+        let rows = applied.rows.expect("a row");
+        assert_eq!(rows[0].event.clone().expect("event").kind, "kicked");
+        assert_eq!(
+            rows[0].event.clone().expect("event").meta.expect("meta")["by"],
+            "chan"
+        );
     }
 
     #[test]

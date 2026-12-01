@@ -558,8 +558,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    toccato uno), `links_bundle` (una riga per maglia, e una riga anche quando la
    maglia è vuota), `server_reply` (le righe del server sono il corpo, non una
    frase) e `umode_changed`/`supported_umodes_changed` sulla finestra.
-   **Resta**, in quest'ordine: `query_windows_list`, `window_invite_declined`, poi
-   `core::live` (il socket
+   Poi `query_windows_list` (la mappa id→slug arriva come parametro: `apply_with`, perché
+   un numero di rete si sa solo da `/boot`), `window_invite_declined` (la finestra
+   dell'invito rifiutato se ne va, non si svuota), le tre righe di `join_failed`/
+   `kicked`/`window_invited`, `opened` per la finestra che il fold fa nascere (il relay
+   deve iscriversi al topic o non porterà mai una riga) e le due famiglie che l'app
+   ripiega da sé (`watch`, `dcc`). Con questo il fold copre **tutti** i 66 kind di
+   `live.ts`.
+   **Resta**, in quest'ordine: `core::live` (il socket
    che guida il fold), poi le due porte (`applied` emesso da Tauri, `/dev/stream` in
    `tazzina-serve`), poi la UI che si iscrive e la cancellazione di `live.ts`/`socket.ts`.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e

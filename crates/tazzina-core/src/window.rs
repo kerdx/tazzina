@@ -239,6 +239,16 @@ pub struct Applied {
     /// `NAMES` burst, a settings push, a scan. The windows are untouched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<crate::digest::Frame>,
+    /// A window this frame brought into being: the relay joined its topics at connect
+    /// time, so it has to be told about this one or it would never carry a line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opened: Option<Opened>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Opened {
+    pub network: String,
+    pub window: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
