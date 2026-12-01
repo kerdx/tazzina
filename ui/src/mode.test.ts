@@ -1,27 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { modeCommand, modeRows, sigilOf } from './mode';
 import type { ModeState } from './mode';
-import { foldIsupport } from './isupport';
+import type { Isupport } from './isupport';
 
-const table = foldIsupport({
-  kind: 'isupport_changed',
-  network_id: 1,
-  chanmodes_a: ['b', 'e', 'I'],
-  chanmodes_b: ['k'],
-  chanmodes_c: ['l'],
-  chanmodes_d: ['i', 'm', 'n', 's', 't'],
-  list_modes_queryable: ['b', 'e', 'I'],
+// The table the fold would have handed over (`crates/tazzina-core/src/isupport.rs`
+// does the folding now), written out here because this file is about the mode
+// dialog, not about reading a frame.
+const table: Isupport = {
+  chanmodes: { a: ['b', 'e', 'I'], b: ['k'], c: ['l'], d: ['i', 'm', 'n', 's', 't'] },
   prefix: { o: '@', h: '%', v: '+' },
-  prefix_order: ['o', 'h', 'v'],
+  prefixOrder: ['o', 'h', 'v'],
   chantypes: ['#'],
-  casemapping: 'ascii',
+  listModesQueryable: ['b', 'e', 'I'],
   maxlist: {},
   nicklen: null,
   channellen: null,
   topiclen: null,
+  casemapping: 'ascii',
   network: null,
-  frame_budget_base: 400,
-});
+  frameBudgetBase: 400,
+};
 
 const state = (letters: string[], params: Record<string, string | null> = {}): ModeState => ({
   letters,
