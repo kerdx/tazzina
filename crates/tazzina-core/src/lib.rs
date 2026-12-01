@@ -12,6 +12,7 @@
 
 pub mod command;
 pub mod e2e;
+pub mod e2e_engine;
 pub mod e2e_store;
 pub mod event;
 pub mod phoenix;

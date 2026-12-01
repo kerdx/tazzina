@@ -57,9 +57,8 @@ async fn the_identity_is_registered_listed_and_dropped() {
     }
 
     let account = Account::new();
-    let device = Ed25519Keypair::new();
     let master = Ed25519Keypair::new();
-    let block = id_block(&account, &device, &master.public_key());
+    let block = id_block(&account, &master.public_key());
     let ed25519 = block["ed25519"].as_str().expect("the block names its key");
     let expected_did = did(&account.identity_keys().ed25519);
     println!("local did: {expected_did}");
@@ -199,14 +198,14 @@ async fn two_devices_seal_a_message_through_the_relay() {
     }
 
     // Two devices of the same account, vouched for by one master.
+    // The device **is** the Olm account: its ed25519 identity signs S1 and its
+    // one-time keys, and grappa derives the `did` from it (§3).
     let master = Ed25519Keypair::new();
     let device_a = Account::new();
-    let key_a = Ed25519Keypair::new();
     let mut device_b = Account::new();
-    let key_b = Ed25519Keypair::new();
 
-    let block_a = id_block(&device_a, &key_a, &master.public_key());
-    let block_b = id_block(&device_b, &key_b, &master.public_key());
+    let block_a = id_block(&device_a, &master.public_key());
+    let block_b = id_block(&device_b, &master.public_key());
     let did_a = rest
         .e2e_device_add(&network, json!(block_a))
         .await
@@ -244,7 +243,7 @@ async fn two_devices_seal_a_message_through_the_relay() {
     let otks: Vec<Value> = device_b
         .one_time_keys()
         .values()
-        .map(|key| otk_entry(&key_b, key))
+        .map(|key| otk_entry(&device_b, key))
         .collect();
     let stored = rest
         .e2e_keys_upload(&network, &did_b, otks, None)

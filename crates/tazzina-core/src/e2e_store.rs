@@ -42,11 +42,13 @@ pub enum StoreError {
     Pickle(String),
 }
 
-/// One device, as the disk holds it: the Olm account, the key that signs its id block
-/// and its one-time keys, and the `did` derived from that key.
+/// One device, as the disk holds it: the Olm account (which **is** the device — its
+/// `ed25519` identity signs the id block and every one-time key), the account's
+/// **master** key (which signs the list and every device's certificate), and the `did`
+/// grappa derives from the device key.
 pub struct Device {
     pub account: Account,
-    pub device: Ed25519Keypair,
+    pub master: Ed25519Keypair,
     pub did: String,
 }
 
@@ -54,11 +56,11 @@ impl Device {
     /// A device nobody has published yet: the account is empty, the key is fresh, and
     /// the `did` follows from it.
     pub fn create() -> Device {
-        let device = Ed25519Keypair::new();
-        let did = did(&device.public_key());
+        let account = Account::new();
+        let did = did(&account.identity_keys().ed25519);
         Device {
-            account: Account::new(),
-            device,
+            account,
+            master: Ed25519Keypair::new(),
             did,
         }
     }
@@ -114,17 +116,17 @@ impl Store {
         let account: Account = AccountPickle::from_encrypted(account, &key)
             .map_err(|error| StoreError::Pickle(format!("account: {error}")))?
             .into();
-        let device: Ed25519Keypair = serde_json::from_value(
+        let master: Ed25519Keypair = serde_json::from_value(
             value
-                .get("ed25519")
+                .get("master")
                 .cloned()
-                .ok_or_else(|| StoreError::Format("device.json has no ed25519".into()))?,
+                .ok_or_else(|| StoreError::Format("device.json has no master".into()))?,
         )
-        .map_err(|error| StoreError::Format(format!("ed25519: {error}")))?;
-        let did = did(&device.public_key());
+        .map_err(|error| StoreError::Format(format!("master: {error}")))?;
+        let did = did(&account.identity_keys().ed25519);
         Ok(Some(Device {
             account,
-            device,
+            master,
             did,
         }))
     }
@@ -134,8 +136,8 @@ impl Store {
         let value = serde_json::json!({
             "v": FORMAT,
             "did": device.did,
-            "ed25519": serde_json::to_value(&device.device)
-                .map_err(|error| StoreError::Format(format!("ed25519: {error}")))?,
+            "master": serde_json::to_value(&device.master)
+                .map_err(|error| StoreError::Format(format!("master: {error}")))?,
             "account": device.account.pickle().encrypt(&key),
         });
         self.write(profile, "device.json", &value.to_string())
@@ -348,7 +350,10 @@ mod tests {
         // The `did` follows from the key, so the key is what has to survive: a
         // regenerated one would be a new device to everyone who pinned the old.
         assert_eq!(back.did, did);
-        assert_eq!(back.device.public_key(), device.device.public_key());
+        assert_eq!(
+            back.account.identity_keys().ed25519,
+            device.account.identity_keys().ed25519
+        );
         assert_eq!(back.curve(), curve);
     }
 
@@ -496,7 +501,7 @@ mod tests {
         let curve = bob.account.identity_keys().curve25519;
         let otk_key = *bob.account.one_time_keys().values().next().expect("a key");
         // The bundle a peer would see, and the account it came from, on the disk.
-        assert_eq!(otk_entry(&bob.device, &otk_key)["key"], otk_key.to_base64());
+        assert_eq!(otk_entry(&bob.account, &otk_key)["key"], otk_key.to_base64());
         store.save_device("bob", &bob).expect("saved");
 
         let text = sealable(&inner_text("ciao", None, None)).expect("text");

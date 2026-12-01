@@ -95,15 +95,20 @@ pub fn cert_sig_text(ver: u32, device: &Ed25519PublicKey) -> String {
     format!("irc-e2e:v2:dev:{}:{}", ver, device.to_base64())
 }
 
-/// A device's **id block** (`{curve25519, ed25519, sig}`), where the signature is
-/// S1 over the id text with the device's own key.
-pub fn id_block(account: &Account, device: &Ed25519Keypair, master: &Ed25519PublicKey) -> Value {
+/// A device's **id block** (`{curve25519, ed25519, sig}`), where the signature is S1
+/// over the id text with the device's own key.
+///
+/// The device **is** the Olm account: its `ed25519` identity is the one that signs S1
+/// and every one-time key, and the `did` grappa derives comes from it. A client that
+/// kept a second Ed25519 keypair for this would publish a block nothing can verify —
+/// the reference client builds the block out of `session.account`, and so does this.
+pub fn id_block(account: &Account, master: &Ed25519PublicKey) -> Value {
     let keys = account.identity_keys();
     let text = id_sig_text(&keys.curve25519, master);
     json!({
         "curve25519": keys.curve25519.to_base64(),
         "ed25519": keys.ed25519.to_base64(),
-        "sig": device.sign(text.as_bytes()).to_base64(),
+        "sig": account.sign(text.as_bytes()).to_base64(),
     })
 }
 
@@ -492,9 +497,14 @@ impl Reassembly {
     }
 }
 
-/// The four verbs a relayed payload can carry, spelled as the wire spells them.
+/// The verbs a relayed payload can carry, spelled as the wire spells them.
+///
+/// `keyreq` is the odd one: it is **ours** to send and never arrives, because grappa
+/// answers it itself (`KEYREQ is never delivered`). `keys` is the answer, and it is
+/// the server's alone: `POST …/e2e/messages` with `verb: "keys"` is `400`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
+    Keyreq,
     Keys,
     Pkmsg,
     Msg,
@@ -504,6 +514,7 @@ pub enum Verb {
 impl Verb {
     pub fn as_str(self) -> &'static str {
         match self {
+            Verb::Keyreq => "keyreq",
             Verb::Keys => "keys",
             Verb::Pkmsg => "pkmsg",
             Verb::Msg => "msg",
@@ -513,6 +524,7 @@ impl Verb {
 
     pub fn from_wire(text: &str) -> Option<Verb> {
         match text {
+            "keyreq" => Some(Verb::Keyreq),
             "keys" => Some(Verb::Keys),
             "pkmsg" => Some(Verb::Pkmsg),
             "msg" => Some(Verb::Msg),
@@ -524,11 +536,11 @@ impl Verb {
 
 /// One one-time (or fallback) key as a device publishes it: the key and the device
 /// key's signature over `irc-e2e:v1:otk:` + the key.
-pub fn otk_entry(device: &Ed25519Keypair, key: &Curve25519PublicKey) -> Value {
+pub fn otk_entry(account: &Account, key: &Curve25519PublicKey) -> Value {
     let text = otk_sig_text(key);
     json!({
         "key": key.to_base64(),
-        "sig": device.sign(text.as_bytes()).to_base64(),
+        "sig": account.sign(text.as_bytes()).to_base64(),
     })
 }
 
@@ -542,12 +554,38 @@ pub struct KeysBundle {
 }
 
 /// One device in a `KEYS`: its id block (whose `sig` is S1) and the key to open a
-/// session with.
+/// session with, with the signature that key was published under (S2).
+///
+/// The two signatures travel with the keys because a key without them is a key from
+/// anywhere: `KeysBundle::trust` is what turns «this parses» into «this is the peer's».
 #[derive(Debug, Clone)]
 pub struct BundleDevice {
     pub ed25519: Ed25519PublicKey,
     pub curve25519: Curve25519PublicKey,
     pub otk: Curve25519PublicKey,
+    pub sig: String,
+    pub otk_sig: String,
+}
+
+impl KeysBundle {
+    /// Check every signature a `KEYS` carries: S1 for each device's curve under the
+    /// master, S2 for each one-time key under its device.
+    ///
+    /// The list's own signature is already checked by `parse_keys`; this is the layer
+    /// below it, and it is the one that stops a hostile bundle from sealing a message
+    /// to a curve nobody vouched for.
+    pub fn trust(&self) -> Result<(), E2eError> {
+        for device in &self.devices {
+            verify_id(
+                &device.curve25519,
+                &device.ed25519,
+                &self.master,
+                &device.sig,
+            )?;
+            verify_otk(&device.ed25519, &device.otk, &device.otk_sig)?;
+        }
+        Ok(())
+    }
 }
 
 /// Read the payload of a `KEYS` (§4). The list rules are applied as an endpoint
@@ -606,10 +644,23 @@ pub fn parse_keys(payload: &str) -> Result<KeysBundle, E2eError> {
                 .ok_or_else(|| E2eError::BadPayload("manca `otk.key`".into()))?,
         )
         .map_err(|error| E2eError::BadKey(error.to_string()))?;
+        let sig = id
+            .get("sig")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let otk_sig = entry
+            .get("otk")
+            .and_then(|otk| otk.get("sig"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         devices.push(BundleDevice {
             ed25519,
             curve25519,
             otk,
+            sig,
+            otk_sig,
         });
     }
 
@@ -644,17 +695,27 @@ pub fn seal_new(
     let message = session
         .encrypt(plaintext)
         .map_err(|error| E2eError::Olm(format!("selagem: {error}")))?;
+    // Read before the message is consumed, and read off the message rather than
+    // assumed: a fresh session's first body is a pre-key one by construction, but the
+    // label must follow the bytes, not this comment.
+    let verb = verb_of(&message);
     let body = match message {
         OlmMessage::PreKey(message) => message.to_base64(),
         OlmMessage::Normal(message) => message.to_base64(),
     };
-    Ok((
-        session,
-        Sealed {
-            verb: Verb::Pkmsg,
-            body,
-        },
-    ))
+    Ok((session, Sealed { verb, body }))
+}
+
+/// The verb a body must travel as, taken from the message itself.
+///
+/// A session that has not received anything yet produces a **pre-key** message even
+/// when it is the sender's third line, and a pre-key body labelled `msg` is a body the
+/// peer cannot open: this is the one place the verb is not a choice.
+fn verb_of(message: &OlmMessage) -> Verb {
+    match message {
+        OlmMessage::PreKey(_) => Verb::Pkmsg,
+        OlmMessage::Normal(_) => Verb::Msg,
+    }
 }
 
 /// Seal on a session that already exists: a `MSG` once the peer has answered at
@@ -663,14 +724,12 @@ pub fn seal_on(session: &mut Session, plaintext: &str) -> Result<Sealed, E2eErro
     let message = session
         .encrypt(plaintext)
         .map_err(|error| E2eError::Olm(format!("selagem: {error}")))?;
+    let verb = verb_of(&message);
     let body = match message {
         OlmMessage::PreKey(message) => message.to_base64(),
         OlmMessage::Normal(message) => message.to_base64(),
     };
-    Ok(Sealed {
-        verb: Verb::Msg,
-        body,
-    })
+    Ok(Sealed { verb, body })
 }
 
 /// What opening a `PKMSG` yields: the session it created, and the plaintext.
@@ -697,6 +756,28 @@ pub fn open_prekey(
         session: created.session,
         plaintext,
     })
+}
+
+/// The session id a pre-key body belongs to, read without opening it.
+///
+/// Delivery is at-least-once, and `create_inbound_session` **consumes** a one-time key:
+/// a duplicate that went down the creating path would fail with an unknown one-time
+/// key and lose the message, so the id is how a client recognises its own earlier
+/// work before it costs anything.
+pub fn prekey_session_id(body: &str) -> Result<String, E2eError> {
+    let message = vodozemac::olm::PreKeyMessage::from_base64(body)
+        .map_err(|error| E2eError::Olm(format!("not a PKMSG: {error}")))?;
+    Ok(message.session_id())
+}
+
+/// Open a **repeated** pre-key body on the session it created the first time.
+pub fn open_again(session: &mut Session, body: &str) -> Result<String, E2eError> {
+    let message = vodozemac::olm::PreKeyMessage::from_base64(body)
+        .map_err(|error| E2eError::Olm(format!("not a PKMSG: {error}")))?;
+    let plaintext = session
+        .decrypt(&OlmMessage::PreKey(message))
+        .map_err(|error| E2eError::Olm(format!("opening a repeated pre-key body: {error}")))?;
+    String::from_utf8(plaintext).map_err(|error| E2eError::Olm(format!("plaintext: {error}")))
 }
 
 /// Open a `MSG` on a session both sides already hold.
@@ -1297,12 +1378,11 @@ mod tests {
     #[test]
     fn a_bundle_of_keys_parses_into_a_listed_device() {
         let master = key();
-        let device = key();
         let account = Account::new();
         let mut peer = Account::new();
         peer.generate_one_time_keys(1);
         let otk = *peer.one_time_keys().values().next().expect("an otk");
-        let block = id_block(&account, &device, &master.public_key());
+        let block = id_block(&account, &master.public_key());
         let list = sign_list(&master, 2, &[account.identity_keys().ed25519]);
         let payload = json!({
             "v": 2,
@@ -1311,7 +1391,7 @@ mod tests {
                 "list": { "ver": 2, "devices": [account.identity_keys().ed25519.to_base64()] },
                 "sig": list["sig"],
             },
-            "devices": [{ "id": block, "otk": otk_entry(&device, &otk) }],
+            "devices": [{ "id": block, "otk": otk_entry(&account, &otk) }],
         })
         .to_string();
         let bundle = parse_keys(&payload).expect("a bundle parses");
@@ -1399,16 +1479,17 @@ mod tests {
     #[test]
     fn the_id_block_carries_the_two_keys_and_a_signature_by_the_device() {
         let account = Account::new();
-        let device = key();
         let master = key().public_key();
-        let block = id_block(&account, &device, &master);
+        let block = id_block(&account, &master);
         let keys = account.identity_keys();
         assert_eq!(block["curve25519"], keys.curve25519.to_base64());
+        // The device's `ed25519` is the one that signs: the reference client builds the
+        // block out of its Olm account, so a second keypair here would publish a block
+        // nothing can verify.
         assert_eq!(block["ed25519"], keys.ed25519.to_base64());
         let signature = Ed25519Signature::from_base64(block["sig"].as_str().unwrap()).unwrap();
         let text = id_sig_text(&keys.curve25519, &master);
-        device
-            .public_key()
+        keys.ed25519
             .verify(text.as_bytes(), &signature)
             .expect("S1 verifies under the device key");
     }
@@ -1416,29 +1497,29 @@ mod tests {
     #[test]
     fn the_id_block_checks_out_against_its_own_master_and_no_other() {
         let account = Account::new();
-        let device = key();
         let master = key().public_key();
-        let block = id_block(&account, &device, &master);
+        let block = id_block(&account, &master);
         let keys = account.identity_keys();
         let sig = block["sig"].as_str().unwrap();
+        let device = keys.ed25519;
 
-        verify_id(&keys.curve25519, &device.public_key(), &master, sig).expect("S1 holds");
+        verify_id(&keys.curve25519, &device, &master, sig).expect("S1 holds");
         // Another master is another signature: the text names the master, so a block
         // cannot be replayed under a second one.
         let other = key().public_key();
         assert_eq!(
-            verify_id(&keys.curve25519, &device.public_key(), &other, sig),
+            verify_id(&keys.curve25519, &device, &other, sig),
             Err(E2eError::BadIdSignature)
         );
         // And another curve under the same signature is a device vouching for a key
         // it did not sign.
         let stray = Account::new().identity_keys().curve25519;
         assert_eq!(
-            verify_id(&stray, &device.public_key(), &master, sig),
+            verify_id(&stray, &device, &master, sig),
             Err(E2eError::BadIdSignature)
         );
         assert!(matches!(
-            verify_id(&keys.curve25519, &device.public_key(), &master, "not base64!"),
+            verify_id(&keys.curve25519, &device, &master, "not base64!"),
             Err(E2eError::BadSignature(_))
         ));
     }
@@ -1471,11 +1552,15 @@ mod tests {
 
     #[test]
     fn a_one_time_key_is_only_worth_the_signature_on_it() {
-        let device = key();
-        let one_time = Account::new().identity_keys().curve25519;
-        let entry = otk_entry(&device, &one_time);
+        let account = Account::new();
+        let device = account.identity_keys().ed25519;
+        let one_time = Curve25519PublicKey::from_base64(
+            &Account::new().identity_keys().curve25519.to_base64(),
+        )
+        .expect("a key");
+        let entry = otk_entry(&account, &one_time);
         let sig = entry["sig"].as_str().unwrap();
-        verify_otk(&device.public_key(), &one_time, sig).expect("S2 holds");
+        verify_otk(&device, &one_time, sig).expect("S2 holds");
         // A key published with another device's signature is a key from nowhere: the
         // bundle would seal to a curve the peer's master never vouched for.
         let other = key().public_key();
@@ -1485,7 +1570,7 @@ mod tests {
         );
         let stray = Account::new().identity_keys().curve25519;
         assert_eq!(
-            verify_otk(&device.public_key(), &stray, sig),
+            verify_otk(&device, &stray, sig),
             Err(E2eError::BadOtk)
         );
     }
