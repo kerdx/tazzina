@@ -509,7 +509,7 @@ async fn avatar(
 
 /// `GET /networks` — the rows the settings screen opens on: identity, profile,
 /// keepnick and connection state of every network this subject holds.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn networks(server: String, token: String) -> Result<Value, String> {
     let rest = client(&server)?.with_token(token);
     let rows = rest.networks().await.map_err(|error| error.detail())?;
@@ -615,7 +615,7 @@ async fn nick(
 /// Absent `server_pass` is the read; `""` clears it; a value sets it. It is not
 /// on the `network` door because that door answers a credential and this one
 /// answers a boolean.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 async fn server_pass(
     server: String,
     token: String,
@@ -2335,7 +2335,7 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 29, "the handler list changed size");
+        assert_eq!(commands.len(), 62, "the handler list changed size");
     }
 
     /// The other side of the same gate as `links.ts`: a message is somebody
