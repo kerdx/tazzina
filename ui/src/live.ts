@@ -20,6 +20,7 @@ import type { Scan } from './directoryScan';
 import { pushOf } from './settingsPush';
 import type { SettingsPush } from './settingsPush';
 import { severityOf } from './severity';
+import { progressLine, resultLine } from './recover';
 import { settle } from './thread';
 
 export interface LiveLine {
@@ -32,6 +33,19 @@ export interface LiveLine {
 
 /** The prefix order a grappa network advertises, most senior first. */
 export const RANKS = DEFAULT_RANKS;
+
+/**
+ * The five frames that say a channel exists, and are therefore the only ones
+ * allowed to create a window. Everything else is a fact *about* a window, and a
+ * fact with nothing to be about is dropped rather than turned into an empty row.
+ */
+const WINDOW_STATES = new Set([
+  'window_pending',
+  'window_invited',
+  'joined',
+  'join_failed',
+  'kicked',
+]);
 
 /**
  * The most senior sigil in `modes`, by the network's own order when it has one.
@@ -960,6 +974,32 @@ function applyEvent(
       },
     };
   }
+  if (kind === 'recover_progress' || kind === 'recover_result') {
+    // Ghost recovery (#581): the verb acks at once and the sequence arrives as
+    // rows — one per step, then one terminal outcome. The network is named by
+    // **slug**, like the other user-topic facts, and the rows belong in that
+    // network's `$server`, where a connection's own news already lands.
+    if (typeof payload.network !== 'string') return untouched(windows);
+    const target = windows.find(
+      (window) => window.network === payload.network && window.name === SERVER_WINDOW,
+    );
+    if (!target) return untouched(windows);
+    const body = kind === 'recover_progress' ? progressLine(payload) : resultLine(payload);
+    if (body === null) return untouched(windows);
+    return {
+      windows,
+      changed: false,
+      row: {
+        id: `recover-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        windowId: target.id,
+        author: '',
+        time: clockOf(Date.now()),
+        at: Date.now(),
+        body,
+        kind: 'system',
+      },
+    };
+  }
   if (kind === 'channel_modes_changed') {
     // The channel's own mode set, on the **channel** topic and named by slug —
     // the two exceptions in one event. It replaces the previous snapshot (the
@@ -1237,6 +1277,13 @@ function applyEvent(
       changed: true,
     };
   }
+  // A frame about a window nobody holds is dropped. Only the five window states
+  // below may *create* a window, because only they mean «this channel exists
+  // now»: a late `window_counts`, `members_seeded` or `topic_changed` for a
+  // channel just parted used to materialise it again out of `blankWindow` — the
+  // row came back with nothing in it but the name and 0 users, which is a window
+  // the reader had already taken out of the list.
+  if (at < 0 && !WINDOW_STATES.has(kind)) return untouched(windows);
   const base = at >= 0 ? windows[at] : blankWindow(network, name);
   const next = { ...base };
   let changed = false;

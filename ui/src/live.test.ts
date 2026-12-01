@@ -587,6 +587,33 @@ describe('leaving a channel', () => {
     expect(applied.windows).toHaveLength(1);
     expect(applied.windows[0].members.map((member) => member.nick)).toEqual(['tazzina']);
   });
+
+  it('does not bring the window back from a late counter or member seed', () => {
+    // Measured on a real session: after the PART the channel came back as a row
+    // with nothing in it but the name and 0 users. The window was gone, and a
+    // `window_counts` belonging to the channel you just left materialised it
+    // again out of `blankWindow` — a fact about a window nobody holds.
+    const channel = 'grappa:user:tazzina/network:azzurra/channel:#prova';
+    const frame = (kind: string) =>
+      ({
+        type: 'frame',
+        event: 'event',
+        topic: channel,
+        payload: { kind, network: 'azzurra', channel: '#prova', messages: 0 },
+      }) as unknown as LiveLine;
+    for (const kind of ['window_counts', 'members_seeded', 'topic_changed', 'read_cursor_set']) {
+      const applied = applyLive(frame(kind), [], 'tazzina');
+      expect(applied.windows).toEqual([]);
+    }
+    // …while a frame that says the channel exists still creates it, which is how
+    // a join is drawn.
+    const born = applyLive(
+      frame('window_pending'),
+      [],
+      'tazzina',
+    );
+    expect(born.windows.map((window) => window.name)).toEqual(['#prova']);
+  });
 });
 
 describe('the lookup bundles', () => {
