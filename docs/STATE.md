@@ -565,8 +565,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    deve iscriversi al topic o non porterà mai una riga) e le due famiglie che l'app
    ripiega da sé (`watch`, `dcc`). Con questo il fold copre **tutti** i 66 kind di
    `live.ts`.
-   **Resta**, in quest'ordine: `core::live` (il socket
-   che guida il fold), poi le due porte (`applied` emesso da Tauri, `/dev/stream` in
+   `core::live` è la sessione: tiene le finestre, ripiega un frame (`apply`), e sa l'unica
+   cosa che un fold non può sapere — **quali topic il relay non ha ancora**. Una finestra
+   che nasce da un frame non ha topic, e senza topic non porterà mai una riga: `opened`
+   diventa una iscrizione dovuta, e `drain_joins` consegna i `phx_join` da scrivere, con i
+   `ref` che sono un contatore della sessione e non un numero inventato dal chiamante.
+   `hello` fa il primo giro (topic dell'account per primo, poi ogni finestra, `$server` una
+   volta per rete) e `reconnect` ripropone **gli stessi** topic: un reconnect non è una
+   sessione nuova, e dimenticarli lascerebbe finestre mute.
+   **Resta**, in quest'ordine: le due porte (`applied` emesso da Tauri, `/dev/stream` in
    `tazzina-serve`), poi la UI che si iscrive e la cancellazione di `live.ts`/`socket.ts`.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e
    le tre superfici (CLI, desktop, `tazzina-serve`) chiamano lo stesso codice. *Nota*: finché
