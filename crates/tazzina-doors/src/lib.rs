@@ -13,8 +13,8 @@
 //! a push subscription, the clipboard — stays in the webview, because no amount
 //! of Rust can call it.
 
-use serde_json::Value;
-use tazzina_core::rest::{Login, LoginStep, Rest, RestError};
+use serde_json::{json, Value};
+use tazzina_core::rest::{Cursor, Login, LoginStep, Rest, RestError};
 use tazzina_core::wire::Subject;
 use url::Url;
 
@@ -126,6 +126,607 @@ pub async fn server_pass(
     }
     .map_err(|error| Refusal::rest(&error))?;
     serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `GET /networks` — the rows the settings screen opens on: identity, profile,
+/// keepnick and connection state of every network this subject holds.
+pub async fn networks(server: &str, token: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let rows = rest.networks().await.map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(rows).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `POST /networks/:slug/nick` — rename the **session**, not the credential.
+///
+/// The answer is `{ok: true}` and not a credential, so this is not on the
+/// `network` door: the ircd decides, and the confirmation arrives later as the
+/// `nick_change` event. `PATCH …/identity` is the other nick write — it stores a
+/// nick and reconnects; this one changes the nick in use and reconnects nothing.
+pub async fn nick(server: &str, token: &str, network: &str, nick: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.nick_set(network, nick)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// `POST /networks/:slug/channels` — the join door. `202` means "asked", not
+/// "in": the window appears on the user topic.
+pub async fn join(server: &str, token: &str, network: &str, channel: &str, key: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.join_channel(network, channel, key)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// `DELETE /networks/:slug/channels/:id` — the PART, and off the autojoin list.
+pub async fn part(server: &str, token: &str, network: &str, channel: &str, reason: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.part_channel(network, channel, reason)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// `DELETE /auth/logout` — revoke the session and close the socket.
+///
+/// 204 with no body, so the command answers `{ok: true}` of its own making
+/// rather than decoding nothing. The upstream IRC link stays up for a registered
+/// subject: that is «Esci», not «quit».
+pub async fn logout(server: &str, token: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.logout().await.map_err(|error| Refusal::rest(&error))?;
+    Ok(json!({ "ok": true }))
+}
+
+/// `GET /me`: the badge, the per-window counters and the read cursors.
+pub async fn me(server: &str, token: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.me().await.map_err(|error| Refusal::rest(&error))
+}
+
+/// `GET /api/server-settings` — the operator's block, read-only: the auto-away
+/// default, the upload caps, the host aliases.
+pub async fn server_settings(server: &str, token: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.server_settings().await.map_err(|error| Refusal::rest(&error))
+}
+
+/// `GET …/archive` — what a network keeps and no longer shows.
+pub async fn archive(server: &str, token: &str, network: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest.archive(network).await.map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `GET …/members`: `{members: [{nick, modes: ["@"]}]}`, seeded into the list the
+/// socket then keeps honest.
+pub async fn members(server: &str, token: &str, network: &str, channel: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.members(network, channel)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// The account's own credential surfaces, one door.
+///
+/// Every kind here answers a per-client token `403 client_token_scope` and a
+/// session bearer the truth (measured 2026-12-01), so the UI says that once and
+/// this side only carries the request. Nothing is stored, and the two secrets the
+/// server shows once — a minted token, a recovery-code list — travel back to the
+/// webview and no further.
+#[allow(clippy::too_many_arguments)]
+pub async fn credentials(server: &str, token: &str, kind: &str, args: Option<Value>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    // One `Value` rather than seven parameters: the fields differ per kind, and a
+    // signature that lists all of them says nothing about which kind wants which.
+    let args = args.unwrap_or_else(|| json!({}));
+    let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
+    match kind {
+        "totp_status" => rest.me_totp().await.map_err(|error| Refusal::rest(&error)),
+        "totp_enroll" => rest
+            .totp_enroll(&text("password").ok_or_else(|| Refusal::blunt("arming a factor needs the account password"))?)
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+        "totp_confirm" => rest
+            .totp_confirm(
+                &text("enrollment_token").ok_or_else(|| Refusal::blunt("confirming needs the enrolment token"))?,
+                &text("code").ok_or_else(|| Refusal::blunt("confirming needs the six-digit code"))?,
+            )
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+        "totp_disable" => rest
+            .totp_disable(&text("password").ok_or_else(|| Refusal::blunt("disarming needs the account password"))?)
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+        "client_tokens" => rest.client_tokens().await.map_err(|error| Refusal::rest(&error)),
+        "client_token_create" => rest
+            .client_token_create(
+                &text("label").ok_or_else(|| Refusal::blunt("minting a token needs a label"))?,
+                &text("password").ok_or_else(|| Refusal::blunt("minting a token needs the account password"))?,
+            )
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+        "client_token_delete" => rest
+            .client_token_delete(&text("handle").ok_or_else(|| Refusal::blunt("revoking needs a handle"))?)
+            .await
+            .map(|()| json!({ "ok": true }))
+            .map_err(|error| Refusal::rest(&error)),
+        "share_token" => rest.share_token_mint().await.map_err(|error| Refusal::rest(&error)),
+        other => Err(Refusal::blunt(format!("kind sconosciuto: {other}"))),
+    }
+}
+
+/// `GET …/dcc_offers`, and the two answers beside it: accept (`202`, admitted and
+/// started, never arrived) and refuse (`200`, and nothing is sent to the peer).
+///
+/// One command with a `kind`, because the three are one subject — an offer the
+/// session is holding. The list is the **cold path** and not optional: an offer is
+/// announced once, PubSub does not replay, so a client that was reloading loses
+/// the banner while the hold keeps running.
+#[allow(clippy::too_many_arguments)]
+pub async fn dcc(server: &str, token: &str, network: &str, kind: &str, offer_id: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    match kind {
+        "list" => {
+            let offers = rest
+                .dcc_offers(network)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(offers).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "accept" => {
+            let handle = offer_id
+                .ok_or_else(|| Refusal::blunt("offer_id is required to accept an offer"))?;
+            rest.dcc_accept(network, handle)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "refuse" => {
+            let handle = offer_id
+                .ok_or_else(|| Refusal::blunt("offer_id is required to refuse an offer"))?;
+            rest.dcc_refuse(network, handle)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        other => Err(Refusal::blunt(format!("unknown dcc kind `{other}`: list, accept or refuse"))),
+    }
+}
+
+/// `GET`/`PUT …/dcc-auto-accept` — the per-network opt-in of §4c.
+///
+/// `status` reads it, `apply` writes it and answers the stored value: the write is
+/// a replacement, so a client that drew its own body would show a position the
+/// server never took. `enabled: true` is «peers I already talk to on this
+/// network», not «accept everything» — the server decides who qualifies.
+pub async fn dcc_auto_accept(server: &str, token: &str, network: &str, kind: &str, enabled: Option<bool>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    match kind {
+        "status" => {
+            let state = rest
+                .dcc_auto_accept(network)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(state).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "apply" => {
+            let wanted = enabled.ok_or_else(|| Refusal::blunt("enabled is required to apply the switch"))?;
+            let state = rest
+                .dcc_auto_accept_set(network, wanted)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(state).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        other => Err(Refusal::blunt(format!("unknown dcc_auto_accept kind `{other}`: status or apply"))),
+    }
+}
+
+/// `POST …/directory/refresh` — ask for a fresh LIST scan. `202` means asked:
+/// the scan is a background job and the `directory_*` pushes are its report.
+pub async fn directory_refresh(server: &str, token: &str, network: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.directory_refresh(network)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// `GET …/featured` — the channels the server recommends on one network.
+pub async fn featured(server: &str, token: &str, network: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest
+        .featured(network)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `POST /networks/:slug/ignores {mask, text_pattern}` and the `DELETE` beside
+/// it: one command for the pair, because the pair is the entry.
+pub async fn ignore_set(server: &str, token: &str, network: &str, mask: &str, text_pattern: Option<&str>, watching: bool) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let pattern = text_pattern;
+    if watching {
+        rest.ignore_remove(network, mask, pattern)
+            .await
+            .map_err(|error| Refusal::rest(&error))
+    } else {
+        rest.ignore_add(network, mask, pattern)
+            .await
+            .map_err(|error| Refusal::rest(&error))
+    }
+}
+
+/// `GET /networks/:slug/ignores` — the mask rules of one network.
+pub async fn ignores(server: &str, token: &str, network: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest
+        .ignores(network)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `DELETE …/invites/:channel` — refusing an invitation.
+pub async fn invite_decline(server: &str, token: &str, network: &str, channel: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.invite_decline(network, channel)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// The installation's preferences, on the disk instead of in `localStorage`.
+///
+/// `read` answers the whole document; `merge` applies a patch (`null` deletes a key) and
+/// answers the document after it; `replace` is the migration path and nothing else. The
+/// values stay **text** end to end: a width written as `"04"` must not come back as `4`.
+#[allow(clippy::too_many_arguments)]
+pub async fn local_prefs(kind: &str, entries: Option<Value>) -> Answer {
+    let prefs = tazzina_core::prefs::Prefs::config()
+        .ok_or_else(|| Refusal::blunt("no XDG_CONFIG_HOME and no HOME: nowhere to keep the preferences"))?;
+    let as_value = |map: std::collections::BTreeMap<String, String>| -> Value {
+        Value::Object(
+            map.into_iter()
+                .map(|(key, value)| (key, Value::String(value)))
+                .collect(),
+        )
+    };
+    match kind {
+        "read" => Ok(as_value(prefs.read().map_err(|error| Refusal::blunt(error.to_string()))?)),
+        "merge" => {
+            let patch = patch_of(entries)?;
+            Ok(as_value(
+                prefs.merge(&patch).map_err(|error| Refusal::blunt(error.to_string()))?,
+            ))
+        }
+        "replace" => {
+            let entries = entries
+                .and_then(|value| value.as_object().cloned())
+                .ok_or_else(|| Refusal::blunt("entries are required to replace the preferences"))?;
+            let mut map = std::collections::BTreeMap::new();
+            for (key, value) in entries {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| Refusal::blunt(format!("preference `{key}` is not text")))?;
+                map.insert(key, text.to_string());
+            }
+            prefs.replace(&map).map_err(|error| Refusal::blunt(error.to_string()))?;
+            Ok(as_value(map))
+        }
+        other => Err(Refusal::blunt(format!("unknown prefs kind `{other}`: read, merge or replace"))),
+    }
+}
+
+/// `POST …/messages` with `notice_target`: a NOTICE, drawn like any other row.
+pub async fn notice(server: &str, token: &str, network: &str, channel: &str, target: &str, body: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let row = rest
+        .send_notice(network, channel, target, body)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(json!({ "row": row }))
+}
+
+/// `POST /networks/:slug/notify {"nicks": […]}`.
+pub async fn notify_add(server: &str, token: &str, network: &str, nicks: Vec<String>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.notify_add(network, &nicks)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// `GET /networks/:slug/notify` — the watch list and the presence the server
+/// already knows; live updates ride the user topic.
+pub async fn notify_list(server: &str, token: &str, network: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest
+        .notify_list(network)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `DELETE /networks/:slug/notify/:nick`, or the bare path to clear the list.
+pub async fn notify_remove(server: &str, token: &str, network: &str, nick: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    match nick {
+        Some(nick) => rest
+            .notify_remove(network, nick)
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+        None => rest
+            .notify_clear(network)
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+    }
+}
+
+/// `GET …/peer_avatar/:slug` — a peer's cached avatar, bytes and all.
+///
+/// The route comes from the wire (`avatar_url`), so it is passed through
+/// untouched: it names the network **id**, a spelling this shell does not
+/// otherwise use and must not invent.
+pub async fn peer_avatar(server: &str, token: &str, route: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let avatar = rest
+        .peer_avatar(route)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(json!(avatar))
+}
+
+/// `GET /networks/:slug/perform`, and the `PUT` beside it when `save` is set:
+/// the lines grappa runs server-side at 001, plus whether an oper password is
+/// stored. `oper_pass` is leave-blank-to-keep, so `None` is «non toccarlo» and
+/// `Some("")` is «cancellalo» — the two must not collapse into one.
+pub async fn perform(server: &str, token: &str, network: &str, perform_list: Option<&str>, oper_pass: Option<&str>, save: Option<bool>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    if save != Some(true) {
+        let reply = rest
+            .perform(network)
+            .await
+            .map_err(|error| Refusal::rest(&error))?;
+        return serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()));
+    }
+    let body = serde_json::to_value(tazzina_core::rest::PerformChange {
+        perform_list: perform_list.map(str::to_string),
+        oper_pass: oper_pass.map(str::to_string),
+    })
+    .map_err(|error| Refusal::blunt(error.to_string()))?;
+    let reply = rest
+        .perform_save(network, body)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// The push surface a client token can reach: the VAPID key, the device roster,
+/// the inline rename and the forget.
+///
+/// `vapid` needs no token (`/push/vapid-public-key` is unauthenticated by design),
+/// the other three do. Registering a subscription is **not** here: it needs a real
+/// endpoint and a P-256 keypair, which only a browser's `PushManager.subscribe`
+/// produces.
+#[allow(clippy::too_many_arguments)]
+pub async fn push(server: &str, token: Option<&str>, kind: &str, id: Option<&str>, label: Option<&str>, endpoint: Option<&str>, p256dh: Option<&str>, auth: Option<&str>, provider: Option<&str>, supersedes: Option<&str>) -> Answer {
+    if kind == "vapid" {
+        let rest = client(server)?;
+        let key = rest.vapid_public_key().await.map_err(|error| Refusal::rest(&error))?;
+        return serde_json::to_value(key).map_err(|error| Refusal::blunt(error.to_string()));
+    }
+    let rest = client(server)?.with_token(token.unwrap_or_default());
+    match kind {
+        "list" => {
+            let roster = rest.push_devices().await.map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(roster).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "register" => {
+            let endpoint = endpoint.ok_or_else(|| Refusal::blunt("endpoint is required to register a device"))?;
+            let p256dh = p256dh.ok_or_else(|| Refusal::blunt("p256dh is required to register a device"))?;
+            let auth = auth.ok_or_else(|| Refusal::blunt("auth is required to register a device"))?;
+            let created = rest
+                .push_subscription_add(
+                    endpoint,
+                    p256dh,
+                    auth,
+                    provider,
+                    supersedes,
+                )
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(created).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "rename" => {
+            let handle = id.ok_or_else(|| Refusal::blunt("id is required to rename a device"))?;
+            rest.push_device_rename(handle, label)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "remove" => {
+            let handle = id.ok_or_else(|| Refusal::blunt("id is required to forget a device"))?;
+            rest.push_device_remove(handle)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        other => Err(Refusal::blunt(format!("unknown push kind `{other}`: vapid, list, register, rename or remove"))),
+    }
+}
+
+/// `POST …/read-cursor`.
+pub async fn read_cursor(server: &str, token: &str, network: &str, channel: &str, message_id: i64) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.read_cursor(network, channel, message_id)
+        .await
+        .map_err(|error| Refusal::rest(&error))
+}
+
+/// `POST …/messages`. The echo comes back here *and* on the channel topic; the
+/// socket is the authority on what the channel shows.
+pub async fn send(server: &str, token: &str, network: &str, channel: &str, body: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let row = rest
+        .send_message(network, channel, body)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    // Wrapped in `row`, exactly as the dev shell's `/dev/send` answers: the UI
+    // reads one shape for both transports, and a bare row here was read as "the
+    // server sent nothing", which turned every message into a warning line.
+    Ok(json!({ "row": row }))
+}
+
+/// `POST /session/networks` — attach an additional network to this subject.
+///
+/// The server answers **204 with no body**; the ack here says the request was
+/// accepted and nothing more. What makes it real is the next `/boot`, which is
+/// what the app re-reads when this succeeds. The slug must be on the operator's
+/// self-serve allowlist: `403 network_not_visitor_enabled` and `409
+/// already_attached` are ordinary answers, and they travel with the server's own
+/// words.
+pub async fn session_attach(server: &str, token: &str, network: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.session_attach(network)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+/// `POST /api/uploads` — the file travels as base64 in JSON so the webview and
+/// the dev shell send one shape. 201 `{url, slug, expires_at}`; a 413/415 is
+/// an Err the door can print.
+pub async fn upload(server: &str, token: &str, filename: &str, mime: Option<&str>, data_b64: &str, expire: Option<u64>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest
+        .upload_b64(filename, mime, data_b64, expire)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `POST /api/uploads/encrypted` — the same base64 shape as `upload`, for
+/// ciphertext the server never decrypts: no MIME is sent (the stored type is the
+/// marker), and the answer's `url` carries no extension.
+pub async fn upload_encrypted(server: &str, token: &str, filename: &str, data_b64: &str, expire: Option<u64>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest
+        .upload_encrypted_b64(filename, data_b64, expire)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `PUT /networks/:slug/avatar` (multipart `file`) and the `DELETE` beside it —
+/// the credential's own avatar, answered as the stored credential. Bytes travel
+/// base64 so the two shells share one shape; `mime` is required on a PUT because
+/// grappa accepts only an image there.
+#[allow(clippy::too_many_arguments)]
+pub async fn avatar(server: &str, token: &str, network: &str, data: Option<&str>, mime: Option<&str>, filename: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = match (data, mime) {
+        (Some(data), Some(mime)) => {
+            let filename = filename.unwrap_or("avatar");
+            rest.avatar_put(network, filename, mime, data).await
+        }
+        (None, None) => rest.avatar_delete(network).await,
+        _ => {
+            return Err(Refusal::blunt(
+                "an avatar PUT needs both `data` and `mime`, a DELETE needs neither",
+            ))
+        }
+    }
+    .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `GET …/directory?limit=&cursor=` — the cached LIST scan of one network.
+#[allow(clippy::too_many_arguments)]
+pub async fn directory(server: &str, token: &str, network: &str, limit: Option<u32>, cursor: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest
+        .directory(network, limit, cursor)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// One page of scrollback, newest first. At most one cursor, like the server.
+#[allow(clippy::too_many_arguments)]
+pub async fn history(server: &str, token: &str, network: &str, channel: &str, before: Option<i64>, after: Option<i64>, around: Option<i64>, before_time: Option<i64>, after_time: Option<i64>, around_time: Option<i64>, limit: Option<u32>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let named = [
+        before.map(Cursor::Before),
+        after.map(Cursor::After),
+        around.map(Cursor::Around),
+        before_time.map(Cursor::BeforeTime),
+        after_time.map(Cursor::AfterTime),
+        around_time.map(Cursor::AroundTime),
+    ];
+    let mut chosen = named.iter().flatten().copied();
+    let cursor = match (chosen.next(), chosen.next()) {
+        (None, _) => None,
+        (Some(cursor), None) => Some(cursor),
+        // The server treats the six as one exclusion and answers 400; refusing
+        // here keeps the mistake at the caller's door instead of a round trip.
+        (Some(_), Some(_)) => {
+            return Err(Refusal::blunt(
+                "one cursor at a time (before, after, around, before_time, after_time, around_time)",
+            ))
+        }
+    };
+    let rows = rest
+        .history(
+            network,
+            channel,
+            tazzina_core::rest::Page { cursor, limit },
+        )
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(json!(rows))
+}
+
+/// `GET …/messages/count` (§5e): the gap probe, with or without a cap.
+pub async fn message_count(server: &str, token: &str, network: &str, channel: &str, after: i64, cap: Option<u32>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let counted = rest
+        .message_count(network, channel, after, cap)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(json!(counted))
+}
+
+/// `GET /me/settings/vhost`, and the `PUT` beside it when `selection` is set:
+/// what this identity may bind, and what it chose. Not per network — a vhost is
+/// a property of the subject, and `Some([])` is «nessuno», a real choice.
+pub async fn vhost(server: &str, token: &str, selection: Option<Vec<String>>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = match selection {
+        Some(selection) => rest.vhost_set(selection).await,
+        None => rest.vhost().await,
+    }
+    .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+
+/// A preference patch: `null` clears a key, a string sets it, anything else is a
+/// request this client should not have sent.
+fn patch_of(entries: Option<Value>) -> Result<std::collections::BTreeMap<String, Option<String>>, Refusal> {
+    let entries = entries
+        .and_then(|value| value.as_object().cloned())
+        .ok_or_else(|| Refusal::blunt("entries are required to merge the preferences"))?;
+    let mut patch = std::collections::BTreeMap::new();
+    for (key, value) in entries {
+        match value {
+            Value::Null => {
+                patch.insert(key, None);
+            }
+            Value::String(text) => {
+                patch.insert(key, Some(text));
+            }
+            other => {
+                return Err(Refusal::blunt(format!(
+                    "preference `{key}` is not text: {other}"
+                )))
+            }
+        }
+    }
+    Ok(patch)
 }
 
 #[cfg(test)]

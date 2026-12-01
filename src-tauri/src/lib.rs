@@ -20,7 +20,7 @@ use tauri::State;
 // the name and icon from the app itself; Linux sets both explicitly.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 use tauri_plugin_notification::NotificationExt;
-use tazzina_core::rest::{Cursor, Rest};
+use tazzina_core::rest::Rest;
 use tazzina_core::{command, event, phoenix::Frame, userhost, watchlist, ws};
 // The doors themselves — everything between the arguments and the answer — are
 // written once in `tazzina-doors`, because the dev shell answers the same ones
@@ -203,11 +203,9 @@ async fn share_consume(server: String, token: String) -> Result<LoginReply, Stri
 /// words.
 #[tauri::command(rename_all = "snake_case")]
 async fn session_attach(server: String, token: String, network: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.session_attach(&network)
+    tazzina_doors::session_attach(&server, &token, &network)
         .await
-        .map_err(|error| error.detail())?;
-    Ok(serde_json::json!({ "ok": true }))
+        .map_err(|refusal| refusal.message)
 }
 
 /// Networks, channels and the newest page of each, in one request — the cold
@@ -228,15 +226,9 @@ async fn send(
     channel: String,
     body: String,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let row = rest
-        .send_message(&network, &channel, &body)
+    tazzina_doors::send(&server, &token, &network, &channel, &body)
         .await
-        .map_err(|error| error.detail())?;
-    // Wrapped in `row`, exactly as the dev shell's `/dev/send` answers: the UI
-    // reads one shape for both transports, and a bare row here was read as "the
-    // server sent nothing", which turned every message into a warning line.
-    Ok(json!({ "row": row }))
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST …/messages` with `notice_target`: a NOTICE, drawn like any other row.
@@ -249,12 +241,9 @@ async fn notice(
     target: String,
     body: String,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let row = rest
-        .send_notice(&network, &channel, &target, &body)
+    tazzina_doors::notice(&server, &token, &network, &channel, &target, &body)
         .await
-        .map_err(|error| error.detail())?;
-    Ok(json!({ "row": row }))
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET …/members`: `{members: [{nick, modes: ["@"]}]}`, seeded into the list the
@@ -266,10 +255,9 @@ async fn members(
     network: String,
     channel: String,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.members(&network, &channel)
+    tazzina_doors::members(&server, &token, &network, &channel)
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET …/directory?limit=&cursor=` — the cached LIST scan of one network.
@@ -281,41 +269,35 @@ async fn directory(
     limit: Option<u32>,
     cursor: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = rest
-        .directory(&network, limit, cursor.as_deref())
+    tazzina_doors::directory(&server, &token, &network, limit, cursor.as_deref())
         .await
-        .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /api/server-settings` — the operator's block, read-only: the auto-away
 /// default, the upload caps, the host aliases.
 #[tauri::command(rename_all = "snake_case")]
 async fn server_settings(server: String, token: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.server_settings().await.map_err(|error| error.detail())
+    tazzina_doors::server_settings(&server, &token)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST …/directory/refresh` — ask for a fresh LIST scan. `202` means asked:
 /// the scan is a background job and the `directory_*` pushes are its report.
 #[tauri::command(rename_all = "snake_case")]
 async fn directory_refresh(server: String, token: String, network: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.directory_refresh(&network)
+    tazzina_doors::directory_refresh(&server, &token, &network)
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET …/featured` — the channels the server recommends on one network.
 #[tauri::command(rename_all = "snake_case")]
 async fn featured(server: String, token: String, network: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = rest
-        .featured(&network)
+    tazzina_doors::featured(&server, &token, &network)
         .await
-        .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /networks/:slug/channels` — the join door. `202` means "asked", not
@@ -328,10 +310,9 @@ async fn join(
     channel: String,
     key: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.join_channel(&network, &channel, key.as_deref())
+    tazzina_doors::join(&server, &token, &network, &channel, key.as_deref())
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `DELETE /networks/:slug/channels/:id` — the PART, and off the autojoin list.
@@ -343,10 +324,9 @@ async fn part(
     channel: String,
     reason: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.part_channel(&network, &channel, reason.as_deref())
+    tazzina_doors::part(&server, &token, &network, &channel, reason.as_deref())
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `DELETE …/invites/:channel` — refusing an invitation.
@@ -357,10 +337,9 @@ async fn invite_decline(
     network: String,
     channel: String,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.invite_decline(&network, &channel)
+    tazzina_doors::invite_decline(&server, &token, &network, &channel)
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /api/uploads` — the file travels as base64 in JSON so the webview and
@@ -375,12 +354,9 @@ async fn upload(
     data_b64: String,
     expire: Option<u64>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = rest
-        .upload_b64(&filename, mime.as_deref(), &data_b64, expire)
+    tazzina_doors::upload(&server, &token, &filename, mime.as_deref(), &data_b64, expire)
         .await
-        .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /api/uploads/encrypted` — the same base64 shape as `upload`, for
@@ -394,20 +370,17 @@ async fn upload_encrypted(
     data_b64: String,
     expire: Option<u64>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = rest
-        .upload_encrypted_b64(&filename, &data_b64, expire)
+    tazzina_doors::upload_encrypted(&server, &token, &filename, &data_b64, expire)
         .await
-        .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET …/archive` — what a network keeps and no longer shows.
 #[tauri::command(rename_all = "snake_case")]
 async fn archive(server: String, token: String, network: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = rest.archive(&network).await.map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+    tazzina_doors::archive(&server, &token, &network)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `DELETE …/archive/:target` — purge one target's scrollback (204, no body).
@@ -427,12 +400,9 @@ async fn archive_purge(
 /// `GET /networks/:slug/ignores` — the mask rules of one network.
 #[tauri::command(rename_all = "snake_case")]
 async fn ignores(server: String, token: String, network: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = rest
-        .ignores(&network)
+    tazzina_doors::ignores(&server, &token, &network)
         .await
-        .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /networks/:slug/ignores {mask, text_pattern}` and the `DELETE` beside
@@ -446,17 +416,9 @@ async fn ignore_set(
     text_pattern: Option<String>,
     watching: bool,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let pattern = text_pattern.as_deref();
-    if watching {
-        rest.ignore_remove(&network, &mask, pattern)
-            .await
-            .map_err(|error| error.detail())
-    } else {
-        rest.ignore_add(&network, &mask, pattern)
-            .await
-            .map_err(|error| error.detail())
-    }
+    tazzina_doors::ignore_set(&server, &token, &network, &mask, text_pattern.as_deref(), watching)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `PUT /networks/:slug/avatar` (multipart `file`) and the `DELETE` beside it —
@@ -472,30 +434,18 @@ async fn avatar(
     mime: Option<String>,
     filename: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = match (data, mime) {
-        (Some(data), Some(mime)) => {
-            let filename = filename.unwrap_or_else(|| "avatar".to_string());
-            rest.avatar_put(&network, &filename, &mime, &data).await
-        }
-        (None, None) => rest.avatar_delete(&network).await,
-        _ => {
-            return Err(
-                "an avatar PUT needs both `data` and `mime`, a DELETE needs neither".to_string(),
-            )
-        }
-    }
-    .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+    tazzina_doors::avatar(&server, &token, &network, data.as_deref(), mime.as_deref(), filename.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /networks` — the rows the settings screen opens on: identity, profile,
 /// keepnick and connection state of every network this subject holds.
 #[tauri::command(rename_all = "snake_case")]
 async fn networks(server: String, token: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let rows = rest.networks().await.map_err(|error| error.detail())?;
-    serde_json::to_value(rows).map_err(|error| error.to_string())
+    tazzina_doors::networks(&server, &token)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// One door for the network's settings writes — park/connect, identity, profile,
@@ -585,10 +535,9 @@ async fn nick(
     network: String,
     nick: String,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.nick_set(&network, &nick)
+    tazzina_doors::nick(&server, &token, &network, &nick)
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /networks/:slug/server_pass` and the `PUT` beside it: the registration
@@ -920,13 +869,9 @@ async fn vhost(
     token: String,
     selection: Option<Vec<String>>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = match selection {
-        Some(selection) => rest.vhost_set(selection).await,
-        None => rest.vhost().await,
-    }
-    .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+    tazzina_doors::vhost(&server, &token, selection)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /networks/:slug/perform`, and the `PUT` beside it when `save` is set:
@@ -942,36 +887,18 @@ async fn perform(
     oper_pass: Option<String>,
     save: Option<bool>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    if save != Some(true) {
-        let reply = rest
-            .perform(&network)
-            .await
-            .map_err(|error| error.detail())?;
-        return serde_json::to_value(reply).map_err(|error| error.to_string());
-    }
-    let body = serde_json::to_value(tazzina_core::rest::PerformChange {
-        perform_list,
-        oper_pass,
-    })
-    .map_err(|error| error.to_string())?;
-    let reply = rest
-        .perform_save(&network, body)
+    tazzina_doors::perform(&server, &token, &network, perform_list.as_deref(), oper_pass.as_deref(), save)
         .await
-        .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /networks/:slug/notify` — the watch list and the presence the server
 /// already knows; live updates ride the user topic.
 #[tauri::command(rename_all = "snake_case")]
 async fn notify_list(server: String, token: String, network: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = rest
-        .notify_list(&network)
+    tazzina_doors::notify_list(&server, &token, &network)
         .await
-        .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /networks/:slug/notify {"nicks": […]}`.
@@ -982,10 +909,9 @@ async fn notify_add(
     network: String,
     nicks: Vec<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.notify_add(&network, &nicks)
+    tazzina_doors::notify_add(&server, &token, &network, nicks)
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET …/dcc_offers`, and the two answers beside it: accept (`202`, admitted and
@@ -1003,35 +929,9 @@ async fn dcc(
     kind: String,
     offer_id: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    match kind.as_str() {
-        "list" => {
-            let offers = rest
-                .dcc_offers(&network)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(offers).map_err(|error| error.to_string())
-        }
-        "accept" => {
-            let handle = offer_id
-                .as_deref()
-                .ok_or("offer_id is required to accept an offer")?;
-            rest.dcc_accept(&network, handle)
-                .await
-                .map_err(|error| error.detail())
-        }
-        "refuse" => {
-            let handle = offer_id
-                .as_deref()
-                .ok_or("offer_id is required to refuse an offer")?;
-            rest.dcc_refuse(&network, handle)
-                .await
-                .map_err(|error| error.detail())
-        }
-        other => Err(format!(
-            "unknown dcc kind `{other}`: list, accept or refuse"
-        )),
-    }
+    tazzina_doors::dcc(&server, &token, &network, &kind, offer_id.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// The E2E identity surface (`docs/E2E_PROTOCOL.md` §3): the devices grappa holds
@@ -1126,60 +1026,11 @@ async fn e2e(
 /// values stay **text** end to end: a width written as `"04"` must not come back as `4`.
 #[tauri::command(rename_all = "snake_case")]
 async fn local_prefs(kind: String, entries: Option<Value>) -> Result<Value, String> {
-    let prefs = tazzina_core::prefs::Prefs::config()
-        .ok_or("no XDG_CONFIG_HOME and no HOME: nowhere to keep the preferences")?;
-    let as_value = |map: std::collections::BTreeMap<String, String>| -> Value {
-        Value::Object(
-            map.into_iter()
-                .map(|(key, value)| (key, Value::String(value)))
-                .collect(),
-        )
-    };
-    match kind.as_str() {
-        "read" => Ok(as_value(prefs.read().map_err(|error| error.to_string())?)),
-        "merge" => {
-            let patch = patch_of(entries)?;
-            Ok(as_value(
-                prefs.merge(&patch).map_err(|error| error.to_string())?,
-            ))
-        }
-        "replace" => {
-            let entries = entries
-                .and_then(|value| value.as_object().cloned())
-                .ok_or("entries are required to replace the preferences")?;
-            let mut map = std::collections::BTreeMap::new();
-            for (key, value) in entries {
-                let text = value
-                    .as_str()
-                    .ok_or_else(|| format!("preference `{key}` is not text"))?;
-                map.insert(key, text.to_string());
-            }
-            prefs.replace(&map).map_err(|error| error.to_string())?;
-            Ok(as_value(map))
-        }
-        other => Err(format!("unknown prefs kind `{other}`: read, merge or replace")),
-    }
+    tazzina_doors::local_prefs(&kind, entries)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
-/// A preferences patch, as the UI holds it: a string sets a key and `null` removes it.
-fn patch_of(entries: Option<Value>) -> Result<std::collections::BTreeMap<String, Option<String>>, String> {
-    let entries = entries
-        .and_then(|value| value.as_object().cloned())
-        .ok_or("entries are required to merge the preferences")?;
-    let mut patch = std::collections::BTreeMap::new();
-    for (key, value) in entries {
-        match value {
-            Value::Null => {
-                patch.insert(key, None);
-            }
-            Value::String(text) => {
-                patch.insert(key, Some(text));
-            }
-            other => return Err(format!("preference `{key}` is not text: {other}")),
-        }
-    }
-    Ok(patch)
-}
 
 /// The E2E **engine** door: what arrived, folded into rows a screen can draw.
 ///
@@ -1250,49 +1101,9 @@ async fn push(
     provider: Option<String>,
     supersedes: Option<String>,
 ) -> Result<Value, String> {
-    if kind == "vapid" {
-        let rest = client(&server)?;
-        let key = rest.vapid_public_key().await.map_err(|error| error.detail())?;
-        return serde_json::to_value(key).map_err(|error| error.to_string());
-    }
-    let rest = client(&server)?.with_token(token.unwrap_or_default());
-    match kind.as_str() {
-        "list" => {
-            let roster = rest.push_devices().await.map_err(|error| error.detail())?;
-            serde_json::to_value(roster).map_err(|error| error.to_string())
-        }
-        "register" => {
-            let endpoint = endpoint.ok_or("endpoint is required to register a device")?;
-            let p256dh = p256dh.ok_or("p256dh is required to register a device")?;
-            let auth = auth.ok_or("auth is required to register a device")?;
-            let created = rest
-                .push_subscription_add(
-                    &endpoint,
-                    &p256dh,
-                    &auth,
-                    provider.as_deref(),
-                    supersedes.as_deref(),
-                )
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(created).map_err(|error| error.to_string())
-        }
-        "rename" => {
-            let handle = id.as_deref().ok_or("id is required to rename a device")?;
-            rest.push_device_rename(handle, label.as_deref())
-                .await
-                .map_err(|error| error.detail())
-        }
-        "remove" => {
-            let handle = id.as_deref().ok_or("id is required to forget a device")?;
-            rest.push_device_remove(handle)
-                .await
-                .map_err(|error| error.detail())
-        }
-        other => Err(format!(
-            "unknown push kind `{other}`: vapid, list, register, rename or remove"
-        )),
-    }
+    tazzina_doors::push(&server, token.as_deref(), &kind, id.as_deref(), label.as_deref(), endpoint.as_deref(), p256dh.as_deref(), auth.as_deref(), provider.as_deref(), supersedes.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET`/`PUT …/dcc-auto-accept` — the per-network opt-in of §4c.
@@ -1309,27 +1120,9 @@ async fn dcc_auto_accept(
     kind: String,
     enabled: Option<bool>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    match kind.as_str() {
-        "status" => {
-            let state = rest
-                .dcc_auto_accept(&network)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(state).map_err(|error| error.to_string())
-        }
-        "apply" => {
-            let wanted = enabled.ok_or("enabled is required to apply the switch")?;
-            let state = rest
-                .dcc_auto_accept_set(&network, wanted)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(state).map_err(|error| error.to_string())
-        }
-        other => Err(format!(
-            "unknown dcc_auto_accept kind `{other}`: status or apply"
-        )),
-    }
+    tazzina_doors::dcc_auto_accept(&server, &token, &network, &kind, enabled)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `DELETE /networks/:slug/notify/:nick`, or the bare path to clear the list.
@@ -1340,24 +1133,17 @@ async fn notify_remove(
     network: String,
     nick: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    match nick {
-        Some(nick) => rest
-            .notify_remove(&network, &nick)
-            .await
-            .map_err(|error| error.detail()),
-        None => rest
-            .notify_clear(&network)
-            .await
-            .map_err(|error| error.detail()),
-    }
+    tazzina_doors::notify_remove(&server, &token, &network, nick.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /me`: the badge, the per-window counters and the read cursors.
 #[tauri::command(rename_all = "snake_case")]
 async fn me(server: String, token: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.me().await.map_err(|error| error.detail())
+    tazzina_doors::me(&server, &token)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// One page of scrollback, newest first. At most one cursor, like the server.
@@ -1376,36 +1162,9 @@ async fn history(
     around_time: Option<i64>,
     limit: Option<u32>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let named = [
-        before.map(Cursor::Before),
-        after.map(Cursor::After),
-        around.map(Cursor::Around),
-        before_time.map(Cursor::BeforeTime),
-        after_time.map(Cursor::AfterTime),
-        around_time.map(Cursor::AroundTime),
-    ];
-    let mut chosen = named.iter().flatten().copied();
-    let cursor = match (chosen.next(), chosen.next()) {
-        (None, _) => None,
-        (Some(cursor), None) => Some(cursor),
-        // The server treats the six as one exclusion and answers 400; refusing
-        // here keeps the mistake at the caller's door instead of a round trip.
-        (Some(_), Some(_)) => {
-            return Err("one cursor at a time (before, after, around, before_time, \
-                 after_time, around_time)"
-                .into())
-        }
-    };
-    let rows = rest
-        .history(
-            &network,
-            &channel,
-            tazzina_core::rest::Page { cursor, limit },
-        )
+    tazzina_doors::history(&server, &token, &network, &channel, before, after, around, before_time, after_time, around_time, limit)
         .await
-        .map_err(|error| error.detail())?;
-    Ok(json!(rows))
+        .map_err(|refusal| refusal.message)
 }
 
 /// `DELETE /auth/logout` — revoke the session and close the socket.
@@ -1415,9 +1174,9 @@ async fn history(
 /// subject: that is «Esci», not «quit».
 #[tauri::command(rename_all = "snake_case")]
 async fn logout(server: String, token: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.logout().await.map_err(|error| error.detail())?;
-    Ok(json!({ "ok": true }))
+    tazzina_doors::logout(&server, &token)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET …/peer_avatar/:slug` — a peer's cached avatar, bytes and all.
@@ -1427,12 +1186,9 @@ async fn logout(server: String, token: String) -> Result<Value, String> {
 /// otherwise use and must not invent.
 #[tauri::command(rename_all = "snake_case")]
 async fn peer_avatar(server: String, token: String, route: String) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let avatar = rest
-        .peer_avatar(&route)
+    tazzina_doors::peer_avatar(&server, &token, &route)
         .await
-        .map_err(|error| error.detail())?;
-    Ok(json!(avatar))
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET …/messages/count` (§5e): the gap probe, with or without a cap.
@@ -1445,12 +1201,9 @@ async fn message_count(
     after: i64,
     cap: Option<u32>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let counted = rest
-        .message_count(&network, &channel, after, cap)
+    tazzina_doors::message_count(&server, &token, &network, &channel, after, cap)
         .await
-        .map_err(|error| error.detail())?;
-    Ok(json!(counted))
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST …/read-cursor`.
@@ -1462,10 +1215,9 @@ async fn read_cursor(
     channel: String,
     message_id: i64,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.read_cursor(&network, &channel, message_id)
+    tazzina_doors::read_cursor(&server, &token, &network, &channel, message_id)
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// The session's socket, as seen by the webview: one at a time, because one
@@ -1929,44 +1681,9 @@ async fn credentials(
     kind: String,
     args: Option<Value>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    // One `Value` rather than seven parameters: the fields differ per kind, and a
-    // signature that lists all of them says nothing about which kind wants which.
-    let args = args.unwrap_or_else(|| json!({}));
-    let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
-    match kind.as_str() {
-        "totp_status" => rest.me_totp().await.map_err(|error| error.detail()),
-        "totp_enroll" => rest
-            .totp_enroll(&text("password").ok_or("arming a factor needs the account password")?)
-            .await
-            .map_err(|error| error.detail()),
-        "totp_confirm" => rest
-            .totp_confirm(
-                &text("enrollment_token").ok_or("confirming needs the enrolment token")?,
-                &text("code").ok_or("confirming needs the six-digit code")?,
-            )
-            .await
-            .map_err(|error| error.detail()),
-        "totp_disable" => rest
-            .totp_disable(&text("password").ok_or("disarming needs the account password")?)
-            .await
-            .map_err(|error| error.detail()),
-        "client_tokens" => rest.client_tokens().await.map_err(|error| error.detail()),
-        "client_token_create" => rest
-            .client_token_create(
-                &text("label").ok_or("minting a token needs a label")?,
-                &text("password").ok_or("minting a token needs the account password")?,
-            )
-            .await
-            .map_err(|error| error.detail()),
-        "client_token_delete" => rest
-            .client_token_delete(&text("handle").ok_or("revoking needs a handle")?)
-            .await
-            .map(|()| json!({ "ok": true }))
-            .map_err(|error| error.detail()),
-        "share_token" => rest.share_token_mint().await.map_err(|error| error.detail()),
-        other => Err(format!("kind sconosciuto: {other}")),
-    }
+    tazzina_doors::credentials(&server, &token, &kind, args)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// One `resolve_userhost` ask on the open socket.
