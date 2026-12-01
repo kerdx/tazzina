@@ -45,6 +45,12 @@ pub enum E2eError {
     DuplicateDid,
     #[error("a assinatura da lista não confere com a master")]
     BadListSignature,
+    #[error("o bloco de id não confere: a curve não é a do device")]
+    BadIdSignature,
+    #[error("o certificado não confere: o device não é desta master")]
+    BadCert,
+    #[error("a assinatura da one-time key não confere")]
+    BadOtk,
     #[error("a versão não é um inteiro em 1..=2^31-1")]
     BadVersion,
     #[error("o corpo Olm não abre: {0}")]
@@ -99,6 +105,66 @@ pub fn id_block(account: &Account, device: &Ed25519Keypair, master: &Ed25519Publ
         "ed25519": keys.ed25519.to_base64(),
         "sig": device.sign(text.as_bytes()).to_base64(),
     })
+}
+
+/// The signature a peer published, decoded — the one gate every verification below
+/// opens with, so that a body of mangled base64 is one error and not three.
+fn signature(text: &str) -> Result<Ed25519Signature, E2eError> {
+    Ed25519Signature::from_base64(text)
+        .map_err(|error| E2eError::BadSignature(format!("{text}: {error}")))
+}
+
+/// Check a device's **id block** against the master it claims (§3, S1).
+///
+/// This is the link a decryption cannot be allowed to skip: the body was sealed to a
+/// curve25519 key, and the only thing that says that curve belongs to the device the
+/// certificate names is this signature. Without it a peer can hand out any curve it
+/// likes under someone else's master.
+pub fn verify_id(
+    curve: &Curve25519PublicKey,
+    device: &Ed25519PublicKey,
+    master: &Ed25519PublicKey,
+    sig: &str,
+) -> Result<(), E2eError> {
+    let text = id_sig_text(curve, master);
+    device
+        .verify(text.as_bytes(), &signature(sig)?)
+        .map_err(|_| E2eError::BadIdSignature)
+}
+
+/// Check the master's **certificate** for a device (§3).
+///
+/// A device nobody certified is a stranger, whatever it signs: the master is the peer
+/// (`Pins`), and this is how the peer vouches for one of its three devices at a
+/// version — the version is what `standing` compares against the list we stored.
+pub fn verify_cert(
+    master: &Ed25519PublicKey,
+    ver: u32,
+    device: &Ed25519PublicKey,
+    cert: &str,
+) -> Result<(), E2eError> {
+    let text = cert_sig_text(ver, device);
+    master
+        .verify(text.as_bytes(), &signature(cert)?)
+        .map_err(|_| E2eError::BadCert)
+}
+
+/// Check a **one-time key** against the signature its device published with it (§3,
+/// S2).
+///
+/// A `KEYS` carries keys and signatures in the same map, and a key with no signature
+/// — or with one made by another device — is a key that could have come from anywhere:
+/// sealing to it would put the message where the peer cannot read it, and where
+/// somebody else can.
+pub fn verify_otk(
+    device: &Ed25519PublicKey,
+    one_time: &Curve25519PublicKey,
+    sig: &str,
+) -> Result<(), E2eError> {
+    let text = otk_sig_text(one_time);
+    device
+        .verify(text.as_bytes(), &signature(sig)?)
+        .map_err(|_| E2eError::BadOtk)
 }
 
 /// The version an endpoint reads off the wire: a JSON **number** that is an integer
@@ -1345,5 +1411,82 @@ mod tests {
             .public_key()
             .verify(text.as_bytes(), &signature)
             .expect("S1 verifies under the device key");
+    }
+
+    #[test]
+    fn the_id_block_checks_out_against_its_own_master_and_no_other() {
+        let account = Account::new();
+        let device = key();
+        let master = key().public_key();
+        let block = id_block(&account, &device, &master);
+        let keys = account.identity_keys();
+        let sig = block["sig"].as_str().unwrap();
+
+        verify_id(&keys.curve25519, &device.public_key(), &master, sig).expect("S1 holds");
+        // Another master is another signature: the text names the master, so a block
+        // cannot be replayed under a second one.
+        let other = key().public_key();
+        assert_eq!(
+            verify_id(&keys.curve25519, &device.public_key(), &other, sig),
+            Err(E2eError::BadIdSignature)
+        );
+        // And another curve under the same signature is a device vouching for a key
+        // it did not sign.
+        let stray = Account::new().identity_keys().curve25519;
+        assert_eq!(
+            verify_id(&stray, &device.public_key(), &master, sig),
+            Err(E2eError::BadIdSignature)
+        );
+        assert!(matches!(
+            verify_id(&keys.curve25519, &device.public_key(), &master, "not base64!"),
+            Err(E2eError::BadSignature(_))
+        ));
+    }
+
+    #[test]
+    fn a_certificate_names_one_device_at_one_version() {
+        let master = key();
+        let device = key().public_key();
+        let cert = master
+            .sign(cert_sig_text(3, &device).as_bytes())
+            .to_base64();
+        verify_cert(&master.public_key(), 3, &device, &cert).expect("the master vouches for this one");
+        // The version is inside the signed text, so a certificate cannot be lifted to
+        // a version the master never blessed — which is what `standing` compares.
+        assert_eq!(
+            verify_cert(&master.public_key(), 4, &device, &cert),
+            Err(E2eError::BadCert)
+        );
+        // And a certificate for one device says nothing about another.
+        let stranger = key().public_key();
+        assert_eq!(
+            verify_cert(&master.public_key(), 3, &stranger, &cert),
+            Err(E2eError::BadCert)
+        );
+        assert_eq!(
+            verify_cert(&key().public_key(), 3, &device, &cert),
+            Err(E2eError::BadCert)
+        );
+    }
+
+    #[test]
+    fn a_one_time_key_is_only_worth_the_signature_on_it() {
+        let device = key();
+        let one_time = Account::new().identity_keys().curve25519;
+        let entry = otk_entry(&device, &one_time);
+        let sig = entry["sig"].as_str().unwrap();
+        verify_otk(&device.public_key(), &one_time, sig).expect("S2 holds");
+        // A key published with another device's signature is a key from nowhere: the
+        // bundle would seal to a curve the peer's master never vouched for.
+        let other = key().public_key();
+        assert_eq!(
+            verify_otk(&other, &one_time, sig),
+            Err(E2eError::BadOtk)
+        );
+        let stray = Account::new().identity_keys().curve25519;
+        assert_eq!(
+            verify_otk(&device.public_key(), &stray, sig),
+            Err(E2eError::BadOtk)
+        );
     }
 }
