@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { defaultUrl, forgetServer, loadServers, markDefault, rememberServer } from './servers';
 import type { ServerEntry } from './servers';
+import { storage } from './storage';
 
 /**
  * The address book, as one live thing.
@@ -10,7 +11,8 @@ import type { ServerEntry } from './servers';
  * the field's menu before the panel closes. So the list is one store outside
  * React rather than a copy per component, and every write goes through here.
  *
- * `localStorage` is the durable half; this module is the half React can watch.
+ * The document on the disk is the durable half (`storage.ts`); this module is the half
+ * React can watch.
  */
 /** Where the last successful login went, for «the last one used». */
 export const LAST_KEY = 'tazzina.server.last';
@@ -25,8 +27,8 @@ let snapshot: Book | null = null;
 const listeners = new Set<() => void>();
 
 function read(list?: ServerEntry[]): Book {
-  const rows = list ?? loadServers(localStorage);
-  return { list: rows, preferred: defaultUrl(localStorage, rows) };
+  const rows = list ?? loadServers(storage);
+  return { list: rows, preferred: defaultUrl(storage, rows) };
 }
 
 function publish(next: Book): void {
@@ -49,7 +51,7 @@ export function useServerBook(): Book {
 
 /** An address used or saved; the first entry of an empty list becomes the tick. */
 export function addServer(value: string, name = ''): void {
-  publish(read(rememberServer(localStorage, value, name)));
+  publish(read(rememberServer(storage, value, name)));
 }
 
 /**
@@ -58,18 +60,18 @@ export function addServer(value: string, name = ''): void {
  */
 export function openingServer(startup: 'default' | 'last'): string {
   if (startup === 'last') {
-    const last = localStorage.getItem(LAST_KEY);
+    const last = storage.getItem(LAST_KEY);
     if (last !== null && last.trim() !== '') return last;
   }
-  return defaultUrl(localStorage);
+  return defaultUrl(storage);
 }
 
 export function dropServer(id: string): void {
-  publish(read(forgetServer(localStorage, id)));
+  publish(read(forgetServer(storage, id)));
 }
 
 /** The tick moves; losing the ticked row hands it to the entry that is left. */
 export function useAsDefault(url: string): void {
-  markDefault(localStorage, url);
+  markDefault(storage, url);
   publish(read());
 }

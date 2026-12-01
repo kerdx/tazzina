@@ -859,6 +859,7 @@ async fn main() -> Result<()> {
         .route("/dev/vhost", post(vhost))
         .route("/dev/aliases", post(aliases))
         .route("/dev/prefs", post(prefs))
+        .route("/dev/local_prefs", post(local_prefs))
         .route("/dev/credentials", post(credentials))
         .route("/dev/dcc", post(dcc))
         .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
@@ -1362,6 +1363,73 @@ async fn e2e(Json(args): Json<E2eArgs>) -> Result<Json<Value>, Failure> {
     }
 }
 
+
+
+/// The installation's preferences, on the disk instead of in `localStorage`.
+///
+/// `read` answers the whole document; `merge` applies a patch (`null` deletes a key) and
+/// answers the document after it; `replace` is the migration path and nothing else. The
+/// values stay **text** end to end: a width written as `"04"` must not come back as `4`.
+async fn local_prefs(Json(args): Json<LocalPrefsArgs>) -> Result<Json<Value>, Failure> {
+    let prefs = tazzina_core::prefs::Prefs::config()
+        .ok_or_else(|| Failure::blunt("no XDG_CONFIG_HOME and no HOME".into()))?;
+    let as_value = |map: std::collections::BTreeMap<String, String>| -> Value {
+        Value::Object(
+            map.into_iter()
+                .map(|(key, value)| (key, Value::String(value)))
+                .collect(),
+        )
+    };
+    match args.kind.as_str() {
+        "read" => {
+            let entries = prefs.read().map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(as_value(entries)))
+        }
+        "merge" => {
+            let mut patch = std::collections::BTreeMap::new();
+            for (key, value) in args.entries.unwrap_or_default() {
+                match value {
+                    Value::Null => {
+                        patch.insert(key, None);
+                    }
+                    Value::String(text) => {
+                        patch.insert(key, Some(text));
+                    }
+                    other => {
+                        return Err(Failure::blunt(format!(
+                            "preference `{key}` is not text: {other}"
+                        )))
+                    }
+                }
+            }
+            let entries = prefs.merge(&patch).map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(as_value(entries)))
+        }
+        "replace" => {
+            let mut map = std::collections::BTreeMap::new();
+            for (key, value) in args.entries.unwrap_or_default() {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| Failure::blunt(format!("preference `{key}` is not text")))?;
+                map.insert(key, text.to_string());
+            }
+            prefs.replace(&map).map_err(|error| Failure::blunt(error.to_string()))?;
+            Ok(Json(as_value(map)))
+        }
+        other => Err(Failure::blunt(format!(
+            "unknown prefs kind `{other}`: read, merge or replace"
+        ))),
+    }
+}
+
+#[derive(Deserialize)]
+struct LocalPrefsArgs {
+    /// `read`, `merge` or `replace`.
+    kind: String,
+    /// The patch `merge` takes, or the whole document `replace` takes. A `null` deletes.
+    #[serde(default)]
+    entries: Option<serde_json::Map<String, Value>>,
+}
 
 /// The E2E **engine** door: the frames that arrived, folded into rows a screen draws.
 ///

@@ -41,7 +41,7 @@ interface Props {
 /**
  * The three per-identity settings grappa keeps for us.
  *
- * They are not tazzina's own preferences (those live in `localStorage`): these
+ * They are not tazzina's own preferences (those live in `~/.config/tazzina/prefs.json`): these
  * are **server state**, read when the page opens and written one at a time, and
  * each answer is the stored value — never an echo of what was asked. Two of them
  * are switches with a consequence the screen has to say out loud, because neither

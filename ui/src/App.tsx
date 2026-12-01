@@ -41,6 +41,7 @@ import type { DisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
 import { linesOf, notesOf, profileOf, windowIdOf } from './e2eLines';
+import { storage } from './storage';
 import type { E2eLine } from './e2eLines';
 import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
@@ -150,21 +151,21 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(() =>
     initialTheme({
       fromUrl: new URLSearchParams(window.location.search).get('theme'),
-      stored: localStorage.getItem(THEME_KEY),
+      stored: storage.getItem(THEME_KEY),
       prefersDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
     }),
   );
   // The list's order and shape: read before the first paint, written on every
   // change, so a reload keeps what a reader chose.
   const [display, setDisplay] = useState<Display>(() =>
-    readDisplay(localStorage.getItem(DISPLAY_KEY)),
+    readDisplay(storage.getItem(DISPLAY_KEY)),
   );
   // The language the app speaks. Read before the first paint, and written back
   // on every change, like the theme: the door must already be translated.
   const [locale, setLocaleState] = useState<Locale>(() =>
     initialLocale({
       fromUrl: new URLSearchParams(window.location.search).get('lang'),
-      stored: localStorage.getItem(LOCALE_KEY),
+      stored: storage.getItem(LOCALE_KEY),
       fromBrowser: navigator.language,
     }),
   );
@@ -526,11 +527,11 @@ export function App() {
 
   useEffect(() => {
     applyTheme(document.documentElement, theme);
-    localStorage.setItem(THEME_KEY, theme);
+    storage.setItem(THEME_KEY, theme);
   }, [theme]);
 
   useEffect(() => {
-    localStorage.setItem(DISPLAY_KEY, serialiseDisplay(display));
+    storage.setItem(DISPLAY_KEY, serialiseDisplay(display));
   }, [display]);
 
   // Density and text size reach the whole document, the door included, so they
@@ -542,7 +543,7 @@ export function App() {
 
   useEffect(() => {
     setLocale(locale);
-    localStorage.setItem(LOCALE_KEY, locale);
+    storage.setItem(LOCALE_KEY, locale);
     document.documentElement.lang = locale;
     // The window is not the only surface with words in it: the tray has two.
     void tellShell(locale).catch(() => {
@@ -668,7 +669,7 @@ export function App() {
    */
   const topics = useRef<TopicBook | null>(null);
   const rememberTopics = useCallback((server: string, windows: GrappaWindow[]) => {
-    if (topics.current === null) topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
+    if (topics.current === null) topics.current = parseBook(storage.getItem(TOPIC_KEY));
     let book = topics.current;
     for (const missed of topicsToRemember(windows, server, book)) {
       book = withTopic(book, server, missed.network, missed.channel, missed.topic);
@@ -676,7 +677,7 @@ export function App() {
     if (book === topics.current) return;
     topics.current = book;
     try {
-      localStorage.setItem(TOPIC_KEY, JSON.stringify(book));
+      storage.setItem(TOPIC_KEY, JSON.stringify(book));
     } catch {
       // A cache that cannot be written is a cache for this session only.
     }
@@ -708,7 +709,7 @@ export function App() {
       .then(([payload, state]) => {
         const fresh = conversationsFromBoot(payload);
         networks.current = fresh.networks;
-        if (topics.current === null) topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
+        if (topics.current === null) topics.current = parseBook(storage.getItem(TOPIC_KEY));
         setRoom((current) => {
           const merged = mergeBoot(current, fresh);
           const windows = withUnread(merged.windows, state);
@@ -2067,10 +2068,10 @@ export function App() {
       onLocale={setLocaleState}
       onConnected={(identity, conversation, note, token) => {
         // What «the last one used» means, written where the next launch reads it.
-        localStorage.setItem(LAST_KEY, identity.server);
+        storage.setItem(LAST_KEY, identity.server);
         setServer(identity.server);
         networks.current = conversation?.networks ?? [];
-        topics.current = parseBook(localStorage.getItem(TOPIC_KEY));
+        topics.current = parseBook(storage.getItem(TOPIC_KEY));
         setRoom({
           // What the server said, including "nothing": there is no sample
           // stand-in, and an invented channel on a real account is a lie.

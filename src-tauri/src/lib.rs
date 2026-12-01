@@ -1136,6 +1136,69 @@ async fn e2e(
 }
 
 
+
+/// The installation's preferences, on the disk instead of in `localStorage`.
+///
+/// `read` answers the whole document; `merge` applies a patch (`null` deletes a key) and
+/// answers the document after it; `replace` is the migration path and nothing else. The
+/// values stay **text** end to end: a width written as `"04"` must not come back as `4`.
+#[tauri::command(rename_all = "snake_case")]
+async fn local_prefs(kind: String, entries: Option<Value>) -> Result<Value, String> {
+    let prefs = tazzina_core::prefs::Prefs::config()
+        .ok_or("no XDG_CONFIG_HOME and no HOME: nowhere to keep the preferences")?;
+    let as_value = |map: std::collections::BTreeMap<String, String>| -> Value {
+        Value::Object(
+            map.into_iter()
+                .map(|(key, value)| (key, Value::String(value)))
+                .collect(),
+        )
+    };
+    match kind.as_str() {
+        "read" => Ok(as_value(prefs.read().map_err(|error| error.to_string())?)),
+        "merge" => {
+            let patch = patch_of(entries)?;
+            Ok(as_value(
+                prefs.merge(&patch).map_err(|error| error.to_string())?,
+            ))
+        }
+        "replace" => {
+            let entries = entries
+                .and_then(|value| value.as_object().cloned())
+                .ok_or("entries are required to replace the preferences")?;
+            let mut map = std::collections::BTreeMap::new();
+            for (key, value) in entries {
+                let text = value
+                    .as_str()
+                    .ok_or_else(|| format!("preference `{key}` is not text"))?;
+                map.insert(key, text.to_string());
+            }
+            prefs.replace(&map).map_err(|error| error.to_string())?;
+            Ok(as_value(map))
+        }
+        other => Err(format!("unknown prefs kind `{other}`: read, merge or replace")),
+    }
+}
+
+/// A preferences patch, as the UI holds it: a string sets a key and `null` removes it.
+fn patch_of(entries: Option<Value>) -> Result<std::collections::BTreeMap<String, Option<String>>, String> {
+    let entries = entries
+        .and_then(|value| value.as_object().cloned())
+        .ok_or("entries are required to merge the preferences")?;
+    let mut patch = std::collections::BTreeMap::new();
+    for (key, value) in entries {
+        match value {
+            Value::Null => {
+                patch.insert(key, None);
+            }
+            Value::String(text) => {
+                patch.insert(key, Some(text));
+            }
+            other => return Err(format!("preference `{key}` is not text: {other}")),
+        }
+    }
+    Ok(patch)
+}
+
 /// The E2E **engine** door: what arrived, folded into rows a screen can draw.
 ///
 /// The crypto is `tazzina_core::e2e_engine`, not this shell: the frames come from the
@@ -2153,6 +2216,7 @@ pub fn run() {
             theme,
             e2e_requests,
             e2e_engine,
+            local_prefs,
             notify_list,
             notify_add,
             notify_remove,

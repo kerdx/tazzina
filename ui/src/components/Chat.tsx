@@ -18,6 +18,7 @@ import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
 import { SettingsSheet } from './SettingsSheet';
 import { WhoDialog } from './WhoDialog';
+import { storage } from '../storage';
 import { arrivingCount } from '../e2eTraffic';
 import type { Arrivals } from '../e2eTraffic';
 import { TopBar } from './TopBar';
@@ -31,7 +32,7 @@ const RAIL_BREAKPOINT = 1181;
 function readWidth(key: string, bounds: Bounds): number {
   const params = new URLSearchParams(window.location.search);
   const fromUrl = Number(params.get(key));
-  const stored = Number(localStorage.getItem(`tazzina.${key}`));
+  const stored = Number(storage.getItem(`tazzina.${key}`));
   // A URL override is a dev affordance (and how the screenshots are pinned);
   // the stored value is what a human dragged.
   const candidate = Number.isFinite(fromUrl) && fromUrl > 0 ? fromUrl : stored;
@@ -335,11 +336,11 @@ export function Chat({
   }, [active?.id, onRead]);
 
   useEffect(() => {
-    localStorage.setItem('tazzina.sidebar', String(sidebarW));
+    storage.setItem('tazzina.sidebar', String(sidebarW));
   }, [sidebarW]);
 
   useEffect(() => {
-    localStorage.setItem('tazzina.rail', String(railW));
+    storage.setItem('tazzina.rail', String(railW));
   }, [railW]);
 
   useEffect(() => {

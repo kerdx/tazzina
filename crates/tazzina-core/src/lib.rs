@@ -19,6 +19,7 @@ pub mod isupport;
 pub mod mirc;
 pub mod mode;
 pub mod phoenix;
+pub mod prefs;
 pub mod proto;
 pub mod rest;
 pub mod userhost;

@@ -26,7 +26,7 @@ interface Props {
 /**
  * The themes grappa keeps for the account.
  *
- * Two axes, two sources: this shell's own palettes live in `localStorage` and are
+ * Two axes, two sources: this shell's own palettes live in the preferences document (`storage.ts`) and are
  * pure CSS blocks (`theme.ts`), while a theme from the gallery is a **closed
  * token vocabulary** the server stores and every client of this account reads
  * (`ThemeSlot.payload`). Choosing one writes `PUT /me/theme` — the pair, per

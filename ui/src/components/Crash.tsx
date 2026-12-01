@@ -27,6 +27,9 @@ export class Crash extends Component<{ children: ReactNode }, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     try {
+      // Deliberately `localStorage` and not the preferences file: this runs in the
+      // engine that is about to die, and a debounced write would be lost with it. The
+      // report is the one thing here that cannot wait for a flush.
       localStorage.setItem(CRASH_KEY, crashReport(error, info.componentStack));
     } catch {
       // A full or refused localStorage must not turn one crash into two.

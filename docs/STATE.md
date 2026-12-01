@@ -522,8 +522,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `members`, `banlist`, `whois`,
    `who`, `systemLine`, `recover`, `watch`, `umodes`, `alias`, `quote`, `settingsPush`, `boot`,
    `resync`, `network`, `serverFacts`, `doorError`, `complete`, `topics`, `thread`, `e2e*`.
-   *Fase 2*: preferenze, draft e settings su file in `~/.config/tazzina` invece del
-   `localStorage`. *Fase 3*: il socket e il fold degli eventi in Rust — la UI riceve stato già
+   *Fase 2*: ~~preferenze, draft e settings su file~~ **fatta**: `prefs.rs` scrive
+   `~/.config/tazzina/prefs.json` (documento `{v, entries}` di **testo**, merge per chiave,
+   scrittura atomica via temporaneo, `0600`), le tre porte sono `local_prefs` in Tauri e in
+   `tazzina-serve`, e `storage.ts` tiene la cache sincrona che il resto della UI legge: le
+   letture restano sincrone, le scritture sono un merge con debounce di 150 ms, e un
+   `localStorage` di un'installazione vecchia viene **adottato una volta sola** quando il
+   file è ancora vuoto. L'unica `localStorage` rimasta è il rapporto di crash, di proposito:
+   gira nel motore che sta per morire, e un debounce lo perderebbe con lui. *Fase 3*: il socket e il fold degli eventi in Rust — la UI riceve stato già
    ripiegato (`Applied`, la forma che `live.ts` produce oggi), e con lei spariscono `live.ts`,
    `socket.ts` e il fold di `api.ts`. *Fatto quando*: la UI non ha più un secondo elenco di
    `ERROR_TOKENS` né un fold di eventi, e le tre superfici (CLI, desktop, `tazzina-serve`)
@@ -913,6 +919,7 @@ cargo test                                   # the Rust tests; the live ones are
 cargo clippy --all-targets                   # no warnings, keep it that way
 npm --prefix ui test                         # the UI cases (vitest, one file per module)
 npm --prefix ui run build                    # tsc --noEmit + vite
+cat ~/.config/tazzina/prefs.json             # what this installation remembers (theme, widths, drafts, servers)
 
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
 tree() { local out="$1"; for c in $(ps -o pid= --ppid "$1"); do out="$out $c"; tree "$c"; done; echo "$out"; }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
+import { storage } from '../storage';
 import {
   pushDevices as fetchDevices,
   pushDeviceForget,
@@ -80,9 +81,9 @@ export function PushDevicesPane({ server, token }: Props) {
   const deps = browserPushDeps({
     vapidKey: () => vapidPublicKey(server).then((answer) => answer.public_key),
     send: async (keys) => {
-      const supersedes = window.localStorage.getItem(ENDPOINT_KEY);
+      const supersedes = storage.getItem(ENDPOINT_KEY);
       await pushRegister(server, token, keys, supersedes === keys.endpoint ? null : supersedes);
-      window.localStorage.setItem(ENDPOINT_KEY, keys.endpoint);
+      storage.setItem(ENDPOINT_KEY, keys.endpoint);
     },
   });
 

@@ -806,6 +806,21 @@ export const e2eEngine = (
   frames: unknown[],
 ) => call<E2ePass>('e2e_engine', { server, token, network, profile, frames });
 
+/**
+ * The installation's preferences, on the disk instead of in `localStorage`.
+ *
+ * The shell is the only side that can write next to the token, so this is the whole
+ * transport: read the document, patch it (`null` deletes a key), or replace it — the last
+ * one for the one-time migration out of an old `localStorage`.
+ */
+export const localPrefs = {
+  read: () => call<Record<string, string>>('local_prefs', { kind: 'read' }),
+  merge: (patch: Record<string, string | null>) =>
+    call<Record<string, string>>('local_prefs', { kind: 'merge', entries: patch }),
+  replace: (entries: Record<string, string>) =>
+    call<Record<string, string>>('local_prefs', { kind: 'replace', entries }),
+};
+
 export const e2eDevices = (server: string, token: string, network: string) =>
   call<{ devices: E2eDevice[] }>('e2e', { server, token, network, kind: 'devices' });
 
