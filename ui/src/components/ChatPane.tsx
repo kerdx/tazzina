@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { GrappaWindow, Message } from '../types';
-import { useT } from '../i18n';
+import { tc, useT } from '../i18n';
 import { createdDay } from '../channelCreated';
 import { stripOf, valuedLetters } from '../modeStrip';
 import { Avatar } from './Avatar';
@@ -46,6 +46,12 @@ interface Props {
    * is not «not identified», it is «the server has not said».
    */
   identity?: { account: string | null; identified: boolean } | null;
+  /**
+   * Encrypted messages on their way to this network (`e2e_incoming`, §4l): the
+   * announcement carries no text and no payload — it says a `msgid` will arrive —
+   * so the only honest thing to draw is that something is coming.
+   */
+  arriving?: number;
   window: GrappaWindow;
   messages: Message[];
   note: string;
@@ -109,6 +115,7 @@ export function ChatPane({
   completeWith,
   session,
   identity = null,
+  arriving = 0,
   offers = [],
   onAskNames,
 }: Props) {
@@ -305,13 +312,16 @@ export function ChatPane({
               // The network's own window is where this account's standing on it
               // belongs: the verdict is the gate the server reads, and `null` is
               // «not said yet», never «not identified».
-              identity === null
-                ? tr('list.networkSubtitle')
-                : identity.identified
-                  ? identity.account === null
-                    ? tr('list.identity.identifiedNoName')
-                    : tr('list.identity.identified', { account: identity.account })
-                  : tr('list.identity.not')
+              <>
+                {identity === null
+                  ? tr('list.networkSubtitle')
+                  : identity.identified
+                    ? identity.account === null
+                      ? tr('list.identity.identifiedNoName')
+                      : tr('list.identity.identified', { account: identity.account })
+                    : tr('list.identity.not')}
+                {arriving > 0 && ` · ${tc('live.e2eArriving', arriving)}`}
+              </>
             ) : (
               dmSubtitle
             )}

@@ -138,6 +138,12 @@ pub const HANDLED: &[&str] = &[
     "whois_avatar_ready",
     "dcc_offer",
     "e2e_message",
+    // the traffic around an encrypted message: a multi-line pkmsg announced
+    // before it is whole, the announcement taken back, and a send of ours that
+    // fell after its 202 (§4f, §4l). None of the three carries a message
+    "e2e_incoming",
+    "e2e_incoming_lost",
+    "e2e_send_dropped",
     "archive_changed",
 ];
 

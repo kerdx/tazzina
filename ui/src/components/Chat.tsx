@@ -18,6 +18,8 @@ import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
 import { SettingsSheet } from './SettingsSheet';
 import { WhoDialog } from './WhoDialog';
+import { arrivingCount } from '../e2eTraffic';
+import type { Arrivals } from '../e2eTraffic';
 import { TopBar } from './TopBar';
 import type { Display } from '../settings';
 import { channelTarget, sameChannel } from '../channels';
@@ -52,6 +54,8 @@ interface Props {
   badge: number;
   /** Hosts learned from a WHOIS, keyed `network/nick`: a ban mask needs one. */
   hosts: Record<string, string>;
+  /** The encrypted messages on their way, per network (`e2e_incoming`, §4l). */
+  arrivals?: Arrivals;
   /** The last `/who` answer: an ephemeral roster, drawn as a table until closed. */
   who?: { target: string; users: Record<string, unknown>[] } | null;
   onWhoClose?: () => void;
@@ -166,6 +170,7 @@ export function Chat({
   hosts,
   who = null,
   onWhoClose,
+  arrivals,
   onDisplay,
   locale,
   onLocale,
@@ -443,6 +448,7 @@ export function Chat({
             }}
             session={token ? { server: identity.server, token } : undefined}
             identity={identities[active.network] ?? null}
+            arriving={arrivingCount(arrivals ?? {}, active.network)}
             offers={offers[active.id] ?? []}
           />
         ) : (

@@ -20,6 +20,8 @@ import type { Scan } from './directoryScan';
 import { pushOf } from './settingsPush';
 import type { SettingsPush } from './settingsPush';
 import { severityOf } from './severity';
+import { arrivingOf, droppedOf, lostOf } from './e2eTraffic';
+import type { Arriving, Lost } from './e2eTraffic';
 import { progressLine, resultLine } from './recover';
 import { settle } from './thread';
 
@@ -121,6 +123,22 @@ export interface Applied {
   settingsPush?: SettingsPush;
   /** A `/banlist` answer: the channel, the type-A letter, and the rows it holds. */
   banlist?: { channel: string; mode: string; entries: Record<string, unknown>[] };
+  /**
+   * `e2e_incoming`: a multi-line `pkmsg`/`msg` is on its way (`§4l`). An
+   * announcement, not a message: it says a `msgid` will arrive and nothing about
+   * what it says, so it is folded as state — the network's own «something is
+   * coming» — and closed by the message itself or by a `_lost`.
+   */
+  e2eArriving?: Arriving;
+  /** `e2e_incoming_lost`: that announcement is withdrawn, and nothing more. */
+  e2eLost?: Lost;
+  /**
+   * `e2e_message`: an encrypted message became whole. Its **body** needs the
+   * crypto engine, which this build does not run yet, but its identity is enough
+   * to close the announcement that preceded it — and leaving that open for ever
+   * is the one thing §4l forbids.
+   */
+  e2eWhole?: { network: string; fromDid: string; msgid: string };
   /**
    * `e2e_request`/`e2e_request_gone`: **the consent table moved** (`CLIENT_PROTOCOL.md`
    * §4i). The frame carries one row, or the id of one that went, and nothing here
@@ -970,6 +988,53 @@ function applyEvent(
         time: clockOf(Date.now()),
         at: Date.now(),
         body: state === 'away' ? t('live.awaySet') : t('live.awayBack'),
+        kind: 'system',
+      },
+    };
+  }
+  if (kind === 'e2e_message') {
+    const network = typeof payload.network === 'string' ? payload.network : '';
+    const fromDid = typeof payload.from_did === 'string' ? payload.from_did : '';
+    const msgid = typeof payload.msgid === 'string' ? payload.msgid : '';
+    if (network === '' || fromDid === '' || msgid === '') return untouched(windows);
+    return { ...untouched(windows), e2eWhole: { network, fromDid, msgid } };
+  }
+  if (kind === 'e2e_incoming' || kind === 'e2e_incoming_lost') {
+    // The two halves of one announcement: a multi-line encrypted message is
+    // announced on its first line and taken back if it never becomes whole. No
+    // rows either way — a thread that grew a line per announcement would be
+    // narrating its own plumbing — so both are state the network's header shows.
+    const arriving = arrivingOf(payload);
+    const lost = lostOf(payload);
+    if (arriving !== null) return { ...untouched(windows), e2eArriving: arriving };
+    if (lost !== null) return { ...untouched(windows), e2eLost: lost };
+    return untouched(windows);
+  }
+  if (kind === 'e2e_send_dropped') {
+    // The only word a reader ever gets about a message the server accepted and
+    // then lost: `202` means accepted, not delivered (§4f). It lands in the
+    // network's `$server`, where a connection's own news already goes, and names
+    // the peer and the `msgid` the send answered with.
+    const dropped = droppedOf(payload);
+    if (dropped === null) return untouched(windows);
+    const target = windows.find(
+      (window) => window.network === dropped.network && window.name === SERVER_WINDOW,
+    );
+    if (!target) return untouched(windows);
+    return {
+      windows,
+      changed: false,
+      row: {
+        id: `e2e-dropped-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        windowId: target.id,
+        author: '',
+        time: clockOf(Date.now()),
+        at: Date.now(),
+        body: t('live.e2eDropped', {
+          target: dropped.target === '' ? '?' : dropped.target,
+          msgid: dropped.msgid,
+          reason: dropped.reason,
+        }),
         kind: 'system',
       },
     };

@@ -53,6 +53,8 @@ import {
 import type { TopicBook } from './topics';
 import { LAST_KEY, openingServer } from './serverBook';
 import { lettersFor } from './banlist';
+import { announce, resolve } from './e2eTraffic';
+import type { Arrivals } from './e2eTraffic';
 import { answerOf } from './highlights';
 import type { Answer } from './highlights';
 import { openSocket } from './socket';
@@ -260,6 +262,14 @@ export function App() {
   const focusSeq = useRef(0);
   /** The window the last verb was asked from, for a reply that names none. */
   const lastVerb = useRef<GrappaWindow | null>(null);
+  /**
+   * The encrypted messages on their way, per network (§4l).
+   *
+   * State and not rows: an announcement is about plumbing, and a thread that
+   * grew a line per announcement would be narrating it. It is closed by the
+   * message that lands or by a `_lost`, and what the header shows is the count.
+   */
+  const [arrivals, setArrivals] = useState<Arrivals>({});
   /**
    * The last `/who` answer, kept until it is closed.
    *
@@ -1101,6 +1111,17 @@ export function App() {
                     );
               setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
             }
+          }
+          if (applied.e2eArriving) {
+            setArrivals((current) => announce(current, applied.e2eArriving!));
+          }
+          if (applied.e2eLost) {
+            const { network, fromDid, msgid } = applied.e2eLost;
+            setArrivals((current) => resolve(current, { network, fromDid, msgid }));
+          }
+          if (applied.e2eWhole) {
+            const { network, fromDid, msgid } = applied.e2eWhole;
+            setArrivals((current) => resolve(current, { network, fromDid, msgid }));
           }
           if (applied.who) {
             // A roster is a set, and a set read as one row is unreadable: one
@@ -2004,6 +2025,7 @@ export function App() {
       hosts={hosts}
       who={whoAnswer}
       onWhoClose={() => setWhoAnswer(null)}
+      arrivals={arrivals}
       locale={locale}
       onLocale={setLocaleState}
       badge={badge}
