@@ -1,6 +1,8 @@
 import type { WireBoot, WireRow } from './boot';
 import type { DisplayPrefs } from './displayPrefs';
 import type { PasskeyAssertionWire, PasskeyOptionsWire } from './passkeys';
+import type { Roster } from './members';
+import type { WireSlash } from './slash';
 
 export interface Probe {
   server: string;
@@ -826,6 +828,26 @@ export const localPrefs = {
     call<Record<string, string>>('local_prefs', { kind: 'replace', entries }),
 };
 
+/**
+ * The slash vocabulary and one typed line, classified by the crate that owns both.
+ *
+ * `parse` is the door the Enter key goes through: the words it accepts, the masks
+ * it expands, the grant it names and the sentence a missing argument deserves are
+ * `tazzina_doors::slash`, which reads the same table `command::VERBS` is checked
+ * against. `commands` is what Tab offers, read once at the start and not kept here
+ * by hand — a completion list is a second copy of the vocabulary, and the two
+ * drift.
+ */
+export const slashParse = (args: {
+  line: string;
+  network: number | null;
+  channel: string;
+  nick: string;
+}) => call<WireSlash>('slash', { kind: 'parse', args });
+
+export const slashCommands = () =>
+  call<{ commands: string[]; grants: string[] }>('slash', { kind: 'commands' });
+
 export const e2eDevices = (server: string, token: string, network: string) =>
   call<{ devices: E2eDevice[] }>('e2e', { server, token, network, kind: 'devices' });
 
@@ -1214,7 +1236,13 @@ export const featured = (server: string, token: string, network: string) =>
   call<Featured>('featured', { server, token, network });
 
 export const members = (server: string, token: string, network: string, channel: string) =>
-  call<{ members?: { nick: string; modes?: string[] }[] }>('members', {
+  call<{
+    members?: { nick: string; modes?: string[]; rank?: number }[];
+    // The roster this answer's members were ordered into (`with_roster`): the
+    // cold start reads it before any frame, and the column is grouped from the
+    // first paint.
+    roster?: Roster;
+  }>('members', {
     server,
     token,
     network,

@@ -1,65 +1,39 @@
-import { RANKS } from './live';
-import type { Member } from './types';
+import { DEFAULT_RANKS } from './isupport';
+import type { NamesGroup } from './members';
 
 /**
- * The member list read as NAMES reads it: by rank, then by nick.
+ * The roster narrowed by what the reader typed.
  *
- * A channel's roster is what it is; the question is the order a reader wants it
- * in. The reference client answers with a table sorted by prefix, and so does
- * this — the five prefixes `RANKS` names (founder, admin, op, halfop, voice) and
- * then everybody else, each group in case-insensitive alphabetical order.
- */
-export interface NamesGroup {
-  /** The prefix the group shares, or `''` for plain members. */
-  rank: string;
-  /** One entry per nick, sorted, with no duplicates. */
-  nicks: string[];
-}
-
-/** The rank order plus the unranked tail, as the groups come out. */
-const orderOf = (ranks: readonly string[]) => [...ranks, ''];
-
-export function groupMembers(
-  members: Member[],
-  ranks: readonly string[] = RANKS,
-): NamesGroup[] {
-  const ORDER = orderOf(ranks);
-  const buckets = new Map<string, Set<string>>();
-  for (const member of members) {
-    if (member.nick === '') continue;
-    const rank = ORDER.includes(member.mode) ? member.mode : '';
-    const bucket = buckets.get(rank) ?? new Set<string>();
-    bucket.add(member.nick);
-    buckets.set(rank, bucket);
-  }
-  return ORDER.filter((rank) => buckets.has(rank)).map((rank) => ({
-    rank,
-    nicks: [...(buckets.get(rank) ?? [])].sort((left, right) =>
-      left.toLowerCase().localeCompare(right.toLowerCase()),
-    ),
-  }));
-}
-
-/**
- * The roster narrowed by what was typed.
+ * The grouping is the session's (`crates/tazzina-doors/src/roster.rs`,
+ * `names_groups`): the window arrives with its `NAMES` reading — one heading per rung
+ * of the network's ladder, everybody else last, each group alphabetical and without a
+ * nick twice. What cannot move is this: the query is written in the browser, one
+ * keystroke at a time, and a filter over a list that is already grouped and already
+ * sorted needs no order of its own.
  *
- * A prefix in the query is a prefix in the answer: `@pi` finds the operators
- * whose nick starts with `pi`, which is how a reader thinks about a name they
- * half remember.
+ * A prefix in the query is a prefix in the answer: `@pi` finds the operators whose
+ * nick starts with `pi`, which is how a reader thinks about a name they half
+ * remember. The ladder says which characters are rungs; a network that has not
+ * spoken yet answers [`DEFAULT_RANKS`].
  */
 export function searchMembers(
-  members: Member[],
+  groups: NamesGroup[],
   query: string,
-  ranks: readonly string[] = RANKS,
-): Member[] {
+  ranks: readonly string[] = DEFAULT_RANKS,
+): NamesGroup[] {
   const wanted = query.trim().toLowerCase();
-  if (wanted === '') return members;
-  // A lone prefix is a rank with no name:  asks for every operator.
-  const byRank = wanted.length > 0 && ranks.includes(wanted[0]);
-  const prefix = byRank ? wanted.slice(0, 1) : '';
+  // Nothing typed is the list as it came, not a copy of it.
+  if (wanted === '') return groups;
+  // A lone prefix is a rung with no name: `@` asks for every operator.
+  const byRank = ranks.includes(wanted.slice(0, 1));
+  const rank = byRank ? wanted.slice(0, 1) : '';
   const text = byRank ? wanted.slice(1) : wanted;
-  return members.filter((member) => {
-    if (prefix !== '' && member.mode !== prefix) return false;
-    return member.nick.toLowerCase().includes(text);
-  });
+  return groups
+    .map((group) => ({
+      rank: group.rank,
+      nicks: group.nicks.filter(
+        (nick) => (rank === '' || group.rank === rank) && nick.toLowerCase().includes(text),
+      ),
+    }))
+    .filter((group) => group.nicks.length > 0);
 }

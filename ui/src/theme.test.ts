@@ -5,7 +5,6 @@ import {
   applyTheme,
   initialTheme,
   isTheme,
-  nextTheme,
   themeAttributes,
   themeMeta,
 } from './theme';
@@ -112,19 +111,6 @@ describe('applyTheme', () => {
     applyTheme(root, 'light');
     expect(root.attributes['data-skin']).toBe('classic');
     expect(root.style.colorScheme).toBe('light');
-  });
-});
-
-describe('nextTheme', () => {
-  it('cycles through all six and comes back to the first', () => {
-    const seen: Theme[] = [];
-    let current: Theme = 'dark';
-    for (let step = 0; step < THEMES.length; step += 1) {
-      seen.push(current);
-      current = nextTheme(current);
-    }
-    expect(seen).toEqual(['dark', 'light', 'irssi-dark', 'irssi-light', 'macos-dark', 'macos-light']);
-    expect(current).toBe('dark');
   });
 });
 

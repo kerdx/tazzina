@@ -1,187 +1,182 @@
 import { describe, expect, it } from 'vitest';
-import { actionsFor, bucketOf, groupMembers, rankOf, sortMembers } from './members';
-import type { Member } from './types';
+import { actionsFor, PLAIN, rankOfNick, rosterOf } from './members';
+import type { MenuRow, RankedMember, Roster } from './members';
+import type { GrappaWindow } from './types';
 
-const member = (nick: string, mode = ''): Member => ({ nick, mode });
+/**
+ * The menu rows the session ships (`roster::menu` in
+ * `crates/tazzina-doors/src/roster.rs`), as the window carries them. The numbers are
+ * that module's to pin; what these cases pin is the half that stayed here — the words,
+ * the payloads, and the one comparison each row is drawn through.
+ */
+const MENU: MenuRow[] = [
+  { event: 'op', atMost: 2 },
+  { event: 'deop', atMost: 2 },
+  { event: 'halfop', atMost: 2 },
+  { event: 'dehalfop', atMost: 2 },
+  { event: 'voice', atMost: 3 },
+  { event: 'devoice', atMost: 3 },
+  { event: 'kick', atMost: 3, danger: true },
+  { event: 'ban', atMost: 3, danger: true },
+  { event: 'banhost', atMost: 3, danger: true },
+  { event: 'kickban', atMost: 3, danger: true },
+  { event: 'query' },
+  { event: 'whois' },
+];
 
-describe('member ranking', () => {
-  it('orders owner, admin, oper, halfop, voice, plain', () => {
-    const modes = ['~', '&', '@', '%', '+', ''];
-    expect(modes.map(rankOf)).toEqual([0, 1, 2, 3, 4, 5]);
+const member = (nick: string, mode = '', rank = PLAIN): RankedMember => ({ nick, mode, rank });
+
+const window_ = (over: Partial<GrappaWindow> & { roster?: Roster }): GrappaWindow =>
+  ({
+    id: 'azzurra/#tazzina',
+    name: '#tazzina',
+    network: 'azzurra',
+    networkId: 1,
+    kind: 'channel',
+    topic: '',
+    members: [],
+    unread: 0,
+    mention: false,
+    muted: false,
+    e2e: false,
+    presence: null,
+    lastActivity: '12:00',
+    ...over,
+  }) as GrappaWindow;
+
+const payloadOf = (rows: ReturnType<typeof actionsFor>, event: string) =>
+  rows.find((row) => row.event === event)?.payload;
+
+describe('the menu on a member', () => {
+  it('carries the payload the relay reads, including the ban mask', () => {
+    const rows = actionsFor(MENU, 2, member('pippo', '@', 2), '#tazzina');
+
+    expect(payloadOf(rows, 'op')).toEqual({ channel: '#tazzina', nicks: ['pippo'] });
+    expect(payloadOf(rows, 'kick')).toEqual({ channel: '#tazzina', nick: 'pippo', reason: '' });
+    // The nick mask: what a right-click can build without a host.
+    expect(payloadOf(rows, 'ban')).toEqual({ channel: '#tazzina', mask: 'pippo!*@*' });
+    expect(payloadOf(rows, 'query')).toEqual({ nick: 'pippo' });
+    expect(payloadOf(rows, 'whois')).toEqual({ nick: 'pippo' });
   });
 
-  it('keeps an unknown prefix just above plain members', () => {
-    // bahamut and friends have prefixes this client has never seen; the member
-    // must still be listed, and not above a real oper.
-    expect(rankOf('!')).toBe(4);
-    expect(rankOf('!')).toBeLessThan(rankOf(''));
-    expect(bucketOf('!')).toBe('member');
-  });
-});
-
-describe('sortMembers', () => {
-  it('sorts by rank first, then case-insensitively by nick', () => {
-    const sorted = sortMembers([
-      member('zeta'),
-      member('Bob', '@'),
-      member('alice', '@'),
-      member('nina', '+'),
-      member('Owner', '~'),
-    ]);
-    expect(sorted.map((entry) => entry.nick)).toEqual(['Owner', 'alice', 'Bob', 'nina', 'zeta']);
-  });
-
-  it('does not mutate the array it was given', () => {
-    const input = [member('b'), member('a', '@')];
-    const snapshot = [...input];
-    sortMembers(input);
-    expect(input).toEqual(snapshot);
-  });
-
-  it('is stable for two members with the same nick and rank', () => {
-    const sorted = sortMembers([member('dup', '+'), member('dup', '+')]);
-    expect(sorted).toHaveLength(2);
-  });
-});
-
-describe('groupMembers', () => {
-  it('splits into the three headings a channel has, in order', () => {
-    const groups = groupMembers([
-      member('plain'),
-      member('voiced', '+'),
-      member('oper', '@'),
-      member('halfop', '%'),
-    ]);
-    expect(groups.map((group) => group.label)).toEqual(['Operatori', 'Voice', 'Membri']);
-    expect(groups.map((group) => group.members.map((entry) => entry.nick))).toEqual([
-      ['oper'],
-      ['halfop', 'voiced'],
-      ['plain'],
-    ]);
-  });
-
-  it('omits an empty heading instead of printing an empty section', () => {
-    const groups = groupMembers([member('a'), member('b')]);
-    expect(groups).toHaveLength(1);
-    expect(groups[0].label).toBe('Membri');
-  });
-});
-
-describe('member actions', () => {
-  const events = (target: Member, myMode: string) =>
-    actionsFor(target, myMode, '#tazzina').map((action) => action.event);
-  const withHost = (host: string | null) =>
-    actionsFor(member('pippo'), '@', '#tazzina', host).filter((action) => action.enabled);
-  const usable = (target: Member, myMode: string) =>
-    actionsFor(target, myMode, '#tazzina')
-      .filter((action) => action.enabled)
-      .map((action) => action.event);
-
-  it('lists the same twelve rows for everybody, in the same order', () => {
-    // Fixed shape is the point: the menu cannot grow or lose rows under the
-    // pointer because of a rank.
-    const rows = events(member('pippo'), '@');
-    expect(rows).toEqual([
-      'op',
-      'deop',
-      'halfop',
-      'dehalfop',
-      'voice',
-      'devoice',
+  it('draws the rows in the order the session listed them, with its danger flags', () => {
+    const rows = actionsFor(MENU, 2, member('pippo'), '#tazzina');
+    expect(rows.map((row) => row.event)).toEqual(MENU.map((row) => row.event));
+    expect(rows.filter((row) => row.danger === true).map((row) => row.event)).toEqual([
       'kick',
       'ban',
       'banhost',
       'kickban',
-      'query',
-      'whois',
     ]);
-    expect(events(member('capo', '~'), '')).toEqual(rows);
-  });
-
-  it('lets an oper use every row, the two host ones included', () => {
-    // No row waits for a whois any more: a host is asked for at click time
-    // (`resolve_userhost`), so the menu does not go grey over a fact the client
-    // can fetch.
-    expect(usable(member('pippo'), '@')).toEqual([
-      'op',
-      'deop',
-      'halfop',
-      'dehalfop',
-      'voice',
-      'devoice',
-      'kick',
-      'ban',
-      'banhost',
-      'kickban',
-      'query',
-      'whois',
-    ]);
-  });
-
-  it('stops a halfop at voice, kick, the two bans, query and whois', () => {
-    expect(usable(member('pippo'), '%')).toEqual([
-      'voice',
-      'devoice',
-      'kick',
-      'ban',
-      'banhost',
-      'kickban',
-      'query',
-      'whois',
-    ]);
-  });
-
-  it('leaves a plain member only with the two rows that need no privilege', () => {
-    // A query and a whois are about a person, not about the channel: even a
-    // plain member can ask either.
-    expect(usable(member('pippo'), '')).toEqual(['query', 'whois']);
-    // A halfop cannot reach an oper: the rows are there, the verbs are not.
-    expect(usable(member('capo', '@'), '%')).toEqual(['query', 'whois']);
+    // Every row has words: a key that reached the screen as itself would read
+    // `rail.action.op` in a screenshot.
+    expect(rows.every((row) => row.label !== '' && !row.label.startsWith('rail.'))).toBe(true);
   });
 
   it('asks for the host at click time rather than greying the row over it', () => {
-    // The payload of an unresolved row is the ask: an empty mask, which the app
-    // turns into a `resolve_userhost` and a filled-in `*!*@host`.
-    const withoutHost = withHost(null).map((action) => action.event);
-    expect(withoutHost).toContain('banhost');
-    expect(withoutHost).toContain('kickban');
-    const rows = actionsFor(member('pippo'), '@', '#tazzina', null);
-    const unknown = rows.find((action) => action.event === 'banhost');
-    expect(unknown?.enabled).toBe(true);
-    expect(unknown?.payload.mask).toBe('');
-    expect(unknown?.hint).toBeDefined();
-    expect(rows.find((action) => action.event === 'kickban')?.payload.mask).toBe('');
+    // No whois has answered: the mask is the ask, and the row is usable.
+    const unknown = actionsFor(MENU, 2, member('pippo'), '#tazzina', null);
+    const banhost = unknown.find((row) => row.event === 'banhost');
+    expect(banhost?.enabled).toBe(true);
+    expect(banhost?.payload.mask).toBe('');
+    expect(banhost?.hint).toBeDefined();
+    expect(payloadOf(unknown, 'kickban')).toEqual({
+      channel: '#tazzina',
+      nick: 'pippo',
+      reason: '',
+      mask: '',
+    });
 
-    // A host that is already known — from a whois card or from an earlier ask —
-    // still short-circuits the ask, and the mask is the one that was built.
-    const known = withHost('host.example');
-    expect(known.map((action) => action.event)).toContain('banhost');
-    const mask = known.find((action) => action.event === 'banhost')?.payload.mask;
-    expect(mask).toBe('*!*@host.example');
-    const kickban = known.find((action) => action.event === 'kickban');
-    expect(kickban?.payload).toEqual({
+    // A host already known — from a whois card or an earlier ask — short-circuits it.
+    const known = actionsFor(MENU, 2, member('pippo'), '#tazzina', 'host.example');
+    expect(payloadOf(known, 'banhost')).toEqual({
+      channel: '#tazzina',
+      mask: '*!*@host.example',
+    });
+    expect(payloadOf(known, 'kickban')).toEqual({
       channel: '#tazzina',
       nick: 'pippo',
       reason: '',
       mask: '*!*@host.example',
     });
+    expect(known.find((row) => row.event === 'banhost')?.hint).toBeUndefined();
   });
 
-  it('always offers a whois, whatever your rank', () => {
-    expect(actionsFor(member('pippo'), '', '#tazzina').find((a) => a.event === 'whois')?.enabled).toBe(
-      true,
-    );
+  it('greys the rows a rank does not reach, and never drops one', () => {
+    const usable = (mine: number, theirs: number) =>
+      actionsFor(MENU, mine, member('pippo', '', theirs), '#tazzina')
+        .filter((row) => row.enabled)
+        .map((row) => row.event);
+
+    // A plain member keeps the two rows that need no channel privilege.
+    expect(usable(PLAIN, PLAIN)).toEqual(['query', 'whois']);
+    // A half-op voices, kicks and bans, and stops there.
+    expect(usable(3, PLAIN)).toEqual([
+      'voice',
+      'devoice',
+      'kick',
+      'ban',
+      'banhost',
+      'kickban',
+      'query',
+      'whois',
+    ]);
+    // And cannot reach an oper: the rows are there, the verbs are not.
+    expect(usable(3, 2)).toEqual(['query', 'whois']);
+    expect(actionsFor(MENU, 3, member('pippo', '@', 2), '#tazzina')).toHaveLength(12);
   });
 
-  it('carries the payload the relay reads, including the ban mask', () => {
-    const actions = actionsFor(member('pippo'), '@', '#tazzina');
-    const ban = actions.find((action) => action.event === 'ban');
-    expect(ban?.payload).toEqual({ channel: '#tazzina', mask: 'pippo!*@*' });
-    expect(ban?.danger).toBe(true);
-    const kick = actions.find((action) => action.event === 'kick');
-    expect(kick?.payload).toEqual({ channel: '#tazzina', nick: 'pippo', reason: '' });
-    expect(kick?.danger).toBe(true);
-    const op = actions.find((action) => action.event === 'op');
-    expect(op?.payload).toEqual({ channel: '#tazzina', nicks: ['pippo'] });
+  it('sends nothing for an event it has no words or payload for', () => {
+    // A row from a newer session than this build: drawing it would put somebody
+    // else's sentence on a verb this client cannot spell.
+    expect(actionsFor([{ event: 'shun' }], 0, member('pippo'), '#tazzina')).toEqual([]);
+  });
+});
+
+describe('rosterOf', () => {
+  const delivered: Roster = {
+    groups: [{ bucket: 'staff', from: 0, to: 2 }],
+    names: [{ rank: '@', nicks: ['alfa', 'bob'] }],
+    menu: MENU,
+  };
+
+  it('answers the roster the session put on the window', () => {
+    const window = window_({
+      members: [member('alfa', '@', 2), member('bob', '@', 2)],
+      roster: delivered,
+    });
+    expect(rosterOf(window)?.groups).toEqual([{ bucket: 'staff', from: 0, to: 2 }]);
+    expect(rankOfNick(window, 'bob')).toBe(2);
+    expect(rankOfNick(window, 'nobody')).toBe(PLAIN);
+  });
+
+  it('refuses a roster that no longer describes the members beside it', () => {
+    // The webview writes `members` too (the REST read at cold start, a `/names`
+    // answer): those rows carry no rung and no order, so the spans beside them name
+    // other people. Refused whole, rather than drawn one heading off.
+    const rewritten = window_({
+      members: [{ nick: 'alfa', mode: '' }, { nick: 'bob', mode: '' }],
+      roster: delivered,
+    });
+    expect(rosterOf(rewritten)).toBeNull();
+
+    const shorter = window_({
+      members: [member('alfa', '@', 2)],
+      roster: delivered,
+    });
+    expect(rosterOf(shorter)).toBeNull();
+
+    // And a window the session never decorated has nothing to answer.
+    expect(rosterOf(window_({ members: [member('alfa', '@', 2)] }))).toBeNull();
+  });
+
+  it('tolerates a row the session could not place, parked after the spans', () => {
+    // A member the wire sent with no nick at all has no rung and no heading; it is
+    // kept at the end of the list, and the headings still describe the rows above.
+    const window = window_({
+      members: [member('alfa', '@', 2), member('bob', '@', 2), { nick: '', mode: '' }],
+      roster: delivered,
+    });
+    expect(rosterOf(window)?.groups).toEqual([{ bucket: 'staff', from: 0, to: 2 }]);
   });
 });

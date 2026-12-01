@@ -560,6 +560,62 @@ impl Command {
     }
 }
 
+/// Every event [`from_json`] answers, one word each — the vocabulary a control
+/// line may name, and nothing else.
+///
+/// It exists because the wire's verbs were being written down in three places:
+/// this decoder, the shells that accept a control line, and the webview's slash
+/// parser. The first two were already this match; the third is now
+/// `tazzina_doors::slash`, which reads its consent from this list instead of
+/// keeping a copy.
+///
+/// A `match` on `&str` is not exhaustiveness-checked against a list, so the
+/// agreement is pinned by the test at the end of this file, in both directions,
+/// and by the guard in `from_json`: a word outside the list is refused before
+/// the match runs, so the list — not the arms — is what a client is allowed to
+/// say.
+pub const VERBS: &[&str] = &[
+    // The six grants. `halfop`/`dehalfop` are here under the name a human types
+    // even though the upstream verb for them is `mode`: the guard is about
+    // vocabulary, and what each word builds is the match's business.
+    "op",
+    "deop",
+    "halfop",
+    "dehalfop",
+    "voice",
+    "devoice",
+    // The channel verbs.
+    "kick",
+    "ban",
+    "unban",
+    "mode",
+    "topic",
+    "banlist",
+    // The person questions.
+    "whois",
+    "whowas",
+    "umode",
+    "who",
+    "names",
+    // The session and the network.
+    "recover",
+    "oper",
+    "lusers",
+    "away",
+    "open_query_window",
+    "close_query_window",
+    // The read-only server queries.
+    "info",
+    "version",
+    "motd",
+    "admin",
+    "links",
+    // The two verbs about the socket itself: no network, and the only ones a
+    // client may send before `/boot` has answered.
+    "visibility",
+    "client_closing",
+];
+
 /// One control line from a user interface, decoded into the verb it names.
 ///
 /// The shape is the one the dev shell's relay and the Tauri shell both accept,
@@ -578,6 +634,11 @@ pub fn from_json(value: &Value) -> Option<Command> {
         return None;
     }
     let event = value.get("event")?.as_str()?;
+    // [`VERBS`] is the authority, and it is read here rather than trusted to the
+    // arms below: a word it does not name is not this client's to say.
+    if !VERBS.contains(&event) {
+        return None;
+    }
     let payload = value.get("payload")?;
     // The two verbs about the socket itself carry **no** network: they ride the
     // user topic because they are about this tab, and they are therefore the
@@ -1270,6 +1331,65 @@ mod tests {
         assert_eq!(from_json(&opless), None);
         let not_a_verb = json!({"type": "frame", "event": "op", "network": 1, "payload": {}});
         assert_eq!(from_json(&not_a_verb), None);
+    }
+
+    /// The vocabulary and the match are one fact, and rustc cannot see it: a
+    /// `match` on `&str` is not exhaustiveness-checked against a list. So this
+    /// reads the file it is in — the trick `src-tauri` already uses for its own
+    /// snake_case rule — and pins both directions:
+    ///
+    /// - a word in [`VERBS`] with no arm is a verb this client claims and cannot
+    ///   build: the guard in `from_json` refuses it before the match, so a line
+    ///   the relay accepts would leave as nothing;
+    /// - an arm whose word is not in [`VERBS`] is dead code for the same reason,
+    ///   and would read as a verb this client supports.
+    #[test]
+    fn the_verb_list_is_the_match_it_names() {
+        let source = include_str!("command.rs");
+        let start = source.find("pub fn from_json(").expect("the decoder is in this file");
+        let end = source.find("fn wire_token").expect("the token rule follows the decoder");
+
+        // An arm head is quoted words and pipes only: `"kick" => …`,
+        // `"op" | "deop" => …`. Everything else to the left of a `=>` in that
+        // region — a closure's `|key: &str|`, the `_` catch-all, a comment — has
+        // a character outside that alphabet and is skipped.
+        let mut named: Vec<&str> = Vec::new();
+        for line in source[start..end].lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            let Some((head, _)) = trimmed.split_once("=>") else {
+                continue;
+            };
+            let words: Vec<&str> = head
+                .trim()
+                .split('|')
+                .map(str::trim)
+                .filter_map(|piece| {
+                    piece
+                        .strip_prefix('"')
+                        .and_then(|rest| rest.strip_suffix('"'))
+                        .filter(|word| {
+                            !word.is_empty()
+                                && word.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                        })
+                })
+                .collect();
+            if !words.is_empty() && head.contains('"') {
+                named.extend(words);
+            }
+        }
+
+        let mut claimed: Vec<&str> = named.clone();
+        let mut listed: Vec<&str> = VERBS.to_vec();
+        claimed.sort_unstable();
+        listed.sort_unstable();
+        // A decoder that grew an arm this test could not read would make both
+        // lists short together, so the count is pinned first: 30 is what the
+        // match answers today, and a change there is meant to be looked at.
+        assert_eq!(claimed.len(), listed.len(), "arms named: {claimed:?}");
+        assert_eq!(claimed, listed);
     }
 
     #[test]

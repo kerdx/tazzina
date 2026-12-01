@@ -1,104 +1,50 @@
 /**
- * The theme editor's model, pure: a draft in, the server's canonical payload out.
+ * The theme editor's state, and the reads of what the door decorates onto an answer.
  *
- * The hard part is not painting, it is that `POST /themes` and `PATCH /themes/:id`
- * take the **whole** token model or nothing. `Grappa.Themes.TokenModel.sanitize/1`
- * collects-or-bails over the frozen 27 colour keys, refuses a family outside the
- * eight-family allowlist, and reads `background` for an always-required `opacity`
- * plus at most one of `image_id`/`builtin` and a `size` of `cover`/`repeat`. A
- * payload missing one hex is a `422 validation_failed` with no hint about which
- * key, so the client is the one that has to know all 27 — and saying which one is
- * missing here is the difference between a bug report and a click.
+ * The model itself — the 27 colour keys with the default under each, the eight
+ * families, the two sizes, and the three checks `Grappa.Themes.TokenModel.sanitize/1`
+ * makes — is `crates/tazzina-doors/src/theme_model.rs`. Nothing here knows a palette,
+ * a default or a hex: it knows the *shape* of the three things that module sends.
+ *
+ * They arrive the way a row's runs do (`with_mirc`): the answer a theme screen opens
+ * on carries `model` — the closed vocabulary — and every owned row carries `draft`
+ * (the form's starting state, so opening a theme is a read and not a parsing job) and
+ * `variables` (the projection onto this shell's tokens, which `serverTheme.ts` writes
+ * onto the root). A row that is not decorated is not guessed at: the reader answers
+ * null and the screen says so, because a form opened on the wrong palette would save
+ * it back.
+ *
+ * What is left in the webview is the form's own state, the DOM writes, and the
+ * turning of a refusal *code* into a sentence in the reader's language.
  */
 
-/** The 27 colour tokens, in the server's own order (`TokenModel.color_keys/0`). */
-export const COLOR_KEYS = [
-  'bg',
-  'bg_alt',
-  'fg',
-  'accent',
-  'muted',
-  'border',
-  'mention',
-  'mode_op',
-  'mode_halfop',
-  'mode_voiced',
-  'mode_plain',
-  'nick_0',
-  'nick_1',
-  'nick_2',
-  'nick_3',
-  'nick_4',
-  'nick_5',
-  'nick_6',
-  'nick_7',
-  'nick_8',
-  'nick_9',
-  'nick_10',
-  'nick_11',
-  'nick_12',
-  'nick_13',
-  'nick_14',
-  'nick_15',
-] as const;
+/** One colour token: the key the server stores it under, and the default hex. */
+export interface ThemeColorToken {
+  key: string;
+  /** A bare `#rrggbb`, the server's own spelling. */
+  default: string;
+}
 
-export type ColorKey = (typeof COLOR_KEYS)[number];
-
-/** The closed font-family allowlist (`TokenModel.font_families/0`). */
-export const FONT_FAMILIES = [
-  'mono-default',
-  'jetbrains-mono',
-  'fira-code',
-  'iosevka',
-  'hack',
-  'cascadia-code',
-  'source-code-pro',
-  'ibm-plex-mono',
-] as const;
-
-export type FontFamily = (typeof FONT_FAMILIES)[number];
-
-/** `cover`/`repeat` — the two sizing modes the server stores. */
-export const SIZE_MODES = ['cover', 'repeat'] as const;
-
-/** The irssi-dark palette the server itself defaults to, so a new theme starts valid. */
-export const DEFAULT_COLORS: Record<ColorKey, string> = {
-  bg: '#0a0a0a',
-  bg_alt: '#111111',
-  fg: '#e0e0e0',
-  accent: '#5fafd7',
-  muted: '#707070',
-  border: '#1f1f1f',
-  mention: '#2a1f00',
-  mode_op: '#d77070',
-  mode_halfop: '#d7af5f',
-  mode_voiced: '#70d770',
-  mode_plain: '#e0e0e0',
-  nick_0: '#ff8c8c',
-  nick_1: '#ffb060',
-  nick_2: '#ffd060',
-  nick_3: '#d8e060',
-  nick_4: '#90d870',
-  nick_5: '#60d8a8',
-  nick_6: '#60d8d8',
-  nick_7: '#60b8e8',
-  nick_8: '#88a8ff',
-  nick_9: '#b890ff',
-  nick_10: '#e088e0',
-  nick_11: '#ff90c0',
-  nick_12: '#e0a888',
-  nick_13: '#c0c0c0',
-  nick_14: '#a0e8b8',
-  nick_15: '#f0d090',
-};
+/** The closed vocabulary, as the door hands it over. */
+export interface ThemeModel {
+  /** The 27 keys, in the server's own order. */
+  colors: ThemeColorToken[];
+  /** The eight-family allowlist. */
+  families: string[];
+  /** `cover` and `repeat`. */
+  sizes: string[];
+  /** The draft a new theme opens on: the server's palette, so the first save is valid. */
+  emptyDraft: ThemeDraft;
+}
 
 export interface ThemeBackgroundDraft {
   /** 0…1, the one field the server always requires. */
   opacity: number;
-  size: (typeof SIZE_MODES)[number];
+  /** One of the model's `sizes`. */
+  size: string;
   /** A slug from `POST /themes/background`, or null. */
   imageId: string | null;
-  /** A key from `GET /themes/backgrounds`, or null. Never both, never neither's pair. */
+  /** A key from `GET /themes/backgrounds`, or null. Never both. */
   builtin: string | null;
 }
 
@@ -106,128 +52,118 @@ export interface ThemeDraft {
   /** The id of an owned theme when this is an edit, null when it is a new one. */
   id: number | null;
   name: string;
-  colors: Record<ColorKey, string>;
-  fontFamily: FontFamily;
+  /** All 27 keys, in the server's spelling, as the model sent them. */
+  colors: Record<string, string>;
+  fontFamily: string;
   background: ThemeBackgroundDraft;
 }
 
-/** A new theme: the server's own palette, so the first save cannot be refused. */
-export function emptyDraft(): ThemeDraft {
+/**
+ * What a refused write meant, read from the code the door answers with.
+ *
+ * The server's own refusal is a `422 validation_failed` with no field in it, so the
+ * door names the field (`theme_model::Problem::code`) and this is the translation
+ * table: the reason stays Rust's, the words stay the catalogue's.
+ */
+export type Refusal =
+  | { kind: 'name' }
+  | { kind: 'color'; key: string }
+  | { kind: 'family' }
+  | { kind: 'refused' }
+  | { kind: 'failed'; detail: string };
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+}
+
+function stringsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
+function stringsOnly(value: unknown): Record<string, string> {
+  const source = record(value);
+  if (source === null) return {};
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(source)) {
+    if (typeof entry === 'string') out[key] = entry;
+  }
+  return out;
+}
+
+function draftOfRecord(value: unknown): ThemeDraft | null {
+  const source = record(value);
+  if (source === null) return null;
+  const colors = stringsOnly(source.colors);
+  const background = record(source.background);
+  if (background === null || Object.keys(colors).length === 0) return null;
+  if (typeof source.fontFamily !== 'string') return null;
   return {
-    id: null,
-    name: '',
-    colors: { ...DEFAULT_COLORS },
-    fontFamily: 'mono-default',
-    background: { opacity: 0.5, size: 'cover', imageId: null, builtin: null },
+    id: typeof source.id === 'number' ? source.id : null,
+    name: typeof source.name === 'string' ? source.name : '',
+    colors,
+    fontFamily: source.fontFamily,
+    background: {
+      opacity: typeof background.opacity === 'number' ? background.opacity : 1,
+      size: typeof background.size === 'string' ? background.size : 'cover',
+      imageId: typeof background.imageId === 'string' ? background.imageId : null,
+      builtin: typeof background.builtin === 'string' ? background.builtin : null,
+    },
   };
 }
 
 /**
- * An owned theme, back into a draft.
+ * The vocabulary, or null for an answer the door did not decorate.
  *
- * The wire payload is `unknown` by design (the UI carries what the server sent), so
- * every field is read defensively: a key the server grows is carried in `payloadOf`
- * round-trip only if it is one of the 27, and anything unreadable falls back to the
- * default palette rather than blanking the form.
+ * A partial model counts as none: half a palette on screen is worse than a sentence
+ * saying the model did not arrive.
  */
-export function draftFromSlot(slot: {
-  id: number;
-  name: string;
-  payload?: unknown;
-}): ThemeDraft {
-  const draft = emptyDraft();
-  draft.id = slot.id;
-  draft.name = slot.name;
-  const payload = (slot.payload ?? {}) as {
-    colors?: Record<string, unknown>;
-    font_family?: string;
-    background?: { opacity?: unknown; size?: unknown; image_id?: unknown; builtin?: unknown };
-  };
-  for (const key of COLOR_KEYS) {
-    const value = payload.colors?.[key];
-    if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) {
-      draft.colors[key] = value.toLowerCase();
+export function modelOf(answer: unknown): ThemeModel | null {
+  const model = record(record(answer)?.model);
+  if (model === null) return null;
+  const colors: ThemeColorToken[] = [];
+  for (const entry of Array.isArray(model.colors) ? model.colors : []) {
+    const token = record(entry);
+    if (typeof token?.key === 'string' && typeof token.default === 'string') {
+      colors.push({ key: token.key, default: token.default });
     }
   }
-  if (FONT_FAMILIES.includes(payload.font_family as FontFamily)) {
-    draft.fontFamily = payload.font_family as FontFamily;
-  }
-  const background = payload.background ?? {};
-  if (typeof background.opacity === 'number') {
-    draft.background.opacity = Math.min(1, Math.max(0, background.opacity));
-  }
-  if (SIZE_MODES.includes(background.size as (typeof SIZE_MODES)[number])) {
-    draft.background.size = background.size as (typeof SIZE_MODES)[number];
-  }
-  if (typeof background.image_id === 'string') draft.background.imageId = background.image_id;
-  if (typeof background.builtin === 'string') draft.background.builtin = background.builtin;
-  return draft;
-}
-
-/** `#abc` → `#aabbcc`, lowercased: what the server stores, so what the form shows. */
-export function expandHex(value: string): string | null {
-  const short = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(value.trim());
-  if (short !== null) {
-    const [, r, g, b] = short;
-    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
-  }
-  const long = /^#[0-9a-fA-F]{6}$/.test(value.trim());
-  return long ? value.trim().toLowerCase() : null;
+  const families = stringsOf(model.families);
+  const sizes = stringsOf(model.sizes);
+  const emptyDraft = draftOfRecord(model.emptyDraft);
+  if (colors.length === 0 || families.length === 0 || sizes.length === 0) return null;
+  if (emptyDraft === null) return null;
+  return { colors, families, sizes, emptyDraft };
 }
 
 /**
- * The keys whose colour is not a usable hex, in the server's order.
+ * The form's starting state for an owned row, or null when the row carries none.
  *
- * Returned rather than boolean because «unaPalette non valida» is not an answer a
- * reader can act on: the form marks the fields and names the first one.
+ * Null is not «an empty theme»: a row the door did not decorate must not open on the
+ * default palette, or saving it would overwrite colours nobody chose.
  */
-export function invalidColors(draft: ThemeDraft): ColorKey[] {
-  return COLOR_KEYS.filter((key) => expandHex(draft.colors[key]) === null);
+export function draftOf(slot: unknown): ThemeDraft | null {
+  return draftOfRecord(record(slot)?.draft);
 }
 
-/** The name is required by the changeset and is not trimmed by the server. */
-export function nameProblem(draft: ThemeDraft): boolean {
-  return draft.name.trim().length === 0;
-}
-
-/**
- * The canonical payload: the three keys the server's `sanitize/1` demands, with
- * nothing else — an unknown key would be dropped there anyway, and sending it
- * would suggest it travelled.
- *
- * `image_id` and `builtin` are mutually exclusive: a background is either an
- * upload or a catalogue entry, and sending both is `invalid_theme`.
- */
-export function payloadOf(draft: ThemeDraft): {
-  colors: Record<string, string>;
-  font_family: string;
-  background: { opacity: number; size: string; image_id?: string; builtin?: string };
-} {
-  const colors: Record<string, string> = {};
-  for (const key of COLOR_KEYS) {
-    colors[key] = expandHex(draft.colors[key]) ?? draft.colors[key];
-  }
-  const background: { opacity: number; size: string; image_id?: string; builtin?: string } = {
-    opacity: Math.min(1, Math.max(0, draft.background.opacity)),
-    size: draft.background.size,
-  };
-  if (draft.background.imageId !== null) background.image_id = draft.background.imageId;
-  else if (draft.background.builtin !== null) background.builtin = draft.background.builtin;
-  return { colors, font_family: draft.fontFamily, background };
-}
-
-/**
- * What `GET /themes/backgrounds` answers, read for its keys.
- *
- * The images themselves live behind whatever fronts grappa and this client does
- * not resolve them; the key is what `background.builtin` stores, so the picker can
- * offer the catalogue without pretending to draw it.
- */
+/** The catalogue's keys, as the door read them off `GET /themes/backgrounds`. */
 export function builtinKeysOf(answer: unknown): string[] {
-  const list = (answer as { backgrounds?: unknown })?.backgrounds;
-  if (!Array.isArray(list)) return [];
-  return list
-    .map((entry) => (entry as { key?: unknown; id?: unknown }))
-    .map((entry) => (typeof entry.key === 'string' ? entry.key : entry.id))
-    .filter((key): key is string => typeof key === 'string');
+  return stringsOf(record(answer)?.builtinKeys);
+}
+
+/**
+ * The reason a write was refused, from the sentence the transport carried.
+ *
+ * The door answers a bare code (`name_missing`, `invalid_color:bg`,
+ * `invalid_font_family`) where it refused before asking; the server's own answer is
+ * a `422 validation_failed`, which is about a field but does not say which.
+ */
+export function refusalOf(cause: unknown): Refusal {
+  const code = cause instanceof Error ? cause.message : String(cause);
+  if (code.includes('name_missing')) return { kind: 'name' };
+  const color = /invalid_color:([a-z0-9_]+)/.exec(code);
+  if (color !== null) return { kind: 'color', key: color[1] };
+  if (code.includes('invalid_font_family')) return { kind: 'family' };
+  if (code.includes('validation_failed')) return { kind: 'refused' };
+  return { kind: 'failed', detail: code };
 }

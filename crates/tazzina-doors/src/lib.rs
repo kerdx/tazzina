@@ -18,6 +18,10 @@ use tazzina_core::rest::{Cursor, Login, LoginStep, Rest, RestError};
 use tazzina_core::wire::Subject;
 use url::Url;
 
+pub mod roster;
+pub mod slash;
+pub mod theme_model;
+
 /// A door's refusal: the sentence the reader sees, and the status the dev shell
 /// answers with. The Tauri transport has no statuses and uses the sentence
 /// alone; the HTTP one would otherwise have to guess, and a guess turns «your
@@ -201,9 +205,16 @@ pub async fn archive(server: &str, token: &str, network: &str) -> Answer {
 /// socket then keeps honest.
 pub async fn members(server: &str, token: &str, network: &str, channel: &str) -> Answer {
     let rest = client(server)?.with_token(token);
-    rest.members(network, channel)
+    let answer = rest
+        .members(network, channel)
         .await
-        .map_err(|error| Refusal::rest(&error))
+        .map_err(|error| Refusal::rest(&error))?;
+    // This answer is a window's roster without the window: the cold start reads
+    // it before any frame has arrived, and the column must already be ordered
+    // and grouped. `with_roster` walks windows by their `id`, so one is lent for
+    // the walk and taken back after it — the alternative is a second walker with
+    // the same rules, which is the duplication this crate exists to end.
+    Ok(borrowed_window(answer, roster::with_roster))
 }
 
 /// The account's own credential surfaces, one door.
@@ -559,6 +570,24 @@ pub async fn read_cursor(server: &str, token: &str, network: &str, channel: &str
 
 /// `POST …/messages`. The echo comes back here *and* on the channel topic; the
 /// socket is the authority on what the channel shows.
+/// One typed line and the vocabulary Tab offers, from the crate that owns both.
+///
+/// `parse` answers what Enter should do; `commands` answers what Tab should
+/// offer. They read the same table (`slash::WORDS`), so completion cannot name a
+/// word the parser refuses — the divergence the webview used to keep by hand.
+pub async fn slash(kind: &str, args: Value) -> Answer {
+    match kind {
+        "parse" => Ok(slash::parse_json(&args)),
+        "commands" => Ok(json!({
+            "commands": slash::commands(),
+            "grants": slash::grants(),
+        })),
+        other => Err(Refusal::blunt(format!(
+            "unknown slash kind `{other}`: parse or commands"
+        ))),
+    }
+}
+
 pub async fn send(server: &str, token: &str, network: &str, channel: &str, body: &str) -> Answer {
     let rest = client(server)?.with_token(token);
     let row = rest
@@ -1146,9 +1175,11 @@ pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, da
     let rest = client(server)?.with_token(token);
     match kind {
         "list" => serde_json::to_value(rest.themes().await.map_err(|error| Refusal::rest(&error))?)
-            .map_err(|error| Refusal::blunt(error.to_string())),
+            .map_err(|error| Refusal::blunt(error.to_string()))
+            .map(theme_model::with_theme_model),
         "active" => serde_json::to_value(rest.me_theme().await.map_err(|error| Refusal::rest(&error))?)
-            .map_err(|error| Refusal::blunt(error.to_string())),
+            .map_err(|error| Refusal::blunt(error.to_string()))
+            .map(theme_model::with_theme_model),
         "apply" => {
             let light = light.ok_or_else(|| Refusal::blunt("applying a theme needs a `light` id"))?;
             serde_json::to_value(
@@ -1160,7 +1191,9 @@ pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, da
         }
         "mine" => {
             let answer = rest.my_themes().await.map_err(|error| Refusal::rest(&error))?;
-            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+            serde_json::to_value(answer)
+                .map_err(|error| Refusal::blunt(error.to_string()))
+                .map(theme_model::with_theme_model)
         }
         "copy" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("copying a theme needs an `id`"))?;
@@ -1168,7 +1201,9 @@ pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, da
                 .theme_copy(wanted)
                 .await
                 .map_err(|error| Refusal::rest(&error))?;
-            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+            serde_json::to_value(answer)
+                .map_err(|error| Refusal::blunt(error.to_string()))
+                .map(theme_model::with_theme_model)
         }
         "publish" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("publishing a theme needs an `id`"))?;
@@ -1197,25 +1232,36 @@ pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, da
         "create" => {
             let wanted = name.ok_or_else(|| Refusal::blunt("creating a theme needs a `name`"))?;
             let tokens = payload.ok_or_else(|| Refusal::blunt("creating a theme needs a `payload`"))?;
+            // The server takes the whole token model or none, and answers its
+            // refusal with a 422 that names no field: the check is here so the
+            // reader is told which one.
+            let tokens = theme_model::sanitize(wanted, &tokens)
+                .map_err(|problem| Refusal::blunt(problem.code()))?;
             let answer = rest
                 .theme_create(wanted, tokens)
                 .await
                 .map_err(|error| Refusal::rest(&error))?;
-            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+            serde_json::to_value(answer)
+                .map_err(|error| Refusal::blunt(error.to_string()))
+                .map(theme_model::with_theme_model)
         }
         "update" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("updating a theme needs an `id`"))?;
             let renamed = name.ok_or_else(|| Refusal::blunt("updating a theme needs a `name`"))?;
             let tokens = payload.ok_or_else(|| Refusal::blunt("updating a theme needs a `payload`"))?;
+            let tokens = theme_model::sanitize(renamed, &tokens)
+                .map_err(|problem| Refusal::blunt(problem.code()))?;
             let answer = rest
                 .theme_update(wanted, renamed, tokens)
                 .await
                 .map_err(|error| Refusal::rest(&error))?;
-            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+            serde_json::to_value(answer)
+                .map_err(|error| Refusal::blunt(error.to_string()))
+                .map(theme_model::with_theme_model)
         }
         "backgrounds" => {
             let answer = rest.theme_backgrounds().await.map_err(|error| Refusal::rest(&error))?;
-            Ok(answer)
+            Ok(theme_model::with_theme_model(answer))
         }
         "background_url" => {
             let address = url.ok_or_else(|| Refusal::blunt("re-hosting a background needs a `url`"))?;
@@ -1245,6 +1291,32 @@ pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, da
 /// The seam is here because both shells hand rows through this crate: the boot
 /// door below, and the `applied` value each socket loop forwards. A row is an
 /// object with a `kind` and a `body`; nothing else in the wire has that pair.
+/// Every frame a shell hands to a screen, dressed once: rows resolved (`mirc`),
+/// the 005 read, and the roster ordered and grouped.
+///
+/// The two walks are chained here and not left to each transport, so a shell
+/// cannot dress a frame with one and forget the other.
+pub fn dress(value: Value) -> Value {
+    roster::with_roster(with_mirc(value))
+}
+
+/// Lends an `id` to an answer that is a window's contents without the window, so
+/// a window-walking seam can visit it, and takes the loan back.
+fn borrowed_window(answer: Value, walk: impl FnOnce(Value) -> Value) -> Value {
+    let Value::Object(mut map) = answer else {
+        return answer;
+    };
+    if map.contains_key("id") {
+        return walk(Value::Object(map));
+    }
+    map.insert("id".to_string(), json!(0));
+    let mut walked = walk(Value::Object(map));
+    if let Value::Object(inner) = &mut walked {
+        inner.remove("id");
+    }
+    walked
+}
+
 pub fn with_mirc(value: Value) -> Value {
     match value {
         Value::Object(mut map) => {

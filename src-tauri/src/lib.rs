@@ -676,6 +676,16 @@ async fn local_prefs(kind: String, entries: Option<Value>) -> Result<Value, Stri
         .map_err(|refusal| refusal.message)
 }
 
+/// One typed line, classified by the crate that owns the vocabulary: `parse`
+/// for Enter, `commands` for Tab. Nothing here can fail — a line the parser does
+/// not understand is a notice, not a refusal.
+#[tauri::command(rename_all = "snake_case")]
+async fn slash(kind: String, args: Option<Value>) -> Result<Value, String> {
+    tazzina_doors::slash(&kind, args.unwrap_or(Value::Null))
+        .await
+        .map_err(|refusal| refusal.message)
+}
+
 
 /// The E2E **engine** door: what arrived, folded into rows a screen can draw.
 ///
@@ -971,7 +981,7 @@ fn folded_line(live: &mut tazzina_core::live::Live, frame: Frame) -> String {
     let applied = live.apply(&frame.topic, &frame.payload);
     // The rows a frame folds travel already resolved: the runs and the plain text
     // are computed here, so the webview draws attributes instead of parsing codes.
-    let applied = tazzina_doors::with_mirc(json!(applied));
+    let applied = tazzina_doors::dress(json!(applied));
     json!({
         "type": "applied",
         "topic": frame.topic,
@@ -1554,6 +1564,7 @@ pub fn run() {
             e2e_requests,
             e2e_engine,
             local_prefs,
+            slash,
             notify_list,
             notify_add,
             notify_remove,
@@ -1643,7 +1654,7 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 62, "the handler list changed size");
+        assert_eq!(commands.len(), 63, "the handler list changed size");
     }
 
     /// The other side of the same gate as `links.ts`: a message is somebody

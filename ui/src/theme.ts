@@ -1,5 +1,5 @@
 /**
- * Theme identity: four palettes, two axes.
+ * Theme identity: six palettes, two axes.
  *
  * `scheme` decides light or dark; `skin` decides the grammar — `classic` is the
  * flat Telegram one, `macos` the vibrant one with materials and glass. The id is
@@ -9,6 +9,13 @@
  * Pure by design: no `document` here, so the mapping is testable without a DOM
  * and the only place that writes to the document is `applyTheme`, which takes the
  * root as an argument.
+ *
+ * This catalogue stays in the webview, unlike the token vocabulary a *server* theme
+ * carries (that one is `crates/tazzina-doors/src/theme_model.rs`). The six ids are
+ * the keys of the palette blocks in `tokens.css` and `theme.css` — what a browser
+ * knows, which stylesheets it ships — and `initialTheme` reads them before the first
+ * paint, out of `localStorage` and `prefers-color-scheme`. A value that had to come
+ * from a door answer would arrive after the first frame, and the palette would flash.
  */
 
 import type { Key } from './i18n';
@@ -106,9 +113,4 @@ export function applyTheme(root: ThemeRoot, id: Theme): void {
   // Native widgets — scrollbars, form controls, the caret — follow this, not our
   // tokens. Without it a dark theme still gets a white `<input>` on Linux.
   root.style.colorScheme = themeMeta(id).scheme;
-}
-
-export function nextTheme(id: Theme): Theme {
-  const index = THEMES.findIndex((theme) => theme.id === id);
-  return THEMES[(index + 1) % THEMES.length].id;
 }

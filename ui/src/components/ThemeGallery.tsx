@@ -11,7 +11,7 @@ import {
   themes,
 } from '../api';
 import type { ActiveTheme, ThemeSlot } from '../api';
-import { applyServerTheme, setThemeColors } from '../serverTheme';
+import { applyServerTheme, variablesOf } from '../serverTheme';
 import { ThemeEditor } from './ThemeEditor';
 import type { Key } from '../i18n';
 import './network.css';
@@ -26,11 +26,12 @@ interface Props {
 /**
  * The themes grappa keeps for the account.
  *
- * Two axes, two sources: this shell's own palettes live in the preferences document (`storage.ts`) and are
- * pure CSS blocks (`theme.ts`), while a theme from the gallery is a **closed
- * token vocabulary** the server stores and every client of this account reads
- * (`ThemeSlot.payload`). Choosing one writes `PUT /me/theme` — the pair, per
- * scheme — and the projection onto this shell's tokens is `serverTheme.ts`.
+ * Two axes, two sources: this shell's own palettes live in the preferences document
+ * (`storage.ts`) and are pure CSS blocks (`theme.ts`), while a theme from the gallery
+ * is a **closed token vocabulary** the server stores and every client of this account
+ * reads (`ThemeSlot.payload`). Choosing one writes `PUT /me/theme` — the pair, per
+ * scheme — and the projection onto this shell's tokens arrives with the row
+ * (`variables`), resolved by `crates/tazzina-doors/src/theme_model.rs`.
  *
  * «Nessuna» is a real choice and the only way back: the palette block is what
  * shows when no theme is applied, and clearing the inline properties restores it
@@ -50,13 +51,10 @@ export function ThemeGallery({ server, token, scheme }: Props) {
   const fallback = scheme === 'dark' ? active.light : active.dark;
   const current = shown ?? fallback ?? null;
 
+  // The projection onto this shell's tokens is resolved by the door
+  // (`theme_model::with_theme_model`) and rides on the row: this writes it.
   const paint = useCallback((slot: ThemeSlot | null) => {
-    const colors =
-      slot?.payload && typeof slot.payload.colors === 'object' && slot.payload.colors !== null
-        ? (slot.payload.colors as Record<string, unknown>)
-        : null;
-    setThemeColors(colors);
-    applyServerTheme(document.documentElement, colors);
+    applyServerTheme(document.documentElement, variablesOf(slot));
   }, []);
 
   // The gallery and the account's own library are two reads, and the second is
@@ -200,9 +198,8 @@ export function ThemeGallery({ server, token, scheme }: Props) {
       )}
 
       {/* Authoring, both halves: a new theme (`POST /themes`) or one of ours
-          rewritten (`PATCH /themes/:id`). A theme is 27 closed tokens, so the form
-          is the only place that can name a bad one before the server refuses the
-          lot with a `validation_failed` that names nothing. */}
+          rewritten (`PATCH /themes/:id`). The door names the field it refuses before
+          asking, because the server's own `validation_failed` names none. */}
       {editing === null && (
         <button type="button" className="btn btn-link" onClick={() => setEditing('new')}>
           {tr('shell.theme.editor.title')}

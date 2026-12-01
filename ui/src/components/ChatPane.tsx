@@ -19,7 +19,7 @@ import {
 } from './Icons';
 import { MessageList } from './MessageList';
 import { RichText } from './RichText';
-import { complete } from '../complete';
+import { complete, type World } from '../complete';
 import { historyOf, recall, rememberAndPersist } from '../drafts';
 import { appendQuote, quoteOf } from '../quote';
 import { NamesDialog } from './NamesDialog';
@@ -82,8 +82,13 @@ interface Props {
   onRefreshMembers: () => void;
   /** A channel name in a message was right-clicked. */
   onChannel?: (name: string, at: { x: number; y: number }) => void;
-  /** What Tab can finish: the people here and the channels the session knows. */
-  completeWith: { nicks: string[]; channels: string[] };
+  /**
+   * What Tab can finish: the people here, the channels the session knows, and
+   * the slash commands — which the app reads from Rust
+   * (`tazzina_doors::slash::commands()`), because the relay's vocabulary is not
+   * this file's to keep.
+   */
+  completeWith: World;
   /**
    * Address and bearer, for the strip that answers a DCC offer: the cold read
    * (`GET …/dcc_offers`) and the two answers need them, and the pane is the first

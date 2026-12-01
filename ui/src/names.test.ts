@@ -1,65 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { groupMembers, searchMembers } from './names';
-import type { Member } from './types';
+import { searchMembers } from './names';
+import type { NamesGroup } from './members';
 
-const member = (nick: string, mode = ''): Member => ({ nick, mode });
+/**
+ * The `NAMES` reading as the window delivers it (`roster::names_groups`): one heading
+ * per rung, everybody else last, each group already alphabetical. What is left to pin
+ * here is the filter the reader types, one keystroke at a time.
+ */
+const GROUPS: NamesGroup[] = [
+  { rank: '@', nicks: ['Paperino', 'Pippo'] },
+  { rank: '+', nicks: ['pi'] },
+  { rank: '', nicks: ['pluto'] },
+];
 
-describe('groupMembers', () => {
-  it('puts the ranks in order and everybody else last', () => {
-    const groups = groupMembers([
-      member('zeta'),
-      member('voce', '+'),
-      member('alfa', '@'),
-      member('beta', '~'),
-      member('gamma', '%'),
-      member('delta', '&'),
-    ]);
-    expect(groups.map((group) => group.rank)).toEqual(['~', '&', '@', '%', '+', '']);
-    expect(groups[5].nicks).toEqual(['zeta']);
-  });
-
-  it('sorts inside a group case-insensitively and never repeats a nick', () => {
-    const groups = groupMembers([
-      member('Pippo', '@'),
-      member('anna', '@'),
-      member('Pippo', '@'),
-      member('Bruno', '@'),
-    ]);
-    expect(groups).toHaveLength(1);
-    expect(groups[0].nicks).toEqual(['anna', 'Bruno', 'Pippo']);
-  });
-
-  it('drops an empty nick and treats an unknown prefix as plain', () => {
-    const groups = groupMembers([member(''), member('tizio', '!')]);
-    expect(groups).toEqual([{ rank: '', nicks: ['tizio'] }]);
-  });
-});
+const nicks = (groups: NamesGroup[]) => groups.flatMap((group) => group.nicks);
 
 describe('searchMembers', () => {
-  const roster = [
-    member('Pippo', '@'),
-    member('pluto', ''),
-    member('Paperino', '@'),
-    member('pi', '+'),
-  ];
-
   it('matches a piece of a nick, whatever the case', () => {
-    expect(searchMembers(roster, 'pp').map((entry) => entry.nick)).toEqual(['Pippo']);
-    expect(searchMembers(roster, 'PI').map((entry) => entry.nick)).toEqual(['Pippo', 'pi']);
+    expect(nicks(searchMembers(GROUPS, 'pp'))).toEqual(['Pippo']);
+    // A case-insensitive substring: `pi` is a nick in its own right, and it matches.
+    expect(nicks(searchMembers(GROUPS, 'PI'))).toEqual(['Pippo', 'pi']);
     // `Paperino` has no `pi` in it: a substring match is not a fuzzy one.
-    expect(searchMembers(roster, 'aper').map((entry) => entry.nick)).toEqual(['Paperino']);
+    expect(nicks(searchMembers(GROUPS, 'aper'))).toEqual(['Paperino']);
   });
 
   it('reads a leading prefix as a rank, not as part of the name', () => {
-    expect(searchMembers(roster, '@pi').map((entry) => entry.nick)).toEqual(['Pippo']);
+    expect(nicks(searchMembers(GROUPS, '@pi'))).toEqual(['Pippo']);
     // A lone `@` is a rank with no name: every operator.
-    expect(searchMembers(roster, '@').map((entry) => entry.nick)).toEqual([
-      'Pippo',
-      'Paperino',
-    ]);
+    expect(nicks(searchMembers(GROUPS, '@'))).toEqual(['Paperino', 'Pippo']);
+    // A heading nobody is left in goes away instead of printing empty.
+    expect(searchMembers(GROUPS, '@zzz')).toEqual([]);
+    // `%` is a rung of the wide ladder but nobody holds it here: nothing to show,
+    // and the query is not read as a name either.
+    expect(nicks(searchMembers(GROUPS, '%i'))).toEqual([]);
   });
 
-  it('returns everything for an empty query', () => {
-    expect(searchMembers(roster, '   ')).toBe(roster);
+  it('hands back the list it was given for an empty query', () => {
+    expect(searchMembers(GROUPS, '   ')).toBe(GROUPS);
   });
 });

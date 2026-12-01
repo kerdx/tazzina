@@ -1,126 +1,20 @@
 /**
- * A theme from grappa's gallery, projected onto this shell's tokens.
+ * A theme from grappa's gallery, written onto this shell's tokens.
  *
  * grappa stores a theme as a **closed vocabulary** (`Grappa.Themes.TokenModel`):
- * `colors` with exactly 27 bare hexes — 11 roles and 16 nick slots — plus
- * `font_family` from a curated self-hosted set, plus a `background` that is at
- * most one of an uploads slug and a built-in id, with a `size` and an `opacity`.
- * The vocabulary is the defence (a theme is CSS, and CSS is code), so nothing
- * here parses CSS: it reads 27 strings and writes our own variables.
+ * `colors` with exactly 27 bare hexes — 11 roles and 16 nick slots — plus a
+ * `font_family` and a `background`. The vocabulary is the defence (a theme is CSS,
+ * and CSS is code), and the **projection** from those 27 onto our own tokens
+ * (`bg` → `--surface`/`--canvas`, `bg_alt` → `--surface-raised`/`--bubble-in`/`--popover`,
+ * `nick_0…15` → `--nick-N`) is `crates/tazzina-doors/src/theme_model.rs`, because it
+ * is a fact about the wire's vocabulary and not about a browser.
  *
- * It is a **projection**, not a translation. Our tokens are semantic roles
- * (`--surface`, `--bubble-in`, `--text-secondary`) and grappa's are a palette, so
- * one grappa colour can feed two roles and three of grappa's tokens have no
- * home here at all:
- *
- * - `mode_op` / `mode_halfop` / `mode_voiced` / `mode_plain` are the sigil inks of
- *   a member list this shell draws with `--text-*`; carried, not invented.
- * - `font_family` names a set of self-hosted faces we do not ship; a family we
- *   cannot load would silently fall back, which is worse than not asking.
- * - `mention` is a background tint in grappa and a `color-mix` here, so it rides
- *   `--accent` through the mix rather than a colour of its own.
- *
- * The result is written as inline custom properties on `<html>`, which outrank
- * the palette blocks in `tokens.css` — so clearing them is enough to go back to
- * a local palette, with no rule to undo.
+ * What is left here is what only the webview can do: the write itself. A theme row
+ * arrives with its `variables` already resolved (`with_theme_model`), so applying one
+ * is a `setProperty` per entry on `<html>` — which outranks the palette blocks in
+ * `tokens.css`, so clearing them is enough to go back to a local palette, with no
+ * rule to undo.
  */
-
-/** The eleven base roles, in the order grappa's token model lists them. */
-export const BASE_ROLES = [
-  'bg',
-  'bg_alt',
-  'fg',
-  'accent',
-  'muted',
-  'border',
-  'mention',
-  'mode_op',
-  'mode_halfop',
-  'mode_voiced',
-  'mode_plain',
-] as const;
-
-/** `nick_0` … `nick_15`: how a peer's name is picked out. */
-export const NICK_ROLES = Array.from({ length: 16 }, (_, index) => `nick_${index}`);
-
-/** A bare `#rgb` or `#rrggbb`, case-insensitive — and nothing else, ever. */
-const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-
-export function isHex(value: unknown): value is string {
-  return typeof value === 'string' && HEX.test(value);
-}
-
-/**
- * The CSS custom properties one theme turns into.
- *
- * Every role that has a home maps to one or two of ours; a value that is not a
- * bare hex is dropped rather than written, because the sanitizer is the server's
- * job and a client that trusted a `url(...)` in a colour slot would be the hole.
- */
-export function themeVariables(colors: Record<string, unknown>): Record<string, string> {
-  const read = (role: string): string | undefined => {
-    const value = colors[role];
-    return isHex(value) ? value : undefined;
-  };
-  const vars: Record<string, string> = {};
-  const put = (name: string, role: string) => {
-    const value = read(role);
-    if (value !== undefined) vars[name] = value;
-  };
-
-  // The canvas and the two surfaces it holds: grappa's `bg` is the page, its
-  // `bg_alt` the raised one, and our sunken canvas is the page again.
-  put('--surface', 'bg');
-  put('--canvas', 'bg');
-  put('--surface-raised', 'bg_alt');
-  put('--bubble-in', 'bg_alt');
-  put('--popover', 'bg_alt');
-
-  put('--text-primary', 'fg');
-  put('--text-secondary', 'muted');
-  put('--text-tertiary', 'muted');
-
-  put('--accent', 'accent');
-  put('--accent-ink', 'accent');
-  put('--accent-fill', 'accent');
-
-  put('--divider', 'border');
-
-  for (let slot = 0; slot < 16; slot += 1) {
-    put(`--nick-${slot}`, `nick_${slot}`);
-  }
-  return vars;
-}
-
-/** What a theme's `background` says, or nothing when it carries none. */
-export interface Background {
-  /** An uploads slug, re-hosted by grappa: `/uploads/<slug>`. */
-  image?: string;
-  /** A built-in catalogue key, which this shell cannot resolve. */
-  builtin?: string;
-  size: 'cover' | 'repeat';
-  opacity: number;
-}
-
-export function backgroundOf(payload: Record<string, unknown>): Background | null {
-  const raw = payload.background;
-  if (raw === null || typeof raw !== 'object') return null;
-  const map = raw as Record<string, unknown>;
-  const image = typeof map.image_id === 'string' && map.image_id !== '' ? map.image_id : undefined;
-  const builtin =
-    typeof map.builtin === 'string' && map.builtin !== '' ? (map.builtin as string) : undefined;
-  if (image === undefined && builtin === undefined) return null;
-  const size = map.size === 'repeat' ? 'repeat' : 'cover';
-  const opacity = typeof map.opacity === 'number' && Number.isFinite(map.opacity)
-    ? Math.min(1, Math.max(0, map.opacity))
-    : 1;
-  return {
-    ...(image === undefined ? {} : { image }),
-    ...(builtin === undefined ? {} : { builtin }),
-    size,
-    opacity,
-  };
-}
 
 /** The slice of a document element this module touches, so a stub can stand in. */
 export interface StyleRoot {
@@ -131,67 +25,67 @@ export interface StyleRoot {
 }
 
 /**
+ * The custom properties the applied theme wrote, kept as one module value.
+ *
+ * `authorColor` is called for every bubble in the thread, and a name's ink is not a
+ * prop: reading the live stylesheet per row would be a layout query per frame. So the
+ * projection writes the store once, here, and the render reads it — exactly like
+ * `i18n.currentLocale()`.
+ */
+let active: Record<string, string> | null = null;
+
+/**
+ * The projection a theme row carries, as the door resolved it, or null when the row
+ * carries none («nessuna», or a row that was not decorated).
+ */
+export function variablesOf(slot: unknown): Record<string, string> | null {
+  const variables = (slot as { variables?: unknown } | null | undefined)?.variables;
+  if (typeof variables !== 'object' || variables === null) return null;
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(variables as Record<string, unknown>)) {
+    if (typeof value === 'string') out[name] = value;
+  }
+  return Object.keys(out).length === 0 ? null : out;
+}
+
+/**
  * Write a theme's projection onto the root, clearing what a previous one wrote.
  *
  * `previous` is the list of property names the last projection set: without it a
- * theme that sets twelve of our variables and a second that sets eight would
- * leave the first one's leftovers behind, which is a mix of two palettes nobody
- * chose.
+ * theme that sets twelve of our variables and a second that sets eight would leave
+ * the first one's leftovers behind, which is a mix of two palettes nobody chose.
+ *
+ * It also fills the store the render reads, because every caller had to do both and
+ * the second caller is where they drift apart.
  */
 export function applyServerTheme(
   root: StyleRoot,
-  colors: Record<string, unknown> | null,
+  variables: Record<string, string> | null,
   previous: string[] = [],
 ): string[] {
   for (const name of previous) root.style.removeProperty(name);
-  if (colors === null) return [];
-  const vars = themeVariables(colors);
-  for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
-  return Object.keys(vars);
-}
-
-/**
- * The nick ink for a slot, from the server theme when it has one.
- *
- * `authorColor` in `Avatar.tsx` hashes a nick onto its own pairs; a theme with
- * `nick_N` colours is the account saying «these are the sixteen», so the theme
- * wins while it is applied. A missing slot falls back to the local pair.
- */
-export function nickColor(slot: number, colors: Record<string, unknown> | null): string | null {
-  if (colors === null) return null;
-  const value = colors[`nick_${slot}`];
-  return isHex(value) ? value : null;
-}
-
-/**
- * The colours of the theme currently applied, kept as one module value.
- *
- * `authorColor` is called for every bubble in the thread, and a name's ink is not
- * a prop: reading the live stylesheet per row would be a layout query per frame.
- * So the projection writes the store once and the render reads it, exactly like
- * `i18n.currentLocale()`.
- */
-let active: Record<string, unknown> | null = null;
-
-export function setThemeColors(colors: Record<string, unknown> | null): void {
-  active = colors;
-}
-
-export function themeColors(): Record<string, unknown> | null {
-  return active;
+  active = variables;
+  if (variables === null) return [];
+  for (const [name, value] of Object.entries(variables)) root.style.setProperty(name, value);
+  return Object.keys(variables);
 }
 
 /**
  * The nick ink a server theme picks for a name, or `null` for the local pairs.
  *
- * The hash is the same shape `Avatar.tsx` uses (a 33-multiplier over the code
- * units), narrowed to sixteen slots — the vocabulary's `nick_0`…`nick_15`. Two
- * renderers must agree on which slot a nick lands in, or the same person would be
- * two colours on one screen.
+ * The hash is the same shape `Avatar.tsx` uses (a 33-multiplier over the code units),
+ * narrowed to sixteen slots — the vocabulary's `nick_N`, whose colours the theme
+ * brought. Two renderers must agree on which slot a nick lands in, or the same person
+ * would be two colours on one screen; `theme_model::nick_slot` is the same function in
+ * Rust, and its tests pin the slots these two must share.
+ *
+ * The inks themselves are not read here: `--nick-N` was already resolved by the
+ * projection, and a theme that does not carry a slot leaves the variable unwritten, so
+ * a missing one falls back to the local pair.
  */
 export function themeNick(nick: string): string | null {
   if (active === null) return null;
   let hash = 0;
   for (const char of nick) hash = (hash * 33 + char.charCodeAt(0)) >>> 0;
-  return nickColor(hash % 16, active);
+  return active[`--nick-${hash % 16}`] ?? null;
 }

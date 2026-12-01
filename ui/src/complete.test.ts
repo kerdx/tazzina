@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { complete } from './complete';
 
+// The words Rust hands over (`tazzina_doors::slash::commands()`), trimmed to the
+// ones these cases exercise: Tab has no list of its own any more.
 const world = {
   nicks: ['tazzina', 'tazzinaro', 'anna', 'vjt'],
   channels: ['#prova', '#provanuova9', '#tazzina'],
+  commands: ['join', 'part', 'topic', 'kick', 'ban', 'info'],
 };
 
 const at = (draft: string, caret: number | null = null) => complete(draft, caret, world);
@@ -72,7 +75,7 @@ describe('complete', () => {
   });
 
   it('keeps one spelling per name, so case-twins do not double the guess', () => {
-    const twins = complete('taz', null, { nicks: ['Tazzina', 'tazzina'], channels: [] });
+    const twins = complete('taz', null, { nicks: ['Tazzina', 'tazzina'], channels: [], commands: [] });
     expect(twins?.matches).toBe(1);
     expect(twins?.draft).toBe('Tazzina: ');
   });

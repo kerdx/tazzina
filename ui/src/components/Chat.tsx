@@ -156,11 +156,17 @@ interface Props {
    * an offer sits *in* a window and never makes one (§4b).
    */
   offers: Record<string, DccOffer[]>;
+  /**
+   * The slash commands Tab can offer: `tazzina_doors::slash::commands()`, read
+   * once by the app. The vocabulary is the relay's, so it is not kept here.
+   */
+  slashCommands: string[];
 }
 
 export function Chat({
   identity,
   token,
+  slashCommands,
   windows,
   messages,
   note,
@@ -446,6 +452,7 @@ export function Chat({
             completeWith={{
               nicks: active.members.map((member) => member.nick),
               channels: windows.filter((w) => w.kind === 'channel').map((w) => w.name),
+              commands: slashCommands,
             }}
             session={token ? { server: identity.server, token } : undefined}
             identity={identities[active.network] ?? null}

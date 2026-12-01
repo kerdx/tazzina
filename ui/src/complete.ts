@@ -1,5 +1,3 @@
-import { COMMANDS } from './slash';
-
 /**
  * Tab completion: one token at the caret, and the names around it.
  *
@@ -20,6 +18,12 @@ export interface World {
   nicks: string[];
   /** The channels the session already knows, so `#` can finish one. */
   channels: string[];
+  /**
+   * The slash commands, which are the relay's own vocabulary: read from
+   * `tazzina_doors::slash::commands()` and handed in, never kept here. This file
+   * knows where the caret is; the words are Rust's.
+   */
+  commands: string[];
 }
 
 export interface Completion {
@@ -86,7 +90,7 @@ export function complete(draft: string, caret: number | null, world: World): Com
   const prefix = command ? token.slice(1) : token;
   if (prefix === '') return null;
 
-  const pool = unique(command ? [...COMMANDS] : channel ? world.channels : world.nicks);
+  const pool = unique(command ? world.commands : channel ? world.channels : world.nicks);
   const wanted = prefix.toLowerCase();
   const matches = pool.filter((candidate) => candidate.toLowerCase().startsWith(wanted));
   if (matches.length === 0) return null;

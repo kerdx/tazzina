@@ -70,13 +70,17 @@ export function prefixOf(modes: string[] | undefined, ranks: readonly string[] =
 
 /** `{nick, modes: ["@"]}` → `{nick, mode: "@"}`, dropping a nick twice named. */
 export function membersFrom(
-  list: { nick: string; modes?: string[] }[],
+  list: { nick: string; modes?: string[]; rank?: number }[],
   ranks: readonly string[] = RANKS,
 ): Member[] {
   const seen = new Map<string, Member>();
   for (const row of list) {
     if (!row?.nick) continue;
-    seen.set(row.nick, { nick: row.nick, mode: prefixOf(row.modes, ranks) });
+    const member: Member = { nick: row.nick, mode: prefixOf(row.modes, ranks) };
+    // A member the session placed keeps its rung; one this file assembled has
+    // none, and the rail says so instead of inventing one.
+    if (typeof row.rank === 'number') member.rank = row.rank;
+    seen.set(row.nick, member);
   }
   return [...seen.values()];
 }

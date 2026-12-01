@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
-import { groupMembers, searchMembers } from '../names';
-import { RANKS } from '../live';
+import { searchMembers } from '../names';
+import { rosterOf } from '../members';
+import type { NamesGroup } from '../members';
 import { DEFAULT_RANKS } from '../isupport';
 import type { GrappaWindow } from '../types';
 import { CloseIcon } from './Icons';
@@ -23,8 +24,10 @@ interface Props {
  *
  * A channel's member rail is a column of faces; this is the same list asked as a
  * question — who is here, at what rank, and where is one particular nick among
- * them. Ranks come first (`~ & @ % +`, the order `RANKS` fixes), everybody else
- * last, each group alphabetical and case-insensitive.
+ * them. The reading itself is the session's (`crates/tazzina-doors/src/roster.rs`,
+ * `names_groups`): one heading per rung of the network's ladder, everybody else
+ * last, each group alphabetical and without a nick twice. What is left here is the
+ * query the reader types, and the words on a heading.
  *
  * The list is the client's own: grappa keeps it live (`members_seeded` on 366,
  * and one event per join/part/quit/mode), so this dialog does not ask the server
@@ -49,11 +52,19 @@ export function NamesDialog({ window, onAsk, onClose }: Props) {
   // The rank order is the network's own: `~ & @ % +` on a PREFIX-rich ircd,
   // `@ % +` on a plain one, and the wide default until the 005 lands.
   const ranks = useMemo(() => window.ranks ?? [...DEFAULT_RANKS], [window.ranks]);
-  const groups = useMemo(
-    () => groupMembers(searchMembers(window.members, query, ranks), ranks),
-    [query, window.members, ranks],
-  );
-  const shown = groups.reduce((count, group) => count + group.nicks.length, 0);
+  // A window the session never decorated — a member list this webview wrote itself
+  // — is one unheaded group of names, in the order it came: no rung is invented.
+  const groups: NamesGroup[] = useMemo(() => {
+    const roster = rosterOf(window);
+    if (roster === null) {
+      return window.members.length === 0
+        ? []
+        : [{ rank: '', nicks: window.members.map((member) => member.nick) }];
+    }
+    return roster.names;
+  }, [window]);
+  const found = useMemo(() => searchMembers(groups, query, ranks), [groups, query, ranks]);
+  const shown = found.reduce((count, group) => count + group.nicks.length, 0);
 
   return (
     <div className="settings-backdrop" role="presentation" onClick={onClose}>
@@ -104,7 +115,7 @@ export function NamesDialog({ window, onAsk, onClose }: Props) {
 
           {shown === 0 && <p className="dir-empty">{tr('list.namesEmpty')}</p>}
 
-          {groups.map((group) => (
+          {found.map((group) => (
             <section key={group.rank === '' ? 'plain' : group.rank} className="names-group">
               <h3>
                 {group.rank === ''
@@ -139,6 +150,3 @@ const RANK_LABELS: Record<string, Key> = {
   '%': 'list.rank.halfop',
   '+': 'list.rank.voice',
 };
-
-/** The ranks the diff can show, exported for the test that pins the order. */
-export const NAMES_RANKS = RANKS;

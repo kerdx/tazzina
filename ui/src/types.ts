@@ -1,4 +1,6 @@
 import type { Isupport } from './isupport';
+import type { Roster } from './members';
+import type { UmodeRow } from './umodes';
 
 export type WindowKind = 'channel' | 'dm' | 'server';
 
@@ -20,6 +22,13 @@ export interface Member {
   nick: string;
   /** IRC mode prefix (`@`, `+`, `%`, `~`), or '' for a plain member. */
   mode: string;
+  /**
+   * Where the prefix places this member on the window's ladder, highest is 0.
+   * Present only on a list the session ordered (`roster::decorate`): a list the
+   * webview assembled itself has no rung, and the rail then draws one column
+   * without headings rather than guess one.
+   */
+  rank?: number;
 }
 
 export interface GrappaWindow {
@@ -94,6 +103,18 @@ export interface GrappaWindow {
    */
   supportedUmodes?: string[];
   members: Member[];
+  /**
+   * The roster as the session ordered it (`tazzina_doors::roster`): the members in
+   * the column's order, the three headings as spans of that order, the `NAMES`
+   * reading, and the member menu's policy. Absent on a window the seam has not
+   * visited — a list written by a REST read carries no rungs.
+   */
+  roster?: Roster;
+  /**
+   * The user-mode switches the network offered, each with the state it is in: the
+   * two facts the wire keeps apart, resolved in `roster::umode_rows`.
+   */
+  umodeRows?: UmodeRow[];
 }
 
 export type MessageKind = 'message' | 'system';

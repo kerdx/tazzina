@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import type { GrappaWindow } from '../types';
-import { umodeChange, umodeRows } from '../umodes';
+import { umodeChange, umodeRowsOf } from '../umodes';
 import { CloseIcon } from './Icons';
 
 interface Props {
@@ -21,14 +21,17 @@ interface Props {
  * refusals.
  *
  * The state is `umode_changed`, which is what the server pushed when the mode
- * moved (including a move made from another device), and the line is computed
- * from the difference (`umodes.ts`): an untouched switch never travels.
+ * moved (including a move made from another device). The switches arrive with the
+ * window, already resolved (`crates/tazzina-doors/src/roster.rs`, `umode_rows`);
+ * the line is computed here from the difference (`umodes.ts`), because the one
+ * fact the socket cannot see is a switch the reader moved and has not sent: an
+ * untouched switch never travels.
  */
 export function UmodeDialog({ window, onApply, onClose }: Props) {
   const tr = useT();
   const supported = window.supportedUmodes;
   const current = window.umodes;
-  const rows = useMemo(() => umodeRows(supported, current), [supported, current]);
+  const rows = umodeRowsOf(window);
   const [wanted, setWanted] = useState<Record<string, boolean>>({});
 
   useEffect(() => {

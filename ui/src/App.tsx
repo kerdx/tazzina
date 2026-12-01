@@ -29,6 +29,8 @@ import {
   declineInvite,
   aliases as aliasesOf,
   e2eEngine,
+  slashCommands as fetchSlashCommands,
+  slashParse,
 } from './api';
 import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
@@ -36,7 +38,7 @@ import type { WatchState } from './watch';
 import { NO_OFFERS, foldDcc } from './dcc';
 import { avatarKey, dataUrlOf } from './avatars';
 import { applyDisplayPrefs, DEFAULT_DISPLAY_PREFS, setLivePrefs } from './displayPrefs';
-import { applyServerTheme, setThemeColors } from './serverTheme';
+import { applyServerTheme, variablesOf } from './serverTheme';
 import type { DisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
@@ -84,7 +86,7 @@ import type { Locale } from './i18n';
 import type { Display } from './settings';
 import { expandLine } from './alias';
 import type { AliasTable } from './alias';
-import { parseSlash } from './slash';
+import { withText } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { answerOf as hostAnswerOf, askLine, hostMask } from './userhost';
 import type { Answer as HostAnswer } from './userhost';
@@ -402,6 +404,8 @@ export function App() {
    * state of an account that never defined one.
    */
   const [aliases, setAliases] = useState<AliasTable>({});
+  /** The words Tab offers: `tazzina_doors::slash::commands`, read once. */
+  const [slashWords, setSlashWords] = useState<string[]>([]);
   /** Why the last highlight write was refused, in the server's own words. */
   const [highlightError, setHighlightError] = useState<string | null>(null);
   /** One `watchlist` push still waiting for its answer, keyed by its own ref. */
@@ -570,10 +574,14 @@ export function App() {
       void fetchMembers(stage.identity.server, stage.token, window.network, window.name)
         .then((reply) => {
           const list = membersFrom(reply.members ?? []);
+          // The answer is ordered and grouped by the door; the count beside it is
+          // the same list, so the two cannot describe different people.
           setRoom((current) => ({
             ...current,
             windows: current.windows.map((candidate) =>
-              candidate.id === window.id ? { ...candidate, members: list } : candidate,
+              candidate.id === window.id
+                ? { ...candidate, members: list, roster: reply.roster }
+                : candidate,
             ),
           }));
         })
@@ -783,13 +791,11 @@ export function App() {
     void meTheme(sessionServer, sessionToken)
       .then((pair) => {
         const slot = themeMeta(theme).scheme === 'dark' ? (pair.dark ?? pair.light) : (pair.light ?? pair.dark);
-        const colors =
-          slot?.payload && typeof slot.payload.colors === 'object' && slot.payload.colors !== null
-            ? (slot.payload.colors as Record<string, unknown>)
-            : null;
-        if (colors === null) return;
-        setThemeColors(colors);
-        applyServerTheme(document.documentElement, colors);
+        // The projection onto this shell's tokens is `theme_model::theme_variables`
+        // and it rides on the row: applying a theme is a write, not a translation.
+        const variables = variablesOf(slot);
+        if (variables === null) return;
+        applyServerTheme(document.documentElement, variables);
       })
       .catch(() => {
         /* no theme is a palette, not an error */
@@ -898,6 +904,11 @@ export function App() {
             void aliasesOf(sessionServer, sessionToken)
               .then((answer) => setAliases(answer.aliases ?? {}))
               .catch(() => setAliases({}));
+            // The same read, once: the words Tab offers are the door's table,
+            // and a shell that kept its own copy is how the two drifted.
+            void fetchSlashCommands()
+              .then((answer) => setSlashWords(answer.commands ?? []))
+              .catch(() => setSlashWords([]));
             return;
           }
           const frame = line as Parameters<typeof applyLive>[0];
@@ -1811,8 +1822,8 @@ export function App() {
     [onJoin, stage],
   );
 
-  const onSend = useCallback(
-    (window: GrappaWindow, body: string) => {
+  const run = useCallback(
+    async (window: GrappaWindow, body: string) => {
       if (stage.at !== 'chat' || !stage.token) return;
       // An alias is expanded before the parser sees the line: the parser's words
       // are the wire's verbs, and an invented one is not among them. A cycle is
@@ -1822,11 +1833,17 @@ export function App() {
         say(window, expanded.error);
         return;
       }
-      const parsed = parseSlash(expanded.line, {
-        network: window.networkId ?? null,
-        channel: window.name,
-        nick: selfNick(),
-      });
+      // The vocabulary is the door's: what a line means, which words exist and
+      // what a missing argument is called all come back classified, so this side
+      // only translates the codes it is handed.
+      const parsed = withText(
+        await slashParse({
+          line: expanded.line,
+          network: window.networkId ?? null,
+          channel: window.name,
+          nick: selfNick(),
+        }),
+      );
       // `/me/settings/command-counts` (#2584): one use, one count, and the answer
       // is the whole map — which this shell keeps only to order its completion,
       // so the write is fire-and-forget and a failure is silence. A line the
@@ -2026,6 +2043,14 @@ export function App() {
     [aliases, onJoin, onQuery, onVerb, say, sendText, stage],
   );
 
+  /** The composer's entry point: the parse is a door, so it is awaited. */
+  const onSend = useCallback(
+    (window: GrappaWindow, body: string) => {
+      void run(window, body);
+    },
+    [run],
+  );
+
   /**
    * Upload a picked or pasted file and post its link in the window. The ask is
    * written first (like a join): a row that never appears reads as a button
@@ -2087,6 +2112,7 @@ export function App() {
       token={stage.token}
       windows={room.windows}
       messages={room.messages}
+      slashCommands={slashWords}
       note={stage.note}
       theme={theme}
       onTheme={setTheme}

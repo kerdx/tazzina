@@ -1,191 +1,236 @@
 import { t } from './i18n';
 import type { Key } from './i18n';
-import type { Member } from './types';
+import type { GrappaWindow, Member } from './types';
 
 /**
- * How an IRC client orders a member list.
+ * The member list as the session delivers it, and the little that stays a webview's
+ * own.
  *
- * The prefix is the rank: `~` owner, `&` admin, `@` oper, `%` halfop, `+` voice,
- * nothing for everybody else. A prefix we do not know is not dropped and not
- * promoted — it sorts just above plain members, because pretending it is
- * authority would be a lie and hiding it would lose a member.
- *
- * Within a rank the order is alphabetical and case-insensitive, so the list is
- * the same on every device regardless of join order.
+ * The order, the headings and the rank each menu row needs are Rust's
+ * (`crates/tazzina-doors/src/roster.rs`, `with_roster`): the window arrives with its
+ * members sorted, the three headings as spans of that one order, the `NAMES` reading
+ * and the gate the menu is drawn through. What is left here is what only a browser
+ * can do — the words on a row (the catalogue key is copy) and the payload of a click,
+ * which names the channel, the nick under the pointer and the host a whois answered.
  */
-export const RANK: Record<string, number> = {
-  '~': 0,
-  '&': 1,
-  '@': 2,
-  '%': 3,
-  '+': 4,
-};
 
-const PLAIN = 5;
-const UNKNOWN = 4;
+/** The rank of a nick with no prefix, as `roster::PLAIN` spells it. */
+export const PLAIN = 5;
 
+/** The three headings a channel actually has. */
 export type Bucket = 'staff' | 'voice' | 'member';
 
-export function rankOf(mode: string): number {
-  if (mode === '') return PLAIN;
-  return RANK[mode] ?? UNKNOWN;
-}
-
-export function bucketOf(mode: string): Bucket {
-  if (mode === '~' || mode === '&' || mode === '@') return 'staff';
-  if (mode === '%' || mode === '+') return 'voice';
-  return 'member';
-}
-
-// The catalog keys, not the words: the language is read when a group is made.
-const BUCKET_LABEL: Record<Bucket, Key> = {
-  staff: 'rail.group.staff',
-  voice: 'rail.group.voice',
-  member: 'rail.group.member',
-};
-
-const BUCKET_ORDER: Bucket[] = ['staff', 'voice', 'member'];
-
-export function sortMembers(members: Member[]): Member[] {
-  return [...members].sort((left, right) => {
-    const byRank = rankOf(left.mode) - rankOf(right.mode);
-    if (byRank !== 0) return byRank;
-    return left.nick.localeCompare(right.nick, 'en', { sensitivity: 'base' });
-  });
-}
-
-export interface MemberGroup {
+/** One heading of the rail, as a half-open span of the window's members. */
+export interface RosterGroup {
   bucket: Bucket;
-  label: string;
-  members: Member[];
+  from: number;
+  to: number;
 }
 
-/** Sorted members, split into the three headings a channel actually has. */
-export function groupMembers(members: Member[]): MemberGroup[] {
-  const sorted = sortMembers(members);
-  return BUCKET_ORDER.map((bucket) => ({
-    bucket,
-    label: t(BUCKET_LABEL[bucket]),
-    members: sorted.filter((member) => bucketOf(member.mode) === bucket),
-  })).filter((group) => group.members.length > 0);
+/** One heading of the `NAMES` reading: a rung of the network's ladder, or `''`. */
+export interface NamesGroup {
+  rank: string;
+  nicks: string[];
 }
 
 /**
- * What the menu on a member offers.
+ * One row of the menu on a nick, with the most junior rung that may use it.
  *
- * The list is fixed and both directions are always on it, as in the reference
- * client: the rows you may not use are greyed out, never hidden, so the menu
- * teaches what your rank can do instead of changing shape under the pointer.
- * Which rows can be used is the client's reading of a policy the server can
- * always refuse — every action ends as a verb whose result arrives as a `:mode`
- * row, and that row is the truth.
+ * A row is usable when `mine <= min(theirs, atMost)`, and a row with no `atMost` is
+ * one anybody may use. That expression is `roster::allowed`, and it is stated there
+ * and pinned by tests rather than spelled twice.
+ */
+export interface MenuRow {
+  /** The relay's event name (`crates/tazzina-serve/src/main.rs`, `verb_from`). */
+  event: string;
+  atMost?: number;
+  danger?: boolean;
+}
+
+/** What `with_roster` puts on every window that has somebody in it. */
+export interface Roster {
+  groups: RosterGroup[];
+  names: NamesGroup[];
+  menu: MenuRow[];
+}
+
+/** A member as the roster delivered them: in the column's order, with their rung. */
+export interface RankedMember extends Member {
+  rank: number;
+}
+
+/**
+ * One row of the menu on a member.
  *
- * Rank ceilings, from the prefix ladder above: staff may op and half-op,
- * half-op may voice, kick and ban, and nobody reaches above their own rung.
+ * False means drawn but not clickable: the menu teaches what a rank can do instead of
+ * changing shape under the pointer.
  */
 export interface MemberAction {
-  /** The relay's event name (`crates/tazzina-serve/src/main.rs`, `verb_from`). */
   event: string;
   label: string;
   payload: Record<string, unknown>;
-  /** False means drawn but not clickable. */
   enabled: boolean;
   danger?: boolean;
   /** Why a grey row is grey, as a `title` a mouse can read. */
   hint?: string;
 }
 
-const STAFF = 2;
-const HALFOP = 3;
+/** The window's members with the rung the session gave them. */
+export function rankedOf(window: GrappaWindow): RankedMember[] {
+  return window.members as RankedMember[];
+}
 
+/**
+ * The roster the session put on this window, or `null` when it is not there — or no
+ * longer describes the list beside it.
+ *
+ * The second half is the point: `members` is also written in the webview — the REST
+ * read at cold start and a `/names` answer (`App.tsx`) — and a list that did not go
+ * through `with_roster` carries neither the rungs nor the order, so the spans beside
+ * it would index rows that are no longer the same people. Drawing them would put a
+ * nickname under the wrong heading and a rank on a stranger, so the delivery is
+ * refused whole and the rail draws one plain list under a single heading instead.
+ */
+export function rosterOf(window: GrappaWindow): Roster | null {
+  const delivered = window.roster;
+  if (delivered === undefined) return null;
+  const members = rankedOf(window);
+  // The spans must tile the list they describe, from the first row on: a gap or a
+  // span pointing past the end names a row that is somebody else now.
+  let covered = 0;
+  for (const group of delivered.groups) {
+    if (group.from !== covered || group.to <= group.from) return null;
+    covered = group.to;
+  }
+  if (covered === 0 || covered > members.length) return null;
+  // And every row a span names must carry the rung the sort used. A row the
+  // session could not place (a member with no nick at all) sits after the spans.
+  if (!members.slice(0, covered).every((member) => typeof member.rank === 'number')) {
+    return null;
+  }
+  return delivered;
+}
+
+/** The rung of `nick` in this window, or `PLAIN` for a nick the roster does not list. */
+export function rankOfNick(window: GrappaWindow, nick: string): number {
+  return rankedOf(window).find((member) => member.nick === nick)?.rank ?? PLAIN;
+}
+
+/** The words on a row, and the payload its click sends. */
+interface Wiring {
+  label: Key;
+  payload: (nick: string, channel: string, host: string | null) => Record<string, unknown>;
+  /** A `title` for the rows whose payload is still a question. */
+  hint?: Key;
+}
+
+/**
+ * What each row says and what it sends.
+ *
+ * The list of rows is the session's; this table only lends them words and a payload.
+ * An event this table does not know is a row this build cannot send, so it is dropped
+ * rather than drawn with somebody else's sentence.
+ */
+const WIRING: Record<string, Wiring> = {
+  op: {
+    label: 'rail.action.op',
+    payload: (nick, channel) => ({ channel, nicks: [nick] }),
+  },
+  deop: {
+    label: 'rail.action.deop',
+    payload: (nick, channel) => ({ channel, nicks: [nick] }),
+  },
+  halfop: {
+    label: 'rail.action.halfop',
+    payload: (nick, channel) => ({ channel, nicks: [nick] }),
+  },
+  dehalfop: {
+    label: 'rail.action.dehalfop',
+    payload: (nick, channel) => ({ channel, nicks: [nick] }),
+  },
+  voice: {
+    label: 'rail.action.voice',
+    payload: (nick, channel) => ({ channel, nicks: [nick] }),
+  },
+  devoice: {
+    label: 'rail.action.devoice',
+    payload: (nick, channel) => ({ channel, nicks: [nick] }),
+  },
+  kick: {
+    label: 'rail.action.kick',
+    payload: (nick, channel) => ({ channel, nick, reason: '' }),
+  },
+  ban: {
+    // The nick mask, which is what a right-click can build without a host: a ban
+    // that bans `nick!*@*` is honest about being the weak one.
+    label: 'rail.action.ban',
+    payload: (nick, channel) => ({ channel, mask: `${nick}!*@*` }),
+  },
+  banhost: {
+    // A host ban survives the flapper who reconnects under a fresh nick. A host is
+    // not part of the member list, so an empty mask means «ask»: the app runs
+    // `resolve_userhost` at click time and fills it in, or shows `not_cached`.
+    label: 'rail.action.banHost',
+    payload: (_nick, channel, host) => ({
+      channel,
+      mask: host === null ? '' : `*!*@${host}`,
+    }),
+    hint: 'rail.action.banHostHint',
+  },
+  kickban: {
+    // Both halves of the ruling that removed the bare "Ban": ban the machine, then
+    // remove whoever holds the nick now.
+    label: 'rail.action.kickban',
+    payload: (nick, channel, host) => ({
+      channel,
+      nick,
+      reason: '',
+      mask: host === null ? '' : `*!*@${host}`,
+    }),
+    hint: 'rail.action.kickbanHint',
+  },
+  query: {
+    // A conversation with one person: the member list is the only place a client can
+    // learn a nick it can write to.
+    label: 'rail.action.query',
+    payload: (nick) => ({ nick }),
+  },
+  whois: {
+    label: 'rail.action.whois',
+    payload: (nick) => ({ nick }),
+  },
+};
+
+/**
+ * The menu on one nick: every row the session listed, with its words, its payload and
+ * whether this rank may use it.
+ *
+ * `host` is the nick's host when a whois has told us; `null` means «ask at click
+ * time», which is why the two host rows are not greyed over it.
+ */
 export function actionsFor(
-  target: Member,
-  myMode: string,
+  menu: MenuRow[],
+  mine: number,
+  target: RankedMember,
   channel: string,
-  /** The nick's host, when a WHOIS has told us: the two ban rows need it. */
   host: string | null = null,
 ): MemberAction[] {
-  const mine = myMode === '' ? PLAIN : rankOf(myMode);
-  const theirs = rankOf(target.mode);
-  // A row that cannot succeed is a lie the ircd would tell us about a second
-  // later, as a `$server` notice.
-  const reach = mine <= theirs;
-  const asStaff = reach && mine <= STAFF;
-  const asHalfop = reach && mine <= HALFOP;
-
-  const grant = (event: string, label: string, enabled: boolean): MemberAction => ({
-    event,
-    label,
-    payload: { channel, nicks: [target.nick] },
-    enabled,
-  });
-
-  return [
-    grant('op', t('rail.action.op'), asStaff),
-    grant('deop', t('rail.action.deop'), asStaff),
-    grant('halfop', t('rail.action.halfop'), asStaff),
-    grant('dehalfop', t('rail.action.dehalfop'), asStaff),
-    grant('voice', t('rail.action.voice'), asHalfop),
-    grant('devoice', t('rail.action.devoice'), asHalfop),
-    {
-      event: 'kick',
-      label: t('rail.action.kick'),
-      payload: { channel, nick: target.nick, reason: '' },
-      enabled: asHalfop,
-      danger: true,
-    },
-    {
-      // The nick mask, which is what a right-click can build without a host: a
-      // ban that bans `nick!*@*` is honest about being the weak one, and the
-      // rows below are the strong ones.
-      event: 'ban',
-      label: t('rail.action.ban'),
-      payload: { channel, mask: `${target.nick}!*@*` },
-      enabled: asHalfop,
-      danger: true,
-    },
-    {
-      // A host ban survives the flapper who reconnects under a fresh nick: the
-      // mask names the machine, not the name. A host is not part of the member
-      // list, so an empty mask means «ask»: the app runs `resolve_userhost` at
-      // click time and fills the host in, or shows the server's `not_cached`.
-      event: 'banhost',
-      label: t('rail.action.banHost'),
-      payload: { channel, mask: host === null ? '' : `*!*@${host}` },
-      enabled: asHalfop,
-      danger: true,
-      ...(host === null ? { hint: t('rail.action.banHostHint') } : {}),
-    },
-    {
-      // Both halves of the ruling that removed the bare "Ban": ban the machine,
-      // then remove whoever holds the nick now.
-      event: 'kickban',
-      label: t('rail.action.kickban'),
-      payload: {
-        channel,
-        nick: target.nick,
-        reason: '',
-        mask: host === null ? '' : `*!*@${host}`,
-      },
-      enabled: asHalfop,
-      danger: true,
-      ...(host === null ? { hint: t('rail.action.kickbanHint') } : {}),
-    },
-    {
-      // A conversation with one person: worth a row here because the member
-      // list is the only place a client can learn a nick it can write to.
-      event: 'query',
-      label: t('rail.action.query'),
-      payload: { nick: target.nick },
-      enabled: true,
-    },
-    {
-      // Always available, like the reference client's: asking a server about a
-      // person needs no channel privilege.
-      event: 'whois',
-      label: t('rail.action.whois'),
-      payload: { nick: target.nick },
-      enabled: true,
-    },
-  ];
+  const rows: MemberAction[] = [];
+  for (const row of menu) {
+    const wiring = WIRING[row.event];
+    if (wiring === undefined) continue;
+    // `roster::allowed`: nobody reaches above their own rung, and a row with a
+    // ceiling is closed below it.
+    const enabled = row.atMost === undefined || mine <= Math.min(target.rank, row.atMost);
+    const action: MemberAction = {
+      event: row.event,
+      label: t(wiring.label),
+      payload: wiring.payload(target.nick, channel, host),
+      enabled,
+    };
+    if (row.danger === true) action.danger = true;
+    if (wiring.hint !== undefined && host === null) action.hint = t(wiring.hint);
+    rows.push(action);
+  }
+  return rows;
 }

@@ -4,8 +4,8 @@ import { Avatar } from './Avatar';
 import { UsersIcon } from './Icons';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
-import { actionsFor, groupMembers } from '../members';
-import type { MemberAction } from '../members';
+import { actionsFor, rankOfNick, rankedOf, rosterOf } from '../members';
+import type { Bucket, MemberAction, RankedMember } from '../members';
 import { MemberMenu } from './MemberMenu';
 import { hostKey } from '../whois';
 import { isWatched, presenceOf } from '../watch';
@@ -33,6 +33,20 @@ const MODE_LABEL: Record<string, Key> = {
   '+': 'rail.mode.voice',
 };
 
+// The catalog keys, not the words: the language is read when a heading is made.
+const BUCKET_LABEL: Record<Bucket, Key> = {
+  staff: 'rail.group.staff',
+  voice: 'rail.group.voice',
+  member: 'rail.group.member',
+};
+
+/** One section of the rail: a heading, and the rows under it. */
+interface Section {
+  key: string;
+  label: string;
+  members: RankedMember[];
+}
+
 export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction }: Props) {
   const tr = useT();
   const [filter, setFilter] = useState('');
@@ -43,9 +57,11 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
     at: { x: number; y: number };
     autofocus: boolean;
   } | null>(null);
-  // Your own prefix decides what the menu may offer; the server has the last
-  // word, and its `:mode` row is what the list believes.
-  const myMode = window.members.find((member) => member.nick === nick)?.mode ?? '';
+  // Your own rung decides what the menu may offer; the server has the last word,
+  // and its `:mode` row is what the list believes. Both the rung and the headings
+  // arrive with the window (`crates/tazzina-doors/src/roster.rs`, `with_roster`).
+  const mine = rankOfNick(window, nick);
+  const roster = rosterOf(window);
 
   // The prefix on a row, spelled out for the tooltip; a prefix this client has
   // never seen keeps its own letter instead of claiming a rank.
@@ -55,11 +71,24 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
   };
 
   const needle = filter.trim().toLowerCase();
-  const groups = groupMembers(
+  const shown = (members: RankedMember[]) =>
     needle === ''
-      ? window.members
-      : window.members.filter((member) => member.nick.toLowerCase().includes(needle)),
-  );
+      ? members
+      : members.filter((member) => member.nick.toLowerCase().includes(needle));
+
+  // One section per heading the session sent, each a span of the order it sorted. A
+  // window it never decorated — a member list this webview wrote itself — is drawn
+  // under the one heading a list with no ranks can honestly carry, rather than
+  // guessed into three.
+  const sections: Section[] = (
+    roster === null
+      ? [{ key: 'all', label: tr('rail.group.member'), members: shown(rankedOf(window)) }]
+      : roster.groups.map((group) => ({
+          key: group.bucket,
+          label: tr(BUCKET_LABEL[group.bucket]),
+          members: shown(rankedOf(window).slice(group.from, group.to)),
+        }))
+  ).filter((section) => section.members.length > 0);
 
   return (
     <aside className="profile-rail">
@@ -78,20 +107,24 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
             spellCheck={false}
           />
         </label>
-        {groups.map((group) => (
-          <section className="member-group" key={group.bucket}>
+        {sections.map((section) => (
+          <section className="member-group" key={section.key}>
             <h4>
-              {group.label}
-              <span className="group-count">{group.members.length}</span>
+              {section.label}
+              <span className="group-count">{section.members.length}</span>
             </h4>
             <ul className="members">
-              {group.members.map((member) => {
-                const actions = actionsFor(
-                  member,
-                  myMode,
-                  window.name,
-                  hosts[hostKey(window.network, member.nick)] ?? null,
-                );
+              {section.members.map((member) => {
+                const actions =
+                  roster === null
+                    ? []
+                    : actionsFor(
+                        roster.menu,
+                        mine,
+                        member,
+                        window.name,
+                        hosts[hostKey(window.network, member.nick)] ?? null,
+                      );
                 // The watch row is not a verb: it goes to REST, so it is
                 // appended here and picked apart in onPick below. A watched
                 // nick says so in its label, so the row reads as a toggle.
@@ -195,7 +228,7 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
         {window.members.length === 0 && (
           <p className="members-empty">{tr('rail.empty')}</p>
         )}
-        {window.members.length > 0 && groups.length === 0 && (
+        {window.members.length > 0 && sections.length === 0 && (
           <p className="members-empty">{tr('rail.noMatch', { filter })}</p>
         )}
       </div>

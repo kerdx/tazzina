@@ -637,6 +637,7 @@ async fn main() -> Result<()> {
         .route("/dev/aliases", post(aliases))
         .route("/dev/prefs", post(prefs))
         .route("/dev/local_prefs", post(local_prefs))
+        .route("/dev/slash", post(slash))
         .route("/dev/credentials", post(credentials))
         .route("/dev/dcc", post(dcc))
         .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
@@ -1006,7 +1007,21 @@ async fn e2e(Json(args): Json<E2eArgs>) -> Result<Json<Value>, Failure> {
 
 
 
+/// The door is `tazzina_doors::slash`; this is the route and its body parser.
+async fn slash(Json(args): Json<SlashArgs>) -> Result<Json<Value>, Failure> {
+    let answer = tazzina_doors::slash(&args.kind, args.args.unwrap_or(Value::Null))
+        .await
+        .map_err(Failure::from)?;
+    Ok(Json(answer))
+}
+
 /// The door is `tazzina_doors::local_prefs`; this is the route and its body parser.
+#[derive(Deserialize)]
+struct SlashArgs {
+    kind: String,
+    args: Option<Value>,
+}
+
 async fn local_prefs(Json(args): Json<LocalPrefsArgs>) -> Result<Json<Value>, Failure> {
     let answer = tazzina_doors::local_prefs(
         &args.kind,
@@ -1563,7 +1578,7 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                 } else {
                     let applied = live.apply(&frame.topic, &frame.payload);
                     // Rows travel resolved: see `tazzina_doors::with_mirc`.
-                    let applied = tazzina_doors::with_mirc(json!(applied));
+                    let applied = tazzina_doors::dress(json!(applied));
                     json!({
                         "type": "applied",
                         "topic": frame.topic,
