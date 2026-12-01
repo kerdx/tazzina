@@ -819,6 +819,23 @@ impl Pins {
     pub fn get(&self, nick: &str) -> Option<&Pin> {
         self.by_nick.get(&fold_nick(nick))
     }
+
+    /// Every pin, by folded nick — what a store writes and a settings pane lists.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &Pin)> {
+        self.by_nick
+            .iter()
+            .map(|(nick, pin)| (nick.as_str(), pin))
+    }
+
+    /// Put back a pin read from the disk. A verified pin also marks its master, the
+    /// way `verify` does: verification belongs to the master, not to the nick, so it
+    /// has to come back under every nick that holds the same one.
+    pub fn restore(&mut self, nick: &str, pin: Pin) {
+        if pin.verified {
+            self.verified.insert(pin.master.clone());
+        }
+        self.by_nick.insert(fold_nick(nick), pin);
+    }
 }
 
 /// How far a device can be trusted, by the rules of §7.
