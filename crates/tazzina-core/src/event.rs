@@ -144,6 +144,13 @@ pub const HANDLED: &[&str] = &[
     "e2e_incoming",
     "e2e_incoming_lost",
     "e2e_send_dropped",
+    // pairing (grappa-irc#2430, §4g): a rendezvous offered to the account's other
+    // devices, a doorbell saying the other side posted message `seq`, and the
+    // close. None of the three carries a payload — that is a REST read the two
+    // sides alone can make, and the push reaches every device of the account
+    "e2e_pairing_offered",
+    "e2e_pairing_message",
+    "e2e_pairing_closed",
     "archive_changed",
 ];
 

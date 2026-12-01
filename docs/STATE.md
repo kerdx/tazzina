@@ -590,6 +590,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    caso (`connection_state_changed`, `keep_nick_changed`, `archive_changed`,
    `whois_avatar_ready`) il caso è stato aggiunto prima di cancellare il test.
    **Fase 3 chiusa** su tutti e tre i punti: il fold, la sessione, le porte, il flip.
+   Chiuso nello stesso giro anche un buco di parità piccolo ma vero: le tre push
+   `e2e_pairing_*` di §4g erano **buttate**. Ora `event.rs` le classifica,
+   `digest::Frame::{PairingOffered, PairingMessage, PairingClosed}` le ripiega e la UI
+   le riceve come `Applied.e2ePairing`. Il messaggio non porta payload — è un
+   **campanello**: il contenuto è una lettura REST che possono fare solo le due parti,
+   e la push arriva a ogni dispositivo dell'account. Forma letta da
+   `Grappa.E2ePairing.Wire` (`@type e2e_pairing_*_payload`), non dedotta.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e
    le tre superfici (CLI, desktop, `tazzina-serve`) chiamano lo stesso codice. *Nota*: finché
    la fase 3 non è finita, la UI continua a ripiegare in TS — un kind che `state.rs` non

@@ -597,6 +597,28 @@ pub enum Frame {
     E2eLost {
         lost: Lost,
     },
+    /// Pairing (§4g): a rendezvous offered to the account's other devices, the
+    /// doorbell that the other side posted message `seq`, and the close.
+    ///
+    /// The payload of a pairing message is never on the wire: it is a REST read the
+    /// two sides alone can make, and this push reaches every device of the account.
+    #[serde(rename_all = "camelCase")]
+    PairingOffered {
+        rendezvous_id: String,
+        curve: String,
+        expires_at: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    PairingMessage {
+        rendezvous_id: String,
+        seq: i64,
+        from: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    PairingClosed {
+        rendezvous_id: String,
+        reason: String,
+    },
     /// A patch for a card already on screen: the same person again, one field more.
     #[serde(rename_all = "camelCase")]
     PeerAvatar {
@@ -637,6 +659,10 @@ impl Frame {
                 nick,
                 route,
             } => network.is_empty() || nick.is_empty() || route.is_empty(),
+            // A rendezvous named by nothing is not one this client can show.
+            Frame::PairingOffered { rendezvous_id, .. }
+            | Frame::PairingMessage { rendezvous_id, .. }
+            | Frame::PairingClosed { rendezvous_id, .. } => rendezvous_id.is_empty(),
             // A scan is a scan whatever the server said, and the connected set is not
             // this frame's business: `in_reply_to` is checked by the caller that asked.
             Frame::ServerFacts { .. }

@@ -843,6 +843,31 @@ pub fn apply_with(
                 ..Applied::untouched(windows)
             }
         }
+        "e2e_pairing_offered" | "e2e_pairing_message" | "e2e_pairing_closed" => {
+            // §4g. A reason this build does not know is carried as the server spelled
+            // it: `closed`/`expired`/`replaced` are a closed set, and a client that
+            // guessed would say a rendezvous was used when it went stale.
+            let rendezvous_id = text(payload, "rendezvous_id").unwrap_or_default();
+            if rendezvous_id.is_empty() {
+                return Applied::untouched(windows);
+            }
+            match kind {
+                "e2e_pairing_offered" => frame(windows, digest::Frame::PairingOffered {
+                    rendezvous_id,
+                    curve: text(payload, "curve").unwrap_or_default(),
+                    expires_at: text(payload, "expires_at").unwrap_or_default(),
+                }),
+                "e2e_pairing_message" => frame(windows, digest::Frame::PairingMessage {
+                    rendezvous_id,
+                    seq: payload.get("seq").and_then(Value::as_i64).unwrap_or(0),
+                    from: text(payload, "from").unwrap_or_default(),
+                }),
+                _ => frame(windows, digest::Frame::PairingClosed {
+                    rendezvous_id,
+                    reason: text(payload, "reason").unwrap_or_default(),
+                }),
+            }
+        }
         // The digest kinds: a frame that names something instead of changing a window.
         // The reading rules live in `digest.rs`; here is only the decision of what a
         // frame is, and the frames that are there and wrong come back untouched.
@@ -2050,6 +2075,62 @@ mod tests {
             talking()
         )
         .keep_nick
+        .is_none());
+    }
+
+    #[test]
+    fn the_three_pairing_pushes_are_event_a_and_nothing_more() {
+        // §4g: an offer names the code its QR carries, a message is a **doorbell**
+        // (the payload is a REST read the two sides alone make), and a close says why.
+        let offered = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "e2e_pairing_offered", "rendezvous_id": "r1",
+                     "curve": "c29tZS1rZXk", "expires_at": "2026-12-01T12:00:00Z" }),
+            talking(),
+        );
+        match offered.frame.expect("an offer") {
+            crate::digest::Frame::PairingOffered { rendezvous_id, curve, expires_at } => {
+                assert_eq!(rendezvous_id, "r1");
+                assert_eq!(curve, "c29tZS1rZXk");
+                assert_eq!(expires_at, "2026-12-01T12:00:00Z");
+            }
+            other => panic!("expected an offer, got {other:?}"),
+        }
+        // The doorbell carries no payload at all, and a client that expected one here
+        // would wait for a message the server never sends on the socket.
+        let doorbell = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "e2e_pairing_message", "rendezvous_id": "r1", "seq": 2,
+                     "from": "joiner" }),
+            talking(),
+        );
+        match doorbell.frame.expect("a doorbell") {
+            crate::digest::Frame::PairingMessage { seq, from, .. } => {
+                assert_eq!(seq, 2);
+                assert_eq!(from, "joiner");
+            }
+            other => panic!("expected a doorbell, got {other:?}"),
+        }
+        let closed = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "e2e_pairing_closed", "rendezvous_id": "r1", "reason": "expired" }),
+            talking(),
+        );
+        match closed.frame.expect("a close") {
+            crate::digest::Frame::PairingClosed { reason, .. } => {
+                // Kept as sent: `closed`/`expired`/`replaced` are a closed set, and
+                // «expired» and «replaced» are different things to a reader.
+                assert_eq!(reason, "expired");
+            }
+            other => panic!("expected a close, got {other:?}"),
+        }
+        // A rendezvous nobody names is not one this client can show.
+        assert!(apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "e2e_pairing_offered", "curve": "x" }),
+            talking()
+        )
+        .frame
         .is_none());
     }
 

@@ -217,6 +217,15 @@ export interface Applied {
   refused?: { network?: string; window?: string };
   /** A window that is new to the client: its topic is not subscribed yet. */
   opened?: { network: string; window: string };
+  /**
+   * A pairing push (§4g): a rendezvous offered to the account's other devices, the
+   * doorbell that the other side posted message `seq` (the payload itself is a REST
+   * read the two sides alone can make), or the close and its reason.
+   */
+  e2ePairing?:
+    | { kind: 'offered'; rendezvousId: string; curve: string; expiresAt: string }
+    | { kind: 'message'; rendezvousId: string; seq: number; from: string }
+    | { kind: 'closed'; rendezvousId: string; reason: string };
   /** A `/WHOIS` answer: the caller draws it where the question was asked. */
   whois?: { target: string; bundle: Record<string, unknown> };
   /**
@@ -392,6 +401,35 @@ function withFrame(applied: Applied, frame: RustFrame | undefined): Applied {
       return field({ e2eLost: frame.lost } as Applied);
     case 'peer_avatar':
       return field({ peerAvatar: rest } as Applied);
+    // Pairing: three pushes, one field, distinguished by the tag the fold kept — the
+    // doorbell carries no payload, and a pane that expected one would wait for a
+    // message the server never sends on the socket.
+    case 'pairing_offered':
+      return field({
+        e2ePairing: {
+          kind: 'offered',
+          rendezvousId: frame.rendezvousId as string,
+          curve: frame.curve as string,
+          expiresAt: frame.expiresAt as string,
+        },
+      } as Applied);
+    case 'pairing_message':
+      return field({
+        e2ePairing: {
+          kind: 'message',
+          rendezvousId: frame.rendezvousId as string,
+          seq: frame.seq as number,
+          from: frame.from as string,
+        },
+      } as Applied);
+    case 'pairing_closed':
+      return field({
+        e2ePairing: {
+          kind: 'closed',
+          rendezvousId: frame.rendezvousId as string,
+          reason: frame.reason as string,
+        },
+      } as Applied);
     default:
       // A digest this build does not know is not drawn: the fold is where the
       // reading rules live, and a shell that guessed at the fields would be a

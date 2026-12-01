@@ -116,6 +116,40 @@ describe('adopt', () => {
     expect(adopt({ windows: [], frame: { kind: 'from_the_future' } }).whois).toBeUndefined();
   });
 
+  it('names a pairing push for the pane that files it', () => {
+    const offered = adopt({
+      windows: [],
+      frame: {
+        kind: 'pairing_offered',
+        rendezvousId: 'r1',
+        curve: 'c29tZQ',
+        expiresAt: '2026-12-01T12:00:00Z',
+      },
+    });
+    expect(offered.e2ePairing).toEqual({
+      kind: 'offered',
+      rendezvousId: 'r1',
+      curve: 'c29tZQ',
+      expiresAt: '2026-12-01T12:00:00Z',
+    });
+    // A doorbell says which message to fetch and nothing about what it says.
+    const doorbell = adopt({
+      windows: [],
+      frame: { kind: 'pairing_message', rendezvousId: 'r1', seq: 2, from: 'joiner' },
+    });
+    expect(doorbell.e2ePairing).toEqual({
+      kind: 'message',
+      rendezvousId: 'r1',
+      seq: 2,
+      from: 'joiner',
+    });
+    const closed = adopt({
+      windows: [],
+      frame: { kind: 'pairing_closed', rendezvousId: 'r1', reason: 'replaced' },
+    });
+    expect(closed.e2ePairing).toEqual({ kind: 'closed', rendezvousId: 'r1', reason: 'replaced' });
+  });
+
   it('carries the flags a caller acts on', () => {
     const applied = adopt({ windows: [], severed: true, counts: true, badge: 3 });
     expect(applied.severed).toBe(true);
