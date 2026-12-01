@@ -26,8 +26,6 @@ use tazzina_core::{command, event, phoenix::Frame, userhost, watchlist, ws};
 // written once in `tazzina-doors`, because the dev shell answers the same ones
 // over HTTP and the two copies drifted while they were apart. IPC has no
 // statuses, so the refusal's sentence is the whole of it here.
-use tazzina_doors::login_json;
-
 fn client(server: &str) -> Result<Rest, String> {
     tazzina_doors::client(server).map_err(|refusal| refusal.message)
 }
@@ -59,16 +57,10 @@ pub struct LoginReply {
 /// Build the identity, protocol floor and push capability — the first call of
 /// any client, and the one that tells the user they typed the right address.
 #[tauri::command(rename_all = "snake_case")]
-async fn probe(server: String) -> Result<Probe, String> {
-    let rest = client(&server)?;
-    let config = rest.config().await.map_err(|error| error.detail())?;
-    Ok(Probe {
-        server: config.server,
-        version: config.version,
-        protocol: config.protocol_version,
-        floor: config.min_protocol_version,
-        push: config.push_content_encoding,
-    })
+async fn probe(server: String) -> Result<Value, String> {
+    tazzina_doors::probe(&server)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// A per-client token (sent as the password, per the contract) or nick and
@@ -92,43 +84,26 @@ async fn login(
 /// `PublicKeyCredentialRequestOptions`, base64url and all.
 #[tauri::command(rename_all = "snake_case")]
 async fn passkey_options(server: String, identifier: String) -> Result<Value, String> {
-    let rest = client(&server)?;
-    let options = rest
-        .passkey_options(&identifier)
+    tazzina_doors::passkey_options(&server, &identifier)
         .await
-        .map_err(|error| error.detail())?;
-    Ok(serde_json::json!({ "options": options }))
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /auth/passkeys/verify` — passwordless login. The assertion is carried
 /// as the browser produced it; this side does not look inside it.
 #[tauri::command(rename_all = "snake_case")]
-async fn passkey_verify(server: String, assertion: Value) -> Result<LoginReply, String> {
-    let rest = client(&server)?;
-    let reply = rest
-        .passkey_verify(assertion)
+async fn passkey_verify(server: String, assertion: Value) -> Result<Value, String> {
+    tazzina_doors::passkey_verify(&server, assertion)
         .await
-        .map_err(|error| error.detail())?;
-    let value = login_json(&reply);
-    Ok(LoginReply {
-        token: value["token"].as_str().unwrap_or_default().to_string(),
-        subject: value["subject"].clone(),
-    })
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /auth/passkeys/second-factor` — the passkey half of a two-step login.
 #[tauri::command(rename_all = "snake_case")]
-async fn passkey_second_factor(server: String, assertion: Value) -> Result<LoginReply, String> {
-    let rest = client(&server)?;
-    let reply = rest
-        .passkey_second_factor(assertion)
+async fn passkey_second_factor(server: String, assertion: Value) -> Result<Value, String> {
+    tazzina_doors::passkey_second_factor(&server, assertion)
         .await
-        .map_err(|error| error.detail())?;
-    let value = login_json(&reply);
-    Ok(LoginReply {
-        token: value["token"].as_str().unwrap_or_default().to_string(),
-        subject: value["subject"].clone(),
-    })
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /auth/passkeys/recover` — a lost authenticator, replaced by a recovery
@@ -138,17 +113,10 @@ async fn passkey_recover(
     server: String,
     identifier: String,
     recovery_code: String,
-) -> Result<LoginReply, String> {
-    let rest = client(&server)?;
-    let reply = rest
-        .passkey_recover(&identifier, &recovery_code)
+) -> Result<Value, String> {
+    tazzina_doors::passkey_recover(&server, &identifier, &recovery_code)
         .await
-        .map_err(|error| error.detail())?;
-    let value = login_json(&reply);
-    Ok(LoginReply {
-        token: value["token"].as_str().unwrap_or_default().to_string(),
-        subject: value["subject"].clone(),
-    })
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /auth/totp/verify` — the second factor against a challenge from
@@ -159,17 +127,10 @@ async fn totp_verify(
     server: String,
     challenge_token: String,
     code: String,
-) -> Result<LoginReply, String> {
-    let rest = client(&server)?;
-    let reply = rest
-        .totp_verify(&challenge_token, &code)
+) -> Result<Value, String> {
+    tazzina_doors::totp_verify(&server, &challenge_token, &code)
         .await
-        .map_err(|error| error.detail())?;
-    let value = login_json(&reply);
-    Ok(LoginReply {
-        token: value["token"].as_str().unwrap_or_default().to_string(),
-        subject: value["subject"].clone(),
-    })
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /auth/share/consume` — a share link redeemed for a session.
@@ -180,17 +141,10 @@ async fn totp_verify(
 /// arrives already extracted from the URL's fragment (`share.ts::tokenOfLink`):
 /// the fragment is the one part of a URL a browser never sends.
 #[tauri::command(rename_all = "snake_case")]
-async fn share_consume(server: String, token: String) -> Result<LoginReply, String> {
-    let rest = client(&server)?;
-    let reply = rest
-        .share_consume(&token)
+async fn share_consume(server: String, token: String) -> Result<Value, String> {
+    tazzina_doors::share_consume(&server, &token)
         .await
-        .map_err(|error| error.detail())?;
-    let value = login_json(&reply);
-    Ok(LoginReply {
-        token: value["token"].as_str().unwrap_or_default().to_string(),
-        subject: value["subject"].clone(),
-    })
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /session/networks` — attach an additional network to this subject.
@@ -211,9 +165,10 @@ async fn session_attach(server: String, token: String, network: String) -> Resul
 /// Networks, channels and the newest page of each, in one request — the cold
 /// boot that must not fan out per channel.
 #[tauri::command(rename_all = "snake_case")]
-async fn boot(server: String, token: String) -> Result<tazzina_core::wire::Boot, String> {
-    let rest = client(&server)?.with_token(token);
-    rest.boot().await.map_err(|error| error.detail())
+async fn boot(server: String, token: String) -> Result<Value, String> {
+    tazzina_doors::boot(&server, &token)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST …/messages`. The echo comes back here *and* on the channel topic; the
@@ -390,11 +345,10 @@ async fn archive_purge(
     token: String,
     network: String,
     target: String,
-) -> Result<(), String> {
-    let rest = client(&server)?.with_token(token);
-    rest.archive_purge(&network, &target)
+) -> Result<Value, String> {
+    tazzina_doors::archive_purge(&server, &token, &network, &target)
         .await
-        .map_err(|error| error.detail())
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /networks/:slug/ignores` — the mask rules of one network.
@@ -525,13 +479,9 @@ async fn aliases(
     token: String,
     aliases: Option<std::collections::BTreeMap<String, String>>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let reply = match aliases {
-        Some(aliases) => rest.aliases_save(aliases).await,
-        None => rest.aliases().await,
-    }
-    .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+    tazzina_doors::aliases(&server, &token, aliases)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// The per-identity switches of `/me/settings/*` a client can act on: the upload
@@ -542,8 +492,6 @@ async fn aliases(
 /// one writes; for the TTL an absent key reads, `null` clears back to the host's
 /// default and a number pins it — so that field is a raw `Value` here and not an
 /// `Option<u32>`, because «absent» and «null» are different requests.
-// One argument per kind's payload, because a command's shape is its JS call: the
-// `kind` decides which of them is read, and the others stay absent.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command(rename_all = "snake_case")]
 async fn prefs(
@@ -558,77 +506,9 @@ async fn prefs(
     value: Option<Value>,
     verb: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    match kind.as_str() {
-        "ttl" => {
-            let answer = match upload_ttl_seconds {
-                None => rest.upload_ttl().await,
-                Some(Value::Null) => rest.upload_ttl_set(None).await,
-                Some(value) => {
-                    let seconds = value
-                        .as_u64()
-                        .and_then(|count| u32::try_from(count).ok())
-                        .ok_or("upload_ttl_seconds is a positive integer or null")?;
-                    rest.upload_ttl_set(Some(seconds)).await
-                }
-            }
-            .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "peer_profiles" => {
-            let answer = match show_peer_profiles {
-                None => rest.peer_profiles().await,
-                Some(enabled) => rest.peer_profiles_set(enabled).await,
-            }
-            .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "upload_confirm" => {
-            let answer = match upload_confirm_enabled {
-                None => rest.upload_confirm().await,
-                Some(enabled) => rest.upload_confirm_set(enabled).await,
-            }
-            .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "display_prefs" => {
-            let answer = match &display_prefs {
-                None => rest.display_prefs().await,
-                Some(prefs) => rest.display_prefs_set(prefs).await,
-            }
-            .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        // The six per-key doors of `/me/settings/*`, one arm: the shape is the
-        // same and only the path/field spelling differs (`rest::Setting` has
-        // both, so a shell cannot derive one from the other).
-        "setting" => {
-            let name = setting.ok_or("a setting needs a `setting` name")?;
-            let which = tazzina_core::rest::Setting::from_name(&name).ok_or_else(|| {
-                format!(
-                    "unknown setting `{name}`: ban_mask_form, auto_away_debounce, auto_away_reason, \
-                     away_nick_suffix, quit_part_reason or notification_prefs"
-                )
-            })?;
-            let answer = match value {
-                None => rest.setting(which).await,
-                Some(value) => rest.setting_set(which, value).await,
-            }
-            .map_err(|error| error.detail())?;
-            Ok(answer)
-        }
-        // `POST /me/settings/command-counts`: a different verb, a different
-        // answer (`{command_counts: {verb: n}}`).
-        "command_count" => {
-            let verb = verb.ok_or("a command_count needs a `verb`")?;
-            rest.command_count(&verb)
-                .await
-                .map_err(|error| error.detail())
-        }
-        other => Err(format!(
-            "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm, display_prefs, setting or command_count"
-        )),
-    }
+    tazzina_doors::prefs(&server, &token, &kind, upload_ttl_seconds, show_peer_profiles, upload_confirm_enabled, display_prefs, setting.as_deref(), value, verb.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// The consent table of an encrypted chat (`CLIENT_PROTOCOL.md` §4i): the table,
@@ -677,101 +557,9 @@ async fn theme(
     mime: Option<String>,
     data_b64: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    match kind.as_str() {
-        "list" => serde_json::to_value(rest.themes().await.map_err(|e| e.detail())?)
-            .map_err(|error| error.to_string()),
-        "active" => serde_json::to_value(rest.me_theme().await.map_err(|e| e.detail())?)
-            .map_err(|error| error.to_string()),
-        "apply" => {
-            let light = light.ok_or("applying a theme needs a `light` id")?;
-            serde_json::to_value(
-                rest.me_theme_set(light, dark)
-                    .await
-                    .map_err(|e| e.detail())?,
-            )
-            .map_err(|error| error.to_string())
-        }
-        "mine" => {
-            let answer = rest.my_themes().await.map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "copy" => {
-            let wanted = id.ok_or("copying a theme needs an `id`")?;
-            let answer = rest
-                .theme_copy(wanted)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "publish" => {
-            let wanted = id.ok_or("publishing a theme needs an `id`")?;
-            let answer = rest
-                .theme_publish(wanted)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "unpublish" => {
-            let wanted = id.ok_or("unpublishing a theme needs an `id`")?;
-            let answer = rest
-                .theme_unpublish(wanted)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "delete" => {
-            let wanted = id.ok_or("deleting a theme needs an `id`")?;
-            let reply = rest
-                .theme_delete(wanted)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(reply).map_err(|error| error.to_string())
-        }
-        "create" => {
-            let wanted = name.ok_or("creating a theme needs a `name`")?;
-            let tokens = payload.ok_or("creating a theme needs a `payload`")?;
-            let answer = rest
-                .theme_create(&wanted, tokens)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "update" => {
-            let wanted = id.ok_or("updating a theme needs an `id`")?;
-            let renamed = name.ok_or("updating a theme needs a `name`")?;
-            let tokens = payload.ok_or("updating a theme needs a `payload`")?;
-            let answer = rest
-                .theme_update(wanted, &renamed, tokens)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "backgrounds" => {
-            let answer = rest.theme_backgrounds().await.map_err(|error| error.detail())?;
-            Ok(answer)
-        }
-        "background_url" => {
-            let address = url.ok_or("re-hosting a background needs a `url`")?;
-            let answer = rest
-                .theme_background_url(&address)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        "background_file" => {
-            let file = filename.ok_or("uploading a background needs a `filename`")?;
-            let bytes = data_b64.ok_or("uploading a background needs `data_b64`")?;
-            let answer = rest
-                .theme_background_b64(&file, mime.as_deref(), &bytes)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(answer).map_err(|error| error.to_string())
-        }
-        other => Err(format!(
-            "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish, delete, create, update, backgrounds, background_url or background_file"
-        )),
-    }
+    tazzina_doors::theme(&server, &token, &kind, light, dark, id, name.as_deref(), payload, url.as_deref(), filename.as_deref(), mime.as_deref(), data_b64.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /me/settings/vhost`, and the `PUT` beside it when `selection` is set:
@@ -869,66 +657,9 @@ async fn e2e(
     ids: Option<Vec<i64>>,
     after: Option<i64>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    match kind.as_str() {
-        "devices" => {
-            let devices = rest
-                .e2e_devices(&network)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(devices).map_err(|error| error.to_string())
-        }
-        "register" => {
-            let block = block.ok_or("block is required to register a device")?;
-            rest.e2e_device_add(&network, block)
-                .await
-                .map_err(|error| error.detail())
-        }
-        "remove" => {
-            let handle = did.ok_or("did is required to remove a device")?;
-            rest.e2e_device_remove(&network, &handle)
-                .await
-                .map_err(|error| error.detail())
-        }
-        "list" => rest
-            .e2e_list(&network)
-            .await
-            .map_err(|error| error.detail()),
-        "list_put" => {
-            let list = list.ok_or("list is required to put a list")?;
-            rest.e2e_list_put(&network, list)
-                .await
-                .map_err(|error| error.detail())
-        }
-        "inbox" => {
-            let handle = did.ok_or("did is required to read an inbox")?;
-            let inbox = rest
-                .e2e_inbox(&network, &handle, after)
-                .await
-                .map_err(|error| error.detail())?;
-            serde_json::to_value(inbox).map_err(|error| error.to_string())
-        }
-        "ack" => {
-            let handle = did.ok_or("did is required to ack an inbox")?;
-            let ids = ids.ok_or("ids is required to ack an inbox")?;
-            rest.e2e_inbox_ack(&network, &handle, &ids)
-                .await
-                .map_err(|error| error.detail())
-        }
-        "send" => {
-            let message = message.ok_or("message is required to send")?;
-            rest.e2e_send(&network, message)
-                .await
-                .map_err(|error| error.detail())
-        }
-        "drop" => rest
-            .e2e_keys_drop(&network)
-            .await
-            .map_err(|error| error.detail()),
-        other => Err(format!(
-            "unknown e2e kind `{other}`: devices, register, remove, list, list_put, inbox, ack, send or drop"
-        )),
-    }
+    tazzina_doors::e2e(&server, &token, &network, &kind, did.as_deref(), block, list, message, ids, after)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 
@@ -960,38 +691,9 @@ async fn e2e_engine(
     profile: String,
     frames: Vec<Value>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    let (mut engine, store) =
-        tazzina_core::e2e_engine::Engine::open(&profile).map_err(|error| error.to_string())?;
-    let inbound: Vec<tazzina_core::e2e_engine::Inbound> = frames
-        .iter()
-        .filter_map(tazzina_core::e2e_engine::Inbound::from_value)
-        .collect();
-    let pass = engine.pass(&inbound);
-    let did = engine.device.did.clone();
-    if !pass.acks.is_empty() {
-        if let Err(error) = rest.e2e_inbox_ack(&network, &did, &pass.acks).await {
-            // A failed ack loses nothing but a second read: the rows are still queued,
-            // and the next pass acks them again. Worth saying, not worth failing over.
-            eprintln!("ack refused ({:?}): {error}", pass.acks);
-        }
-    }
-    for refusal in &pass.refusals {
-        let body = serde_json::json!({
-            "target": refusal.target,
-            "verb": refusal.verb.as_str(),
-            "from": did,
-            "to": "*",
-            "payload": refusal.payload,
-        });
-        if let Err(error) = rest.e2e_send(&network, body).await {
-            eprintln!("nack refused for {}: {error}", refusal.target);
-        }
-    }
-    engine
-        .save(&store, &profile)
-        .map_err(|error| error.to_string())?;
-    serde_json::to_value(&pass).map_err(|error| error.to_string())
+    tazzina_doors::e2e_engine(&server, &token, &network, &profile, frames)
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// The push surface a client token can reach: the VAPID key, the device roster,

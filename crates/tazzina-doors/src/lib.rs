@@ -841,6 +841,402 @@ pub async fn network(server: &str, token: &str, network: &str, kind: &str, conne
     serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
 }
 
+/// The E2E identity surface (`docs/E2E_PROTOCOL.md` §3): the devices grappa holds
+/// for this account on one network, their registration, the signed list, the inbox
+/// and the drop.
+///
+/// One command with a `kind`, because the seven are one subject — one identity per
+/// network. Nothing here seals or opens a message: the Olm half is vodozemac and
+/// belongs to the client's own engine, not to a REST door.
+#[allow(clippy::too_many_arguments)]
+pub async fn e2e(server: &str, token: &str, network: &str, kind: &str, did: Option<&str>, block: Option<Value>, list: Option<Value>, message: Option<Value>, ids: Option<Vec<i64>>, after: Option<i64>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    match kind {
+        "devices" => {
+            let devices = rest
+                .e2e_devices(network)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(devices).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "register" => {
+            let block = block.ok_or_else(|| Refusal::blunt("block is required to register a device"))?;
+            rest.e2e_device_add(network, block)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "remove" => {
+            let handle = did.ok_or_else(|| Refusal::blunt("did is required to remove a device"))?;
+            rest.e2e_device_remove(network, handle)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "list" => rest
+            .e2e_list(network)
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+        "list_put" => {
+            let list = list.ok_or_else(|| Refusal::blunt("list is required to put a list"))?;
+            rest.e2e_list_put(network, list)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "inbox" => {
+            let handle = did.ok_or_else(|| Refusal::blunt("did is required to read an inbox"))?;
+            let inbox = rest
+                .e2e_inbox(network, handle, after)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(inbox).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "ack" => {
+            let handle = did.ok_or_else(|| Refusal::blunt("did is required to ack an inbox"))?;
+            let ids = ids.ok_or_else(|| Refusal::blunt("ids is required to ack an inbox"))?;
+            rest.e2e_inbox_ack(network, handle, &ids)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "send" => {
+            let message = message.ok_or_else(|| Refusal::blunt("message is required to send"))?;
+            rest.e2e_send(network, message)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "drop" => rest
+            .e2e_keys_drop(network)
+            .await
+            .map_err(|error| Refusal::rest(&error)),
+        other => Err(Refusal::blunt(format!("unknown e2e kind `{other}`: devices, register, remove, list, list_put, inbox, ack, send or drop"))),
+    }
+}
+
+/// The E2E **engine** door: what arrived, folded into rows a screen can draw.
+///
+/// The crypto is `tazzina_core::e2e_engine`, not this shell: the frames come from the
+/// UI's own socket, the engine opens them, and this side does the three things that
+/// need a token — ack the rows that were read, post the `nack`s the others owe, and
+/// write the ratchet back to the disk it came from.
+pub async fn e2e_engine(server: &str, token: &str, network: &str, profile: &str, frames: Vec<Value>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let (mut engine, store) =
+        tazzina_core::e2e_engine::Engine::open(profile).map_err(|error| Refusal::blunt(error.to_string()))?;
+    let inbound: Vec<tazzina_core::e2e_engine::Inbound> = frames
+        .iter()
+        .filter_map(tazzina_core::e2e_engine::Inbound::from_value)
+        .collect();
+    let pass = engine.pass(&inbound);
+    let did = engine.device.did.clone();
+    if !pass.acks.is_empty() {
+        if let Err(error) = rest.e2e_inbox_ack(network, &did, &pass.acks).await {
+            // A failed ack loses nothing but a second read: the rows are still queued,
+            // and the next pass acks them again. Worth saying, not worth failing over.
+            eprintln!("ack refused ({:?}): {error}", pass.acks);
+        }
+    }
+    for refusal in &pass.refusals {
+        let body = serde_json::json!({
+            "target": refusal.target,
+            "verb": refusal.verb.as_str(),
+            "from": did,
+            "to": "*",
+            "payload": refusal.payload,
+        });
+        if let Err(error) = rest.e2e_send(network, body).await {
+            eprintln!("nack refused for {}: {error}", refusal.target);
+        }
+    }
+    engine
+        .save(&store, profile)
+        .map_err(|error| Refusal::blunt(error.to_string()))?;
+    serde_json::to_value(&pass).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `GET /me/settings/aliases`, and the `PUT` beside it when `aliases` is set:
+/// the identity's command aliases. `Some({})` is «cancellali tutti» — the body is
+/// wrapped under an `aliases` key precisely so an empty map is a request.
+pub async fn aliases(server: &str, token: &str, aliases: Option<std::collections::BTreeMap<String, String>>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = match aliases {
+        Some(aliases) => rest.aliases_save(aliases).await,
+        None => rest.aliases().await,
+    }
+    .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// The per-identity switches of `/me/settings/*` a client can act on: the upload
+/// TTL, the pre-upload confirm, the peer-profile opt-in, and the display map.
+///
+/// One command with a `kind`, like the network's own writes. The read/write split
+/// follows the body: for the two booleans an absent key **reads** and a present
+/// one writes; for the TTL an absent key reads, `null` clears back to the host's
+/// default and a number pins it — so that field is a raw `Value` here and not an
+/// `Option<u32>`, because «absent» and «null» are different requests.
+#[allow(clippy::too_many_arguments)]
+pub async fn prefs(server: &str, token: &str, kind: &str, upload_ttl_seconds: Option<Value>, show_peer_profiles: Option<bool>, upload_confirm_enabled: Option<bool>, display_prefs: Option<tazzina_core::rest::DisplayPrefs>, setting: Option<&str>, value: Option<Value>, verb: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    match kind {
+        "ttl" => {
+            let answer = match upload_ttl_seconds {
+                None => rest.upload_ttl().await,
+                Some(Value::Null) => rest.upload_ttl_set(None).await,
+                Some(value) => {
+                    let seconds = value
+                        .as_u64()
+                        .and_then(|count| u32::try_from(count).ok())
+                        .ok_or_else(|| Refusal::blunt("upload_ttl_seconds is a positive integer or null"))?;
+                    rest.upload_ttl_set(Some(seconds)).await
+                }
+            }
+            .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "peer_profiles" => {
+            let answer = match show_peer_profiles {
+                None => rest.peer_profiles().await,
+                Some(enabled) => rest.peer_profiles_set(enabled).await,
+            }
+            .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "upload_confirm" => {
+            let answer = match upload_confirm_enabled {
+                None => rest.upload_confirm().await,
+                Some(enabled) => rest.upload_confirm_set(enabled).await,
+            }
+            .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "display_prefs" => {
+            let answer = match &display_prefs {
+                None => rest.display_prefs().await,
+                Some(prefs) => rest.display_prefs_set(prefs).await,
+            }
+            .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        // The six per-key doors of `/me/settings/*`, one arm: the shape is the
+        // same and only the path/field spelling differs (`rest::Setting` has
+        // both, so a shell cannot derive one from the other).
+        "setting" => {
+            let name = setting.ok_or_else(|| Refusal::blunt("a setting needs a `setting` name"))?;
+            let which = tazzina_core::rest::Setting::from_name(name).ok_or_else(|| Refusal::blunt(format!("unknown setting `{name}`: ban_mask_form, auto_away_debounce, auto_away_reason, \
+                     away_nick_suffix, quit_part_reason or notification_prefs")))?;
+            let answer = match value {
+                None => rest.setting(which).await,
+                Some(value) => rest.setting_set(which, value).await,
+            }
+            .map_err(|error| Refusal::rest(&error))?;
+            Ok(answer)
+        }
+        // `POST /me/settings/command-counts`: a different verb, a different
+        // answer (`{command_counts: {verb: n}}`).
+        "command_count" => {
+            let verb = verb.ok_or_else(|| Refusal::blunt("a command_count needs a `verb`"))?;
+            rest.command_count(verb)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        other => Err(Refusal::blunt(format!("unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm, display_prefs, setting or command_count"))),
+    }
+}
+
+/// `GET /boot` — windows, rows and the snapshot a cold start reads. Returned as
+/// JSON: the shell has no type of its own to add to it.
+pub async fn boot(server: &str, token: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    let reply = rest.boot().await.map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+/// `GET /api/config` — the three numbers the shell gates on, under the names the
+/// door chip prints.
+pub async fn probe(server: &str) -> Answer {
+    let rest = client(server)?;
+    let config = rest.config().await.map_err(|error| Refusal::rest(&error))?;
+    Ok(json!({
+        "server": config.server,
+        "version": config.version,
+        "protocol": config.protocol_version,
+        "floor": config.min_protocol_version,
+        "push": config.push_content_encoding,
+    }))
+}
+
+/// `POST /auth/totp/verify` — the code against a login's challenge. The answer is
+/// the login envelope, the same one `login` hands back.
+pub async fn totp_verify(server: &str, challenge_token: &str, code: &str) -> Answer {
+    let rest = client(server)?;
+    let reply = rest
+        .totp_verify(challenge_token, code)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(login_json(&reply))
+}
+
+/// `POST /auth/passkeys/options` — the WebAuthn options for a passwordless
+/// account, passed through untouched for `navigator.credentials.get`.
+pub async fn passkey_options(server: &str, identifier: &str) -> Answer {
+    let rest = client(server)?;
+    let options = rest
+        .passkey_options(identifier)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(json!({ "options": options }))
+}
+
+/// `POST /auth/passkeys/verify` — the assertion back from the device.
+pub async fn passkey_verify(server: &str, assertion: Value) -> Answer {
+    let rest = client(server)?;
+    let reply = rest
+        .passkey_verify(assertion)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(login_json(&reply))
+}
+
+/// `POST /auth/passkeys/second-factor` — the same assertion, for an account whose
+/// second factor is the device rather than a code.
+pub async fn passkey_second_factor(server: &str, assertion: Value) -> Answer {
+    let rest = client(server)?;
+    let reply = rest
+        .passkey_second_factor(assertion)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(login_json(&reply))
+}
+
+/// `POST /auth/passkeys/recover` — the recovery code, spent once, against the
+/// account the identifier names.
+pub async fn passkey_recover(server: &str, identifier: &str, recovery_code: &str) -> Answer {
+    let rest = client(server)?;
+    let reply = rest
+        .passkey_recover(identifier, recovery_code)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(login_json(&reply))
+}
+
+/// `POST /auth/share/consume` — the visitor's half of a share: the token in, the
+/// login envelope out.
+pub async fn share_consume(server: &str, token: &str) -> Answer {
+    let rest = client(server)?;
+    let reply = rest
+        .share_consume(token)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(login_json(&reply))
+}
+
+/// `DELETE /archive/:target` — destructive and irreversible; the pane asks first.
+pub async fn archive_purge(server: &str, token: &str, network: &str, target: &str) -> Answer {
+    let rest = client(server)?.with_token(token);
+    rest.archive_purge(network, target)
+        .await
+        .map_err(|error| Refusal::rest(&error))?;
+    Ok(Value::Null)
+}
+
+/// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick —
+/// plus the author's half (`create`/`update`) and the two background doors, which
+/// is why the argument list is long: they are one family behind one `kind`.
+#[allow(clippy::too_many_arguments)]
+pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, dark: Option<i64>, id: Option<i64>, name: Option<&str>, payload: Option<Value>, url: Option<&str>, filename: Option<&str>, mime: Option<&str>, data_b64: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    match kind {
+        "list" => serde_json::to_value(rest.themes().await.map_err(|error| Refusal::rest(&error))?)
+            .map_err(|error| Refusal::blunt(error.to_string())),
+        "active" => serde_json::to_value(rest.me_theme().await.map_err(|error| Refusal::rest(&error))?)
+            .map_err(|error| Refusal::blunt(error.to_string())),
+        "apply" => {
+            let light = light.ok_or_else(|| Refusal::blunt("applying a theme needs a `light` id"))?;
+            serde_json::to_value(
+                rest.me_theme_set(light, dark)
+                    .await
+                    .map_err(|error| Refusal::rest(&error))?,
+            )
+            .map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "mine" => {
+            let answer = rest.my_themes().await.map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "copy" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("copying a theme needs an `id`"))?;
+            let answer = rest
+                .theme_copy(wanted)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "publish" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("publishing a theme needs an `id`"))?;
+            let answer = rest
+                .theme_publish(wanted)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "unpublish" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("unpublishing a theme needs an `id`"))?;
+            let answer = rest
+                .theme_unpublish(wanted)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "delete" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("deleting a theme needs an `id`"))?;
+            let reply = rest
+                .theme_delete(wanted)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "create" => {
+            let wanted = name.ok_or_else(|| Refusal::blunt("creating a theme needs a `name`"))?;
+            let tokens = payload.ok_or_else(|| Refusal::blunt("creating a theme needs a `payload`"))?;
+            let answer = rest
+                .theme_create(wanted, tokens)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "update" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("updating a theme needs an `id`"))?;
+            let renamed = name.ok_or_else(|| Refusal::blunt("updating a theme needs a `name`"))?;
+            let tokens = payload.ok_or_else(|| Refusal::blunt("updating a theme needs a `payload`"))?;
+            let answer = rest
+                .theme_update(wanted, renamed, tokens)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "backgrounds" => {
+            let answer = rest.theme_backgrounds().await.map_err(|error| Refusal::rest(&error))?;
+            Ok(answer)
+        }
+        "background_url" => {
+            let address = url.ok_or_else(|| Refusal::blunt("re-hosting a background needs a `url`"))?;
+            let answer = rest
+                .theme_background_url(address)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "background_file" => {
+            let file = filename.ok_or_else(|| Refusal::blunt("uploading a background needs a `filename`"))?;
+            let bytes = data_b64.ok_or_else(|| Refusal::blunt("uploading a background needs `data_b64`"))?;
+            let answer = rest
+                .theme_background_b64(file, mime, bytes)
+                .await
+                .map_err(|error| Refusal::rest(&error))?;
+            serde_json::to_value(answer).map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        other => Err(Refusal::blunt(format!("unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish, delete, create, update, backgrounds, background_url or background_file"))),
+    }
+}
+
 
 #[cfg(test)]
 mod tests {

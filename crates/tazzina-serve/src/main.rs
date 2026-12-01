@@ -30,8 +30,6 @@ use tazzina_core::phoenix::Frame;
 use tazzina_core::rest::{
     Rest, RestError,
 };
-use tazzina_core::wire::Boot;
-use tazzina_doors::login_json;
 use tower_http::cors::CorsLayer;
 use tazzina_core::event;
 use tazzina_core::userhost;
@@ -259,115 +257,35 @@ struct IgnoreArgs {
     watching: bool,
 }
 
-/// `GET /me/settings/aliases` and the `PUT` beside it: the identity's command
-/// aliases. The body is wrapped under `aliases` — an empty map is a real
-/// «cancellali tutti», not the absence of a request.
+/// The door is `tazzina_doors::aliases`; this is the route and its body parser.
 async fn aliases(Json(args): Json<AliasArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    let reply = match args.aliases {
-        Some(aliases) => rest.aliases_save(aliases).await,
-        None => rest.aliases().await,
-    }
-    .map_err(Failure::rest)?;
-    Ok(Json(
-        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
-    ))
+    let answer = tazzina_doors::aliases(
+        &args.server,
+        &args.token,
+        args.aliases,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
-/// The three per-identity switches of `/me/settings/*` a client can act on: the
-/// upload TTL, the pre-upload confirm, and the peer-profile opt-in.
-///
-/// One door with a `kind`, like the network's own writes, because they are one
-/// family of small typed settings. The read/write split follows the body: for the
-/// two booleans an absent key **reads** and a present one writes; for the TTL an
-/// absent key reads, `null` clears back to the host's default and a number pins
-/// it — which is why that field is a raw `Value` here and not an `Option<u32>`:
-/// «absent» and «null» are different requests.
+/// The door is `tazzina_doors::prefs`; this is the route and its body parser.
 async fn prefs(Json(args): Json<PrefsArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    // Each arm answers its own typed struct, so each one is serialised where it
-    // is produced: one `Value` at the end, and no arm has to know the others.
-    let reply = match args.kind.as_str() {
-        "ttl" => {
-            let answer = match args.upload_ttl_seconds {
-                None => rest.upload_ttl().await,
-                Some(Value::Null) => rest.upload_ttl_set(None).await,
-                Some(value) => {
-                    let seconds = value
-                        .as_u64()
-                        .and_then(|count| u32::try_from(count).ok())
-                        .ok_or_else(|| {
-                            Failure::blunt("upload_ttl_seconds is a positive integer or null".into())
-                        })?;
-                    rest.upload_ttl_set(Some(seconds)).await
-                }
-            }
-            .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "peer_profiles" => {
-            let answer = match args.show_peer_profiles {
-                None => rest.peer_profiles().await,
-                Some(enabled) => rest.peer_profiles_set(enabled).await,
-            }
-            .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "upload_confirm" => {
-            let answer = match args.upload_confirm_enabled {
-                None => rest.upload_confirm().await,
-                Some(enabled) => rest.upload_confirm_set(enabled).await,
-            }
-            .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "display_prefs" => {
-            let answer = match &args.display_prefs {
-                None => rest.display_prefs().await,
-                Some(prefs) => rest.display_prefs_set(prefs).await,
-            }
-            .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        // The six per-key doors of `/me/settings/*` that answer
-        // `{<field>: value}`: one arm, because the shape is the same and only the
-        // path/field spelling differs (`rest::Setting` carries both).
-        "setting" => {
-            let name = args
-                .setting
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("a setting needs a `setting` name".into()))?;
-            let which = tazzina_core::rest::Setting::from_name(name).ok_or_else(|| {
-                Failure::blunt(format!(
-                    "unknown setting `{name}`: ban_mask_form, auto_away_debounce, auto_away_reason, \
-                     away_nick_suffix, quit_part_reason or notification_prefs"
-                ))
-            })?;
-            let answer = match args.value {
-                None => rest.setting(which).await,
-                Some(value) => rest.setting_set(which, value).await,
-            }
-            .map_err(Failure::rest)?;
-            Ok(answer)
-        }
-        // `POST /me/settings/command-counts` — a different verb and a different
-        // answer (`{command_counts: {verb: n}}`), so a different arm.
-        "command_count" => {
-            let verb = args
-                .verb
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("a command_count needs a `verb`".into()))?;
-            let answer = rest.command_count(verb).await.map_err(Failure::rest)?;
-            Ok(answer)
-        }
-        other => {
-            return Err(Failure::blunt(format!(
-                "unknown prefs kind `{other}`: ttl, peer_profiles, upload_confirm, display_prefs, setting or command_count"
-            )))
-        }
-    }
-    .map_err(|error| Failure::blunt(error.to_string()))?;
-    Ok(Json(reply))
+    let answer = tazzina_doors::prefs(
+        &args.server,
+        &args.token,
+        &args.kind,
+        args.upload_ttl_seconds,
+        args.show_peer_profiles,
+        args.upload_confirm_enabled,
+        args.display_prefs,
+        args.setting.as_deref(),
+        args.value,
+        args.verb.as_deref(),
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -740,16 +658,14 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+/// The door is `tazzina_doors::probe`; this is the route and its body parser.
 async fn probe(Json(args): Json<ProbeArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let config = rest.config().await.map_err(Failure::rest)?;
-    Ok(Json(json!({
-        "server": config.server,
-        "version": config.version,
-        "protocol": config.protocol_version,
-        "floor": config.min_protocol_version,
-        "push": config.push_content_encoding,
-    })))
+    let answer = tazzina_doors::probe(
+        &args.server,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 
@@ -774,13 +690,16 @@ struct TotpArgs {
     code: String,
 }
 
+/// The door is `tazzina_doors::totp_verify`; this is the route and its body parser.
 async fn totp_verify(Json(args): Json<TotpArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let reply = rest
-        .totp_verify(&args.challenge_token, &args.code)
-        .await
-        .map_err(Failure::rest)?;
-    Ok(Json(login_json(&reply)))
+    let answer = tazzina_doors::totp_verify(
+        &args.server,
+        &args.challenge_token,
+        &args.code,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -789,18 +708,15 @@ struct PasskeyIdentifierArgs {
     identifier: String,
 }
 
-/// `POST /auth/passkeys/options` — the WebAuthn options for a passwordless
-/// account, passed through as the server wrote them (base64url strings are the
-/// browser's format already).
-async fn passkey_options(
-    Json(args): Json<PasskeyIdentifierArgs>,
-) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let options = rest
-        .passkey_options(&args.identifier)
-        .await
-        .map_err(Failure::rest)?;
-    Ok(Json(json!({ "options": options })))
+/// The door is `tazzina_doors::passkey_options`; this is the route and its body parser.
+async fn passkey_options(Json(args): Json<PasskeyIdentifierArgs>) -> Result<Json<Value>, Failure> {
+    let answer = tazzina_doors::passkey_options(
+        &args.server,
+        &args.identifier,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -811,29 +727,26 @@ struct PasskeyAssertionArgs {
     assertion: Value,
 }
 
-/// `POST /auth/passkeys/verify` — passwordless login. The answer is the login
-/// envelope, through the same `login_json` as every other entrance.
-async fn passkey_verify(
-    Json(args): Json<PasskeyAssertionArgs>,
-) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let reply = rest
-        .passkey_verify(args.assertion)
-        .await
-        .map_err(Failure::rest)?;
-    Ok(Json(login_json(&reply)))
+/// The door is `tazzina_doors::passkey_verify`; this is the route and its body parser.
+async fn passkey_verify(Json(args): Json<PasskeyAssertionArgs>) -> Result<Json<Value>, Failure> {
+    let answer = tazzina_doors::passkey_verify(
+        &args.server,
+        args.assertion,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
-/// `POST /auth/passkeys/second-factor` — the passkey half of a two-step login.
-async fn passkey_second_factor(
-    Json(args): Json<PasskeyAssertionArgs>,
-) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let reply = rest
-        .passkey_second_factor(args.assertion)
-        .await
-        .map_err(Failure::rest)?;
-    Ok(Json(login_json(&reply)))
+/// The door is `tazzina_doors::passkey_second_factor`; this is the route and its body parser.
+async fn passkey_second_factor(Json(args): Json<PasskeyAssertionArgs>) -> Result<Json<Value>, Failure> {
+    let answer = tazzina_doors::passkey_second_factor(
+        &args.server,
+        args.assertion,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -843,31 +756,27 @@ struct PasskeyRecoverArgs {
     recovery_code: String,
 }
 
-/// `POST /auth/passkeys/recover` — a lost authenticator, replaced by a recovery
-/// code. The code is spent by use; the UI says so before calling this.
+/// The door is `tazzina_doors::passkey_recover`; this is the route and its body parser.
 async fn passkey_recover(Json(args): Json<PasskeyRecoverArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let reply = rest
-        .passkey_recover(&args.identifier, &args.recovery_code)
-        .await
-        .map_err(Failure::rest)?;
-    Ok(Json(login_json(&reply)))
+    let answer = tazzina_doors::passkey_recover(
+        &args.server,
+        &args.identifier,
+        &args.recovery_code,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
-/// `POST /auth/share/consume` — a share link redeemed for a session.
-///
-/// The answer is the **login** envelope, so it goes out through the same
-/// `login_json` the door's other two entrances use: a client that had to learn a
-/// second shape for sharing would be learning a shape the server does not have.
-/// Unauthenticated, one-shot, and the token comes from the URL's fragment — the
-/// door takes it already extracted (`share.ts::tokenOfLink`).
+/// The door is `tazzina_doors::share_consume`; this is the route and its body parser.
 async fn share_consume(Json(args): Json<ShareArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    let reply = rest
-        .share_consume(&args.token)
-        .await
-        .map_err(Failure::rest)?;
-    Ok(Json(login_json(&reply)))
+    let answer = tazzina_doors::share_consume(
+        &args.server,
+        &args.token,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -895,10 +804,15 @@ struct AttachArgs {
     network: String,
 }
 
-async fn boot(Json(args): Json<BootArgs>) -> Result<Json<Boot>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    let payload = rest.boot().await.map_err(Failure::rest)?;
-    Ok(Json(payload))
+/// The door is `tazzina_doors::boot`; this is the route and its body parser.
+async fn boot(Json(args): Json<BootArgs>) -> Result<Json<Value>, Failure> {
+    let answer = tazzina_doors::boot(
+        &args.server,
+        &args.token,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 /// The door is `tazzina_doors::send`; this is the route and its body parser.
@@ -1071,102 +985,23 @@ async fn dcc_auto_accept(Json(args): Json<AutoAcceptArgs>) -> Result<Json<Value>
     Ok(Json(answer))
 }
 
-/// The E2E identity surface (`docs/E2E_PROTOCOL.md` §3): the devices grappa holds
-/// for this account on one network, their registration, the signed list, the inbox
-/// and the drop.
-///
-/// One door with a `kind`, because the seven are one subject — one identity per
-/// network. Nothing here seals or opens a message: the Olm half is vodozemac and
-/// lives in the client's own engine, not in a REST door.
+/// The door is `tazzina_doors::e2e`; this is the route and its body parser.
 async fn e2e(Json(args): Json<E2eArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    match args.kind.as_str() {
-        "devices" => {
-            let devices = rest.e2e_devices(&args.network).await.map_err(Failure::rest)?;
-            let value =
-                serde_json::to_value(devices).map_err(|error| Failure::blunt(error.to_string()))?;
-            Ok(Json(value))
-        }
-        "register" => {
-            let block = args
-                .block
-                .ok_or_else(|| Failure::blunt("block is required to register a device".into()))?;
-            let reply = rest
-                .e2e_device_add(&args.network, block)
-                .await
-                .map_err(Failure::rest)?;
-            Ok(Json(reply))
-        }
-        "remove" => {
-            let did = args
-                .did
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("did is required to remove a device".into()))?;
-            let reply = rest
-                .e2e_device_remove(&args.network, did)
-                .await
-                .map_err(Failure::rest)?;
-            Ok(Json(reply))
-        }
-        "list" => {
-            let reply = rest.e2e_list(&args.network).await.map_err(Failure::rest)?;
-            Ok(Json(reply))
-        }
-        "list_put" => {
-            let list = args
-                .list
-                .ok_or_else(|| Failure::blunt("list is required to put a list".into()))?;
-            let reply = rest
-                .e2e_list_put(&args.network, list)
-                .await
-                .map_err(Failure::rest)?;
-            Ok(Json(reply))
-        }
-        "inbox" => {
-            let did = args
-                .did
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("did is required to read an inbox".into()))?;
-            let inbox = rest
-                .e2e_inbox(&args.network, did, args.after)
-                .await
-                .map_err(Failure::rest)?;
-            let value =
-                serde_json::to_value(inbox).map_err(|error| Failure::blunt(error.to_string()))?;
-            Ok(Json(value))
-        }
-        "ack" => {
-            let did = args
-                .did
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("did is required to ack an inbox".into()))?;
-            let ids = args
-                .ids
-                .ok_or_else(|| Failure::blunt("ids is required to ack an inbox".into()))?;
-            let reply = rest
-                .e2e_inbox_ack(&args.network, did, &ids)
-                .await
-                .map_err(Failure::rest)?;
-            Ok(Json(reply))
-        }
-        "send" => {
-            let body = args
-                .message
-                .ok_or_else(|| Failure::blunt("message is required to send".into()))?;
-            let reply = rest
-                .e2e_send(&args.network, body)
-                .await
-                .map_err(Failure::rest)?;
-            Ok(Json(reply))
-        }
-        "drop" => {
-            let reply = rest.e2e_keys_drop(&args.network).await.map_err(Failure::rest)?;
-            Ok(Json(reply))
-        }
-        other => Err(Failure::blunt(format!(
-            "unknown e2e kind `{other}`: devices, register, remove, list, list_put, inbox, ack, send or drop"
-        ))),
-    }
+    let answer = tazzina_doors::e2e(
+        &args.server,
+        &args.token,
+        &args.network,
+        &args.kind,
+        args.did.as_deref(),
+        args.block,
+        args.list,
+        args.message,
+        args.ids,
+        args.after,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 
@@ -1191,46 +1026,18 @@ struct LocalPrefsArgs {
     entries: Option<serde_json::Map<String, Value>>,
 }
 
-/// The E2E **engine** door: the frames that arrived, folded into rows a screen draws.
-///
-/// The crypto is `tazzina_core::e2e_engine`; this side does the three things that need
-/// a token — ack the rows that were read, post the `nack`s the others owe, and write the
-/// ratchet back to the disk it came from.
+/// The door is `tazzina_doors::e2e_engine`; this is the route and its body parser.
 async fn e2e_engine(Json(args): Json<E2eEngineArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    let (mut engine, store) = tazzina_core::e2e_engine::Engine::open(&args.profile)
-        .map_err(|error| Failure::blunt(error.to_string()))?;
-    let inbound: Vec<tazzina_core::e2e_engine::Inbound> = args
-        .frames
-        .iter()
-        .filter_map(tazzina_core::e2e_engine::Inbound::from_value)
-        .collect();
-    let pass = engine.pass(&inbound);
-    let did = engine.device.did.clone();
-    if !pass.acks.is_empty() {
-        // A failed ack costs a second read and nothing else: the rows are still queued.
-        if let Err(error) = rest.e2e_inbox_ack(&args.network, &did, &pass.acks).await {
-            eprintln!("ack refused ({:?}): {error}", pass.acks);
-        }
-    }
-    for refusal in &pass.refusals {
-        let body = serde_json::json!({
-            "target": refusal.target,
-            "verb": refusal.verb.as_str(),
-            "from": did,
-            "to": "*",
-            "payload": refusal.payload,
-        });
-        if let Err(error) = rest.e2e_send(&args.network, body).await {
-            eprintln!("nack refused for {}: {error}", refusal.target);
-        }
-    }
-    engine
-        .save(&store, &args.profile)
-        .map_err(|error| Failure::blunt(error.to_string()))?;
-    let value = serde_json::to_value(&pass)
-        .map_err(|error| Failure::blunt(error.to_string()))?;
-    Ok(Json(value))
+    let answer = tazzina_doors::e2e_engine(
+        &args.server,
+        &args.token,
+        &args.network,
+        &args.profile,
+        args.frames,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -1422,125 +1229,25 @@ async fn e2e_requests(Json(args): Json<E2eRequestArgs>) -> Result<Json<Value>, F
     Ok(Json(answer))
 }
 
-/// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick.
-///
-/// One door with a `kind`, like `prefs`: the three are one family, and the read
-/// and the write answer the same shape (`{light, dark}`) so the gallery draws the
-/// server's pair rather than the one it asked for.
+/// The door is `tazzina_doors::theme`; this is the route and its body parser.
 async fn theme(Json(args): Json<ThemeArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    let reply = match args.kind.as_str() {
-        "list" => {
-            let answer = rest.themes().await.map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "active" => {
-            let answer = rest.me_theme().await.map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "apply" => {
-            let light = args
-                .light
-                .ok_or_else(|| Failure::blunt("applying a theme needs a `light` id".into()))?;
-            let answer = rest
-                .me_theme_set(light, args.dark)
-                .await
-                .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "mine" => {
-            let answer = rest.my_themes().await.map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "copy" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("copying a theme needs an `id`".into()))?;
-            let answer = rest.theme_copy(id).await.map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "publish" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("publishing a theme needs an `id`".into()))?;
-            let answer = rest.theme_publish(id).await.map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "unpublish" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("unpublishing a theme needs an `id`".into()))?;
-            let answer = rest.theme_unpublish(id).await.map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "delete" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("deleting a theme needs an `id`".into()))?;
-            let reply = rest.theme_delete(id).await.map_err(Failure::rest)?;
-            serde_json::to_value(reply)
-        }
-        // The author's other half: a whole payload in, the made theme out. The
-        // server refuses a palette with a key missing (`422 validation_failed`), so
-        // the editor builds all 27 and this door carries them untouched.
-        "create" => {
-            let name = args
-                .name
-                .ok_or_else(|| Failure::blunt("creating a theme needs a `name`".into()))?;
-            let payload = args
-                .payload
-                .ok_or_else(|| Failure::blunt("creating a theme needs a `payload`".into()))?;
-            let answer = rest.theme_create(&name, payload).await.map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "update" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("updating a theme needs an `id`".into()))?;
-            let name = args
-                .name
-                .ok_or_else(|| Failure::blunt("updating a theme needs a `name`".into()))?;
-            let payload = args
-                .payload
-                .ok_or_else(|| Failure::blunt("updating a theme needs a `payload`".into()))?;
-            let answer = rest
-                .theme_update(id, &name, payload)
-                .await
-                .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "backgrounds" => Ok(rest.theme_backgrounds().await.map_err(Failure::rest)?),
-        "background_url" => {
-            let url = args.url.ok_or_else(|| {
-                Failure::blunt("re-hosting a background needs a `url`".into())
-            })?;
-            let answer = rest
-                .theme_background_url(&url)
-                .await
-                .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "background_file" => {
-            let filename = args.filename.ok_or_else(|| {
-                Failure::blunt("uploading a background needs a `filename`".into())
-            })?;
-            let data = args.data_b64.ok_or_else(|| {
-                Failure::blunt("uploading a background needs `data_b64`".into())
-            })?;
-            let answer = rest
-                .theme_background_b64(&filename, args.mime.as_deref(), &data)
-                .await
-                .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        other => {
-            return Err(Failure::blunt(format!(
-                "unknown theme kind `{other}`: list, active, apply, mine, copy, publish, unpublish, delete, create, update, backgrounds, background_url or background_file"
-            )))
-        }
-    }
-    .map_err(|error| Failure::blunt(error.to_string()))?;
-    Ok(Json(reply))
+    let answer = tazzina_doors::theme(
+        &args.server,
+        &args.token,
+        &args.kind,
+        args.light,
+        args.dark,
+        args.id,
+        args.name.as_deref(),
+        args.payload,
+        args.url.as_deref(),
+        args.filename.as_deref(),
+        args.mime.as_deref(),
+        args.data_b64.as_deref(),
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 /// The door is `tazzina_doors::notify_list`; this is the route and its body parser.
@@ -1733,12 +1440,17 @@ async fn archive(Json(args): Json<WatchArgs>) -> Result<Json<Value>, Failure> {
     Ok(Json(answer))
 }
 
+/// The door is `tazzina_doors::archive_purge`; this is the route and its body parser.
 async fn archive_purge(Json(args): Json<ArchivePurgeArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    rest.archive_purge(&args.network, &args.target)
-        .await
-        .map_err(Failure::rest)?;
-    Ok(Json(json!({ "ok": true })))
+    let answer = tazzina_doors::archive_purge(
+        &args.server,
+        &args.token,
+        &args.network,
+        &args.target,
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 /// The door is `tazzina_doors::members`; this is the route and its body parser.
@@ -2008,10 +1720,6 @@ impl From<tazzina_doors::Refusal> for Failure {
 }
 
 impl Failure {
-    fn blunt(message: String) -> Self {
-        Self(StatusCode::BAD_REQUEST, message)
-    }
-
     fn rest(error: RestError) -> Self {
         Self(StatusCode::BAD_GATEWAY, error.detail())
     }
