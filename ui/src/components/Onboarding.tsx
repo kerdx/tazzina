@@ -62,7 +62,6 @@ const CREDENTIALS: Credential[] = ['token', 'password'];
 import { ServerMenu } from './ServerMenu';
 import { SettingsSheet } from './SettingsSheet';
 import { addServer as keepServer } from '../serverBook';
-import { PUBLIC_SERVER } from '../servers';
 
 /** The reveal button names the field it is about to unmask, not "the secret". */
 type SecretLabel = 'door.passwordShow' | 'door.passwordHide' | 'door.tokenShow' | 'door.tokenHide';
@@ -158,7 +157,11 @@ export function Onboarding({
   const recoveryInput = useRef<HTMLInputElement | null>(null);
 
   const normalise = (value: string) => value.trim().replace(/\/+$/, '');
-  const addressBad = problem !== null && blamesAddress(problem);
+  // A failure the door cannot name still came from the address it just asked:
+  // the probe is the only thing that runs before a credential exists, so that
+  // field takes the blame and the address that never answered is visible as
+  // wrong instead of the reader retyping the nick.
+  const addressBad = problem !== null && (problemFrom === 'probe' || blamesAddress(problem));
   const addressMissing = missing === 'address' && normalise(server).length === 0;
   const identifierMissing = missing === 'identifier' && identifier.length === 0;
   const secretMissing = missing === 'secret' && secret.length === 0;
@@ -650,6 +653,13 @@ export function Onboarding({
     }
   }
 
+  // The caret starts where the typing does, and the window does not follow it:
+  // `autoFocus` on the nick scrolled the door past its own title at 200% zoom,
+  // and the first thing a reader saw was «Ho un link di condivisione».
+  useEffect(() => {
+    identifierInput.current?.focus({ preventScroll: true });
+  }, []);
+
   // The code field takes the caret when the second question appears.
   useEffect(() => {
     if (challenge === null) return;
@@ -779,21 +789,6 @@ export function Onboarding({
               </label>
 
               {addressBad && alert}
-
-              {/* The column promises «il tuo, o uno pubblico»: here is the
-                  public one, as a click that fills the field and probes it. */}
-              {!addressBad && (
-                <p className="door-public">
-                  {tr('door.publicAsk')}
-                  <button
-                    type="button"
-                    className="btn btn-link"
-                    onClick={() => pickServer(PUBLIC_SERVER.url)}
-                  >
-                    {PUBLIC_SERVER.name}
-                  </button>
-                </p>
-              )}
 
               <div className="door-divider" role="separator" />
 
@@ -944,7 +939,6 @@ export function Onboarding({
                       placeholder={tr('door.identifierPlaceholder')}
                       autoComplete="username"
                       spellCheck={false}
-                      autoFocus
                     />
                   </div>
                   {missingNote(identifierMissing)}

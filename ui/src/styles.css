@@ -3885,24 +3885,6 @@ kbd {
   color: var(--text-primary);
 }
 
-/* The promise of a public instance, made where the address is typed. */
-/* One sentence with a word to press inside it: flex would put the button on a
-   line of its own the moment the text filled the width. */
-.door-public {
-  margin-top: calc(var(--space-1) * -1);
-  font-size: var(--font-12);
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-
-.door-public .btn-link {
-  display: inline;
-  padding: 0;
-  font-size: var(--font-12);
-  color: var(--accent-ink);
-  text-decoration-color: currentColor;
-}
-
 
 /* The field that is wrong has already been explained: the hint underneath is
    the same advice in another register, and two voices at once is noise. */

@@ -59,7 +59,7 @@ describe('entryFor', () => {
 });
 
 describe('loadServers', () => {
-  it('starts from the two seeds on a first run', () => {
+  it('starts from the public instance on a first run', () => {
     expect(loadServers(memory())).toEqual(SEED.map((entry) => ({ ...entry })));
   });
 
@@ -117,11 +117,7 @@ describe('rememberServer', () => {
   it('adds an address that is new, without touching the default', () => {
     const store = memory();
     const list = rememberServer(store, 'irc.example.org');
-    expect(list.map((entry) => entry.id)).toEqual([
-      'grappa.kerd.dedyn.io',
-      'irc.sindro.me',
-      'irc.example.org',
-    ]);
+    expect(list.map((entry) => entry.id)).toEqual(['irc.sindro.me', 'irc.example.org']);
     expect(defaultUrl(store)).toBe(SEED[0].url);
   });
 
@@ -129,15 +125,15 @@ describe('rememberServer', () => {
     const store = memory();
     rememberServer(store, 'https://irc.example.org');
     const list = rememberServer(store, 'irc.example.org', 'Prova');
-    expect(list).toHaveLength(3);
-    expect(list[2].name).toBe('Prova');
+    expect(list).toHaveLength(2);
+    expect(list[1].name).toBe('Prova');
   });
 
   it('does not rename an entry when no name is given', () => {
     const store = memory();
     rememberServer(store, 'irc.example.org', 'Prova');
     const list = rememberServer(store, 'irc.example.org');
-    expect(list[2].name).toBe('Prova');
+    expect(list[1].name).toBe('Prova');
   });
 
   it('makes the first entry of an empty list the default, so the door has one', () => {
@@ -157,25 +153,31 @@ describe('rememberServer', () => {
   });
 });
 
+/* Two entries, one public and one the reader added: the seeds ship with the
+   public instance only, and a second address is a thing a reader does. */
+const HOME = { id: 'home.example.org', name: 'Casa', url: 'https://home.example.org' };
+const twoOfThem = (): Store & { rows: Record<string, string> } =>
+  memory({ 'tazzina.servers': JSON.stringify([SEED[0], HOME]) });
+
 describe('forgetServer', () => {
   it('drops one entry and leaves the rest', () => {
-    const store = memory();
+    const store = twoOfThem();
     const list = forgetServer(store, 'irc.sindro.me');
-    expect(list.map((entry) => entry.id)).toEqual(['grappa.kerd.dedyn.io']);
+    expect(list.map((entry) => entry.id)).toEqual(['home.example.org']);
     expect(loadServers(store)).toHaveLength(1);
   });
 
   it('hands the default to what is left when the default itself is dropped', () => {
-    const store = memory();
+    const store = twoOfThem();
     markDefault(store, 'irc.sindro.me');
     forgetServer(store, 'irc.sindro.me');
-    expect(defaultUrl(store)).toBe('https://grappa.kerd.dedyn.io');
+    expect(defaultUrl(store)).toBe('https://home.example.org');
   });
 
   it('leaves no default behind when the list empties', () => {
-    const store = memory({ 'tazzina.servers': JSON.stringify([SEED[1]]) });
-    markDefault(store, SEED[1].url);
-    forgetServer(store, SEED[1].id);
+    const store = memory({ 'tazzina.servers': JSON.stringify([HOME]) });
+    markDefault(store, HOME.url);
+    forgetServer(store, HOME.id);
     expect(defaultUrl(store)).toBe('');
   });
 });

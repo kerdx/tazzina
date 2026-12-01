@@ -29,11 +29,13 @@ const LIST_KEY = 'tazzina.servers';
 const DEFAULT_KEY = 'tazzina.server.default';
 
 /**
- * The list a first run starts with.
+ * The instance a first run opens on.
  *
- * Two real instances, so the first click answers and a reader who has none of
- * their own is not looking at an empty form. Neither is privileged: the field
- * is the truth, and anything typed is remembered like these two.
+ * One address, and it is a public one: the door opens already filled, so a
+ * reader who has a bouncer of their own only has to replace what is there, and
+ * a reader who has none can press «Connetti». What it may not be is somebody's
+ * personal box — a stranger's host is not a default, it is a credential typed
+ * at a person the reader has never met.
  */
 export const PUBLIC_SERVER: ServerEntry = {
   id: 'irc.sindro.me',
@@ -41,10 +43,7 @@ export const PUBLIC_SERVER: ServerEntry = {
   url: 'https://irc.sindro.me',
 };
 
-export const SEED: readonly ServerEntry[] = [
-  { id: 'grappa.kerd.dedyn.io', name: 'grappa.kerd.dedyn.io', url: 'https://grappa.kerd.dedyn.io' },
-  PUBLIC_SERVER,
-];
+export const SEED: readonly ServerEntry[] = [PUBLIC_SERVER];
 
 /** A private address, where TLS is the exception rather than the rule. */
 const PRIVATE = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/i;

@@ -86,11 +86,15 @@ describe('explain', () => {
     expect(isCredentialRefusal(new Error('timeout after 8s'))).toBe(false);
   });
 
-  it('leaves an unrecognised failure alone rather than dressing it up', () => {
-    const { text, detail } = explain(new Error('invalid address: relative URL'), 'box');
-    expect(text).toBe('invalid address: relative URL');
-    // Nothing to add when nothing was recognised: the raw line is the sentence.
-    expect(detail).toBeUndefined();
+  it('speaks Italian at an unrecognised failure instead of quoting the transport', () => {
+    // What a truncated answer actually produces inside the card: a sentence from
+    // the browser's dictionary, in English, on a screen that speaks Italian.
+    const raw = "Failed to execute 'json' on 'Response': Unexpected end of JSON input";
+    const { text, detail } = explain(new Error(raw), 'https://box.example.org');
+    expect(text).toBe(translateFor('it', 'door.errorUnknown', { host: 'box.example.org' }));
+    expect(text).not.toContain('json');
+    // The transport's words are kept, but as a detail: for a bug report.
+    expect(detail).toBe(raw);
   });
 
   it('says an address ran out of time instead of dressing the abort up', () => {

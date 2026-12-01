@@ -64,8 +64,12 @@ export function explain(
     case 'badcode':
       return { text: say('door.errorBadCode', {}), detail: raw };
     default:
-      // Nothing recognised: the raw answer is the whole explanation.
-      return { text: raw };
+      // Nothing recognised. What the transport says in that case is a sentence
+      // from its own dictionary — «Failed to execute 'json' on 'Response'…»,
+      // «error sending request for url (…)» — which is not news a reader can
+      // act on, and inside an Italian card it reads as a bug in the client. It
+      // goes to the disclosure, where a bug report can find it.
+      return { text: say('door.errorUnknown', { host }), detail: raw };
   }
 }
 

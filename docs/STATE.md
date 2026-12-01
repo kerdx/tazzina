@@ -620,6 +620,26 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `tazzina` in `#menu-2` opened the list at the press point, a right-click at 1430,880 flipped it
    back inside, Enter put the focus on «Dai operatore», and «Dai voice» produced
    `tazzina ha impostato +v tazzina`.
+2a. ~~**La porta non manda nessuno a casa di qualcun altro.**~~ **Done.** Tre cose che una critica
+   della schermata di login aveva lasciato aperte, misurate sul render e non lette. (1) `SEED` non ha
+   più l'host personale del manutentore: l'elenco semina **una** istanza, `PUBLIC_SERVER`
+   (`https://irc.sindro.me`), e la porta si apre già compilata su quella — un indirizzo pubblico come
+   predefinito è un punto di partenza, il box di una persona conosciuta solo dall'autore è una
+   credenziale digitata verso uno sconosciuto. La frase «Non ne hai uno tuo? Prova sindro.me» è
+   sparita con lui: ripeteva il campo che aveva già quel valore (`door.publicAsk` non esiste più, né
+   in `it` né in `en`). Questo **sostituisce** la spilla descritta in 2q, che sotto il campo non c'è
+   più. (2) `doorError.ts::explain` non chiude più su `{ text: raw }`: un guasto che il client non
+   riconosce parla italiano (`door.errorUnknown`, che nomina l'host e dice cosa controllare) e la
+   frase del trasporto finisce in `detail`, dove serve a un bug report e non a chi entra; una sonda
+   fallita mette comunque il campo indirizzo in colpa, perché prima di una credenziale è l'unica cosa
+   che è stata chiesta. (3) Il caret nel nick non trascina più la finestra: `autoFocus` è diventato
+   `focus({ preventScroll: true })` in un effetto di montaggio, perché a zoom 200% (640×390) la
+   porta si apriva già scorsa e la prima riga visibile era «Ho un link di condivisione». *Proven*:
+   schermate a 640×390, 1180×780, 1280×800 e 1440×900 — a 640×390 il titolo è in cima e il campo
+   indirizzo legge `https://irc.sindro.me`, a 1180×780 la card chiude a 732 su 780; `servers.test.ts`
+   e `doorError.test.ts` portano il nuovo contratto (il seme è uno, e un guasto sconosciuto non cita
+   il trasporto).
+
 2b. ~~**The nick menu, complete.**~~ **Done**: op/deop/halfop/voice/kick/ban, the two host rows,
    WHOIS and Query, all in one fixed list (`members.ts`), with the WHOIS card the host rows feed on.
    The query window is drawn by the client (`App.tsx::onQuery`) and pushed to the server as
