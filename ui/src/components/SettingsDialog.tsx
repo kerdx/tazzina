@@ -89,6 +89,8 @@ interface Props {
   onStrip?: (strip: boolean) => void;
   /** `recover` (#581) for one network: the socket carries it, so the app sends it. */
   onRecover?: (slug: string) => void;
+  /** `oper`: the ircd's own OPER, sent once and never stored. */
+  onOper?: (slug: string, name: string, password: string) => void;
 }
 
 /**
@@ -125,6 +127,7 @@ export function SettingsDialog({
   bundle = null,
   onStrip,
   onRecover,
+  onOper,
 }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
@@ -263,6 +266,7 @@ export function SettingsDialog({
                       onAttached={onAttached}
                       keepNick={keepNick}
                       onRecover={onRecover}
+                      onOper={onOper}
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.network.away')}</p>

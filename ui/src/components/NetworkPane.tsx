@@ -53,6 +53,12 @@ interface Props {
    * the network's `$server`, which is where the connection's own news goes.
    */
   onRecover?: (slug: string) => void;
+  /**
+   * `oper`: the ircd's own OPER, one per network. Two fields, and neither is
+   * ever drawn back: the verb carries the pair upstream once, and the ircd's
+   * answer arrives as a `$server` numeric.
+   */
+  onOper?: (slug: string, name: string, password: string) => void;
 }
 
 /**
@@ -70,7 +76,15 @@ interface Props {
  * already up and never reconnects. The screen says so where it matters instead of
  * pretending the two are the same write.
  */
-export function NetworkPane({ server, token, networks, onAttached, keepNick, onRecover }: Props) {
+export function NetworkPane({
+  server,
+  token,
+  networks,
+  onAttached,
+  keepNick,
+  onRecover,
+  onOper,
+}: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
   const [rows, setRows] = useState<NetworkRow[] | null>(null);
@@ -79,6 +93,9 @@ export function NetworkPane({ server, token, networks, onAttached, keepNick, onR
   /** The two secrets: write-only fields, never filled from a read. */
   const [password, setPassword] = useState('');
   const [secret, setSecret] = useState('');
+  /** The O:line, typed where it is spent: never read back, never stored. */
+  const [operName, setOperName] = useState('');
+  const [operPassword, setOperPassword] = useState('');
   /** The slug of the network to attach: a name, not a URL — the server has it. */
   const [attachSlug, setAttachSlug] = useState('');
   /** Whether a server password exists — the only thing the server tells about it. */
@@ -482,6 +499,51 @@ export function NetworkPane({ server, token, networks, onAttached, keepNick, onR
               saved === 'shell.network.server_pass.cleared') && (
               <span className="perform-saved">{tr(saved)}</span>
             )}
+          </div>
+        </>
+      )}
+
+      {onOper && (
+        <>
+          <h4 className="network-title">{tr('shell.network.oper.title')}</h4>
+          <p className="settings-note">{tr('shell.network.oper.note')}</p>
+          <div className="network-fields">
+            <label className="network-field">
+              <span>{tr('shell.network.oper.name')}</span>
+              <input
+                value={operName}
+                spellCheck={false}
+                autoComplete="off"
+                aria-label={tr('shell.network.oper.name')}
+                onChange={(event) => setOperName(event.target.value)}
+              />
+            </label>
+            <label className="network-field">
+              <span>{tr('shell.network.oper.password')}</span>
+              <input
+                type="password"
+                value={operPassword}
+                spellCheck={false}
+                autoComplete="new-password"
+                aria-label={tr('shell.network.oper.password')}
+                onChange={(event) => setOperPassword(event.target.value)}
+              />
+            </label>
+          </div>
+          <div className="perform-actions">
+            <button
+              type="button"
+              className="perform-save"
+              disabled={slug === '' || operName === '' || operPassword === ''}
+              onClick={() => {
+                onOper(slug, operName, operPassword);
+                // The password leaves the screen the moment it leaves the app:
+                // a field still holding it is one screenshot away from a leak.
+                setOperPassword('');
+              }}
+            >
+              {tr('shell.network.oper.send')}
+            </button>
           </div>
         </>
       )}

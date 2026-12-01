@@ -55,6 +55,8 @@ interface Props {
    * sends it and the settings pane only offers the button.
    */
   onRecover?: (slug: string) => void;
+  /** `oper`: the pair goes upstream once and is never stored. */
+  onOper?: (slug: string, name: string, password: string) => void;
 }
 
 /**
@@ -90,6 +92,7 @@ export function SettingsSheet({
   bundle = null,
   onStrip,
   onRecover,
+  onOper,
 }: Props) {
   return (
     <SettingsDialog
@@ -138,6 +141,7 @@ export function SettingsSheet({
       bundle={bundle}
       onStrip={onStrip}
       onRecover={onRecover}
+      onOper={onOper}
     />
   );
 }

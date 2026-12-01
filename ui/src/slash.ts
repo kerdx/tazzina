@@ -81,6 +81,7 @@ export const COMMANDS: readonly string[] = [
   'umode',
   'banlist',
   'recover',
+  'oper',
   'names',
   'notice',
   'list',
@@ -340,6 +341,15 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       return {
         kind: 'notice',
         body: t('commands.raw'),
+      };
+    case 'oper':
+      // Not a hole, and not an oversight: the composer keeps a history that
+      // survives a reload (`drafts.ts`), so a password typed here would live on
+      // disk. The two doors that do not are the oper form in the network pane
+      // and the CLI.
+      return {
+        kind: 'notice',
+        body: t('commands.oper'),
       };
     case 'me':
       return {

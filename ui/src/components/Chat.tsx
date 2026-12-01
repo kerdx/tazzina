@@ -534,6 +534,15 @@ export function Chat({
             );
             if (target) onVerb(target, 'recover', {});
           }}
+          onOper={(slug, name, password) => {
+            // Same window as `recover`: the verb names a network, and the
+            // ircd's answer is a `$server` numeric. The password is not written
+            // anywhere — not a row, not a history entry.
+            const target = windows.find(
+              (window) => window.network === slug && window.name === '$server',
+            );
+            if (target) onVerb(target, 'oper', { name, password });
+          }}
         />
       )}
     </div>

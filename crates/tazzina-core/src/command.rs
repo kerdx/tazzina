@@ -231,6 +231,16 @@ pub enum Command {
     /// terminal `recover_result` on the user topic. A visitor is refused
     /// `not_visitor`, a session with nothing to recover `nothing_to_recover`.
     Recover { network: i64 },
+    /// `oper` — the ircd's own OPER: `{network_id, name, password}`, both halves
+    /// a single wire token (`Identifier.safe_oper_token?/1` refuses anything with
+    /// whitespace or a CRLF/NUL, answered `invalid_line`). The verb only sends
+    /// the line upstream; whether the O:line exists is the ircd's answer, and it
+    /// arrives as a `$server` numeric like any other.
+    Oper {
+        network: i64,
+        name: String,
+        password: String,
+    },
 }
 
 impl Command {
@@ -264,6 +274,7 @@ impl Command {
             Command::Visibility { .. } => "visibility",
             Command::ClientClosing => "client_closing",
             Command::Recover { .. } => "recover",
+            Command::Oper { .. } => "oper",
         }
     }
 
@@ -449,6 +460,11 @@ impl Command {
             Command::ClientClosing => json!({}),
             // The shape the `recover` clause guards on: one integer, no args.
             Command::Recover { network } => json!({ "network_id": network }),
+            Command::Oper {
+                network,
+                name,
+                password,
+            } => json!({ "network_id": network, "name": name, "password": password }),
         }
     }
 
@@ -484,6 +500,7 @@ impl Command {
             | Command::Links { network, .. }
             | Command::Away { network, .. }
             | Command::Recover { network }
+            | Command::Oper { network, .. }
             | Command::Raw { network, .. } => Some(*network),
         }
     }
@@ -511,6 +528,8 @@ impl Command {
             // A recover is about the connection, not a window: its rows belong
             // in `$server`, which the caller picks.
             Command::Recover { .. } => None,
+            // An oper-up is the same: the ircd's answer is a `$server` numeric.
+            Command::Oper { .. } => None,
             Command::Whois { .. }
             | Command::Whowas { .. }
             | Command::OpenQuery { .. }
@@ -659,6 +678,14 @@ pub fn from_json(value: &Value) -> Option<Command> {
         // No argument to validate beyond the guarded id: the ask is the whole
         // verb, and the server's answer is what says whether it may start.
         "recover" => Command::Recover { network },
+        // Both halves are one wire token, and the server refuses anything else
+        // with `invalid_line` — so a name or a password with a space in it is
+        // refused here, where the sentence can say why, instead of upstream.
+        "oper" => Command::Oper {
+            network,
+            name: text("name").filter(|name| wire_token(name))?,
+            password: text("password").filter(|password| wire_token(password))?,
+        },
         "lusers" => {
             let mask = text("mask").filter(|mask| !mask.trim().is_empty());
             // A server with no mask is refused upstream (positional framing), so
@@ -704,6 +731,16 @@ pub fn from_json(value: &Value) -> Option<Command> {
         },
         _ => return None,
     })
+}
+
+/// One wire token, as `Identifier.safe_oper_token?/1` means it: something with
+/// no space in it and no CR/LF/NUL. The server's gate is the authority; this is
+/// the same shape, checked where the refusal can be a sentence.
+fn wire_token(value: &str) -> bool {
+    !value.is_empty()
+        && !value
+            .chars()
+            .any(|c| c.is_whitespace() || c == '\r' || c == '\n' || c == '\0')
 }
 
 /// The error tokens `dispatch_subject_verb/3` and the clauses around it can
@@ -1261,6 +1298,48 @@ mod tests {
             line: "VERSION".into(),
         };
         assert_eq!(raw.channel(), None);
+    }
+
+    #[test]
+    fn oper_carries_the_two_halves_as_single_wire_tokens() {
+        let oper = Command::Oper {
+            network: 3,
+            name: "admin".into(),
+            password: "s3cret".into(),
+        };
+        assert_eq!(oper.event(), "oper");
+        assert_eq!(
+            oper.payload(),
+            json!({ "network_id": 3, "name": "admin", "password": "s3cret" })
+        );
+        assert_eq!(oper.network(), Some(3));
+        // The ircd's answer is a `$server` numeric, so the verb names no window.
+        assert_eq!(oper.channel(), None);
+
+        let line = json!({
+            "type": "verb",
+            "event": "oper",
+            "network": 3,
+            "payload": { "name": "admin", "password": "s3cret" },
+        });
+        assert_eq!(from_json(&line), Some(oper));
+
+        // A space in either half is `invalid_line` upstream: refused here, where
+        // the caller can be told which half it was.
+        let spaced = json!({
+            "type": "verb",
+            "event": "oper",
+            "network": 3,
+            "payload": { "name": "ad min", "password": "s3cret" },
+        });
+        assert_eq!(from_json(&spaced), None);
+        let no_password = json!({
+            "type": "verb",
+            "event": "oper",
+            "network": 3,
+            "payload": { "name": "admin" },
+        });
+        assert_eq!(from_json(&no_password), None);
     }
 
     #[test]

@@ -10,6 +10,7 @@ export const it = {
     '/away motivo · /back',
     '/names · /notice #canale|nick testo',
     '/recover — recupera l\'identità del nick (ghost): i passi arrivano in $server',
+    '/oper — dal pannello di rete, non dal composer (la password resterebbe in cronologia)',
     '/query nick · /msg nick testo · /close [nick]',
     '/help per questo elenco',
   ].join(' · '),
@@ -27,6 +28,8 @@ export const it = {
   'commands.needModes': 'Serve un modo: /umode +i',
   'commands.notChannel': '«{channel}» non è un canale: ci vuole il #',
   'commands.raw': '«/raw» non passa dal webview: usa la CLI (`tazzina -- raw …`).',
+  'commands.oper':
+    '«/oper» non passa dal composer: la password resterebbe nella cronologia. Usa impostazioni ▸ Connessione ▸ Operatore, o la CLI (`tazzina oper …`).',
   'commands.me': '«/me» non è ancora inviato: il protocollo accetta solo il testo del messaggio.',
   'commands.unknown': "Comando sconosciuto: /{word}. /help per l'elenco.",
   'commands.joinAsked': 'ho chiesto di entrare in {channel}',
@@ -115,6 +118,7 @@ export const en: Record<keyof typeof it, string> = {
     '/away reason · /back',
     '/names · /notice #channel|nick text',
     '/recover — recover the nick\'s identity (a ghost): the steps land in $server',
+    '/oper — from the network pane, not from the composer (the password would stay in the history)',
     '/query nick · /msg nick text · /close [nick]',
     '/help for this list',
   ].join(' · '),
@@ -132,6 +136,8 @@ export const en: Record<keyof typeof it, string> = {
   'commands.needChannel': 'A channel is needed: /join #channel',
   'commands.notChannel': '«{channel}» is not a channel: it needs the #',
   'commands.raw': '«/raw» does not go through the webview: use the CLI (`tazzina -- raw …`).',
+  'commands.oper':
+    '«/oper» does not go through the composer: the password would stay in the history. Use settings ▸ Connection ▸ Operator, or the CLI (`tazzina oper …`).',
   'commands.me': '«/me» is not sent yet: the protocol accepts the message text only.',
   'commands.unknown': 'Unknown command: /{word}. /help for the list.',
   'commands.joinAsked': 'asked to join {channel}',

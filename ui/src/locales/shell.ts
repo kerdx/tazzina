@@ -243,6 +243,12 @@ export const it = {
   'shell.dcc.refuse': 'Rifiuta',
   'shell.network.nick.now': 'Rinomina ora',
   'shell.network.recover': 'Recupera l\'identità',
+  'shell.network.oper.title': 'Operatore',
+  'shell.network.oper.note':
+    'L\'OPER dell\'ircd, per questa rete: le due metà viaggiano una volta e non vengono ricordate. La risposta dell\'ircd arriva in $server.',
+  'shell.network.oper.name': 'Nome (O:line)',
+  'shell.network.oper.password': 'Password',
+  'shell.network.oper.send': 'Diventa operatore',
   'shell.network.nick.saved': 'rinominato',
   'shell.network.nick.note':
     '«Salva» scrive il nick sulla credenziale e vale dal prossimo collegamento; «Rinomina ora» lo cambia sulla sessione aperta, senza riconnettere.',
@@ -716,6 +722,12 @@ export const en: Record<keyof typeof it, string> = {
   'shell.dcc.refuse': 'Refuse',
   'shell.network.nick.now': 'Rename now',
   'shell.network.recover': 'Recover the identity',
+  'shell.network.oper.title': 'Operator',
+  'shell.network.oper.note':
+    'The ircd\'s OPER, for this network: the two halves travel once and are not remembered. The ircd\'s answer lands in $server.',
+  'shell.network.oper.name': 'Name (O:line)',
+  'shell.network.oper.password': 'Password',
+  'shell.network.oper.send': 'Become an operator',
   'shell.network.nick.saved': 'renamed',
   'shell.network.nick.note':
     'Save writes the nick to the credential and it takes effect at the next connect; Rename now changes it on the session that is up, without reconnecting.',

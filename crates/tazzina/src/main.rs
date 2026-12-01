@@ -183,6 +183,17 @@ enum Command {
     /// `recover_result`, both naming the network by **slug**. Watching is how a
     /// caller sees the steps, so `--watch` is worth more here than anywhere.
     Recover,
+    /// /oper — the ircd's own OPER: `{network_id, name, password}`. The ircd
+    /// answers with its numerics (381 up, 464/491 refused), which arrive as
+    /// `$server` rows; the verb itself only says it was accepted.
+    Oper {
+        /// The O:line's name.
+        name: String,
+        /// Its password. `--password` rather than a prompt, matching `login`:
+        /// the CLI is not a shell and a prompt reading from a pipe would hang.
+        #[arg(long, env = "TAZZINA_OPER_PASSWORD")]
+        password: String,
+    },
     /// /visibility — tell the server whether this tab is in the foreground. The
     /// one verb with no network: it is about the socket, not a connection.
     /// `--hidden` rather than a value, because the interesting case is the one a
@@ -475,6 +486,15 @@ async fn run() -> Result<()> {
 
         Command::Recover => {
             let command = |network: i64| Irc::Recover { network };
+            send_verb(&cli, &rest, None, command).await?;
+        }
+
+        Command::Oper { name, password } => {
+            let command = |network: i64| Irc::Oper {
+                network,
+                name: name.clone(),
+                password: password.clone(),
+            };
             send_verb(&cli, &rest, None, command).await?;
         }
 

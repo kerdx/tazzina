@@ -288,6 +288,12 @@ describe('parseSlash', () => {
     // pins it, and the one that used to sit here said «notice» for a question that
     // has a better answer.
     expect(parseSlash('/unban', at).kind).toBe('notice');
+    // `/oper` is a notice on purpose: the composer's history survives a reload,
+    // and a password in it would outlive the session. The verb has two other
+    // doors — the network pane and the CLI.
+    const oper = parseSlash('/oper admin s3cret', at);
+    expect(oper.kind).toBe('notice');
+    expect(oper.kind === 'notice' && oper.body).toMatch(/cronologia|history/);
     expect(parseSlash('/mode', at).kind).toBe('notice');
     expect(parseSlash('/', at).kind).toBe('notice');
   });
