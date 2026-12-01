@@ -22,8 +22,8 @@ client that shows a bouncer's windows as conversations.
 | `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **verified end-to-end against a local grappa** |
 | `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
 | `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — one `/dev/*` door per UI call, the list being the router in `crates/tazzina-serve/src/main.rs` rather than a copy here, among them `/dev/socket`, a relay that joins the user topic and every window the session draws, and takes an `open` control line for a window it did not know at connect time |
-| `ui/` | React 19 + Vite, its own design system, **six themes** (three skins, each in light and dark) and **two languages** (Italian and English, every string in `ui/src/locales/`), no CSS framework — live socket, member list with a right-click member menu (op, voice, kick, ban by nick or host, kickban, WHOIS), a composer that sends text **and `/op`-style commands**, the badge and the read cursors from `/me`, window state from the user topic (`/join`, `/part`, kick, invite), paging back through the scrollback, and a **Watchlist** page in the settings: per-network `notify` lists with presence dots, and the **highlight words** grappa keeps for the account (a `watchlist` push that answers in place) |
-| `src-tauri/` | Tauri 2 shell, **it builds, launches and draws** (on Linux it turns off WebKit's DMABUF renderer, which paints a black window on several drivers — see `docs/STATE.md` §5.24): a Rust command per UI call, the list being `invoke_handler` in `src-tauri/src/lib.rs` where it cannot drift, and a socket task that streams frames into a `tauri::ipc::Channel` |
+| `ui/` | React 19 + Vite, its own design system — **six themes** (three skins, each in light and dark) plus a **theme editor** whose palettes, fonts and backgrounds grappa keeps for the account, **two languages** (Italian and English, every string in `ui/src/locales/`), no CSS framework, one reducer fed by one socket for both transports, paging back through the scrollback. The feature list is not kept here: [`docs/PARITY.md`](docs/PARITY.md) §1 is the matrix, row by row against grappa |
+| `src-tauri/` | Tauri 2 shell, **built and driven daily** (on Linux it turns off WebKit's DMABUF renderer, which paints a black window on several drivers — see `docs/STATE.md` §5.24): a Rust command per UI call, the list being `invoke_handler` in `src-tauri/src/lib.rs` where it cannot drift, and a socket task that streams frames into a `tauri::ipc::Channel` — one crossing per wakeup, frames already sitting in the socket's buffer travelling as one array |
 
 ## Where the wire shapes come from
 
@@ -58,6 +58,9 @@ The visual grammar is Telegram Desktop's, declared as tokens instead of improvis
 - **The picker shows the truth** — its swatches carry the theme's own `data-theme`, `data-scheme`
   and `data-skin` on a 64×40 box, so every preview is painted by the palette it advertises and
   cannot drift from it. A theme is three attributes on `<html>` (`ui/src/theme.ts`).
+- **Custom themes are a feature, not a fork** — the editor writes palettes, fonts and a
+  background through grappa's own themes door, so a theme is data the account carries between
+  clients rather than a CSS file on one machine (`ThemeEditor.tsx`).
 - **Typography** — Inter Variable, self-hosted in the bundle (no runtime network), an
   11/12/13/14/15/20/28 scale.
 - **Spacing** — a 4px grid (`--space-1…8`): conversation row 60px, avatar 42px, sidebar 400px,
@@ -86,7 +89,7 @@ The visual grammar is Telegram Desktop's, declared as tokens instead of improvis
 
 ```sh
 npm --prefix ui install
-npm --prefix ui test            # member ranking and menu, /boot mapping, live frames, slash commands
+npm --prefix ui test            # the suite: reducer, boot mapping, commands, components
 npm --prefix ui run build
 cargo run -p tazzina-serve      # http://127.0.0.1:4173
 ```
@@ -133,11 +136,12 @@ cd src-tauri && cargo tauri dev
 
 Inside the bundle the commands are in-process `#[tauri::command]`s: the UI never opens a socket and
 grappa's lack of CORS headers never matters. The socket is a task in Rust that joins the user topic
-and every channel topic and streams each frame to the webview through a `tauri::ipc::Channel`, one
-JSON line per frame.
+and every channel topic and streams frames to the webview through a `tauri::ipc::Channel` — one
+crossing per wakeup, the frames already sitting in the socket's buffer travelling as one array, so
+a replay wakes the webview once instead of once per row.
 
 In development `tazzina-serve` exposes the same calls over HTTP and relays the socket over
-`/dev/socket`, with the same JSON line per frame — so `ui/src/api.ts` and `ui/src/socket.ts` choose
+`/dev/socket` with the same line shape — so `ui/src/api.ts` and `ui/src/socket.ts` choose
 a transport and the reducer never learns which one it is.
 
 The window icon is generated, not hand-drawn per size:
@@ -162,8 +166,9 @@ The contract is grappa's `docs/CLIENT_PROTOCOL.md`. Two rules shape this code:
    meets a reverse proxy's `503`.
 
 The IRC verbs themselves — what a human types as `/op`, `/kick`, `/ban` — are **not** documented
-in the protocol text: they are the 33 `do_handle_in/3` clauses of grappa's
-`lib/grappa_web/channels/grappa_channel.ex`, read off the source. Each is a push on the **user**
+in the protocol text: they are the `do_handle_in/3` clauses of grappa's
+`lib/grappa_web/channels/grappa_channel.ex`, read off the source, where the count lives so it
+cannot go stale here. Each is a push on the **user**
 topic, answered with `{:reply, :ok}` or `{:reply, {:error, %{error: "<token>"}}}`, and the effect
 arrives later as a row on the channel topic — a `:mode` row is a `message` event whose row says
 `mode`, with `meta.modes` and the resulting `meta.member_modes`. Half-op has no verb upstream:
@@ -202,31 +207,34 @@ window state and not one line of traffic.
 
 ## What is missing
 
+The matrix of done and missing, feature by feature, is [`docs/PARITY.md`](docs/PARITY.md) — §1
+the REST areas, §2 the socket, §3 the order the gaps are worth closing in. What follows are the
+limits that are architecture rather than a missing row.
+
 - **No `/me`.** grappa's `POST …/messages` takes a body and nothing else, so an action would be
-  posted as the literal text `/me …`. The client says so instead of pretending.
+  posted as the literal text `/me …`. The client says so instead of pretending. (An *incoming*
+  `action` row is drawn as one — the limit is the door, not the display.)
 - **No `/raw` from the browser.** The relay executes the verbs `command::from_json` allows
   and nothing else; the rest is the CLI's job, and the composer answers with the command
   that would do it.
-- **`/me`'s counters are only live for the window you are in.** `window_counts` and
-  `read_cursor_set` move the counters, but the badge is recomputed from the last frame rather
-  than from `/me` after a burst.
-- **`members_seeded` is applied, joins and parts are not re-read from `/names`.** A 366 re-seeds
-  the list; there is no `/names` refresh on demand.
-- **An invite opens a row you can only join by typing `/join`.** There is no button on the banner.
+- **An invite row is answered by typing** — `/join` to take it, `/decline` to refuse it
+  server-side; the banner carries no button.
 - **No keyring**: the token lives in `localStorage` for now.
-- **No media cache**: uploads work — paperclip and paste post the link, and the body's
-  `/uploads/<slug>` link draws the card (STATE §7.6) — but thumbnails and a local
-  `media://` preview are not written: the card opens the file in a new tab.
-- **No end-to-end encryption**: `docs/E2E_PROTOCOL.md` and vodozemac come later.
-- **The desktop app has been launched but not yet driven.** `cargo tauri dev` opens the window
-  and the shell compiles against the real WebKit; the IPC paths (`send`, `members`, the channel)
-  are the same reducer the browser uses, but nobody has logged in from the app and pressed send.
-  Treat that as the next check, not as done.
+- **No local media cache**: uploads work — paperclip, paste, and the encrypted door — and the
+  body's `/uploads/<slug>` link draws the card, but the card opens the file in a new tab:
+  grappa strips metadata and serves the original, so there is no thumbnail to cache and no
+  `media://` preview to write.
+- **E2E is an engine waiting for its socket.** The identity, session, trust and framing layers
+  are built and tested on `vodozemac` (`crates/tazzina-core/src/e2e.rs`, pinned), and the
+  settings read the account's devices beside their signed list. What is missing is the live fold
+  from events into the engine, the pairing ceremonies, and the UI that would show an encrypted
+  thread — PARITY §1's `e2e` row is the map.
 
 ## Repository layout
 
 ```
-crates/tazzina-core/   the wire: phoenix.rs, wire.rs, event.rs, rest.rs, ws.rs, proto.rs
+crates/tazzina-core/   the wire and what both shells share: codec (phoenix.rs, wire.rs), REST,
+                       WebSocket, commands, the E2E engine (on vodozemac)
 crates/tazzina/        the inspection binary
 crates/tazzina-serve/  dev shell: static UI, the /dev/* doors and the ws relay, loopback only
 ui/                    React app: tokens.css (the six palettes), styles.css, theme.css (three skins), theme.ts, components/
