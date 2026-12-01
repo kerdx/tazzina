@@ -1075,6 +1075,38 @@ Measured 2026-12-01, at `106e7fc`, after the parity audit named them.
   (`not_cached`, `invalid_nick`), not the code.
 
 
+### Where the next session starts
+
+Measured 2026-12-01, at `6ed86c3`. Six areas left the webview in two rounds (`slash`, `theme`,
+`roster`, then `compose`, `numerics`, `e2e`); `ui/src` went from 25502 to 24859 lines of
+non-test TypeScript, its tests from 685 cases to 534, and `crates/tazzina-doors` from a handful
+of `pub fn` to 8127 lines with 174 tests.
+
+**What stays, and it is not an oversight.** The i18n catalogues (`ui/src/locales`, 1937 lines);
+`api.ts` as the typed surface over the doors; and the four things a browser alone can do or hold —
+the socket and the `EventSource` (`live.ts`, `socket.ts`), `storage.ts` and `drafts.ts`
+(`localStorage`), `passkeys.ts` and `pushSubscribe.ts` (WebAuthn, Push API), the DOM writes of the
+theme layer, `displayPrefs.ts`'s date and clock formatting (the reader's locale), and `lapsed` in
+`e2eRequests.ts` (there is no clock and no RFC3339 parser in this workspace). The buffer — draft,
+caret, the alias map between two reads — is state, not a derivation.
+
+**The candidates left, in the order they pay.**
+
+- `boot.ts` (291 lines) assembles `/boot`: it is a reader, but a cold start is two requests and this
+  is where the fan-out would creep back in. The seam is `with_*` on the `/boot` answer — `dress`
+  already runs there, so what is missing is only the assembly, not a door.
+- `thread.ts` (297) and `settings.ts` (257) were classified as touching the browser (`window`,
+  `document`); the parts that are pure have not been separated yet, and that separation is the work.
+- `serverBook.ts` (77) and `directoryScan.ts` (56) are small and self-contained.
+- `menu.ts`, `watch.ts`, `rejoin.ts`, `upload.ts`, `recover.ts` are each under 100 lines and each
+  decides something that ends on the wire: worth one round together, not one door each.
+
+The rule that held across both rounds, and that the next one should keep: a seam decorates the
+frame where it enters (one walk, no per-render cost), a door is for the reader's own input (which
+cannot be decorated in advance), and anything that would need a *synchronous* answer at mount stays
+where it is — that is exactly why the six palettes of `theme.ts` never moved.
+
+
 ## 9. Commands
 
 ```sh
