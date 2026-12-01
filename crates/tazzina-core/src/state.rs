@@ -15,9 +15,10 @@
 
 use serde_json::Value;
 
+use crate::digest;
 use crate::isupport;
-use crate::mode::ModeState;
 use crate::isupport::ranks_of;
+use crate::mode::ModeState;
 use crate::window::{
     Applied, ArchiveChanged, KeepNick, Message, MessageEvent, NetworkState, Progress, Severity,
     Window, WindowState,
@@ -93,7 +94,12 @@ pub fn apply(topic: &str, payload: &Value, windows: Vec<Window>) -> Applied {
 
 /// The same fold, told which nick is ours — a row is «mine» by that comparison alone, and
 /// without it every line of our own reads as somebody else's.
-pub fn apply_as(topic: &str, payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> Applied {
+pub fn apply_as(
+    topic: &str,
+    payload: &Value,
+    windows: Vec<Window>,
+    own_nick: Option<&str>,
+) -> Applied {
     let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("");
     let parsed = parse_topic(topic);
     let network = payload
@@ -283,9 +289,9 @@ pub fn apply_as(topic: &str, payload: &Value, windows: Vec<Window>, own_nick: Op
                 return Applied::untouched(windows);
             };
             let folded = name.to_lowercase();
-            let at = windows.iter().position(|window| {
-                window.network == slug && window.name.to_lowercase() == folded
-            });
+            let at = windows
+                .iter()
+                .position(|window| window.network == slug && window.name.to_lowercase() == folded);
             // Only the five frames that say a channel **exists** may create a window;
             // everything else is a fact about one, and a fact with nothing to be about is
             // dropped rather than turned into an empty row.
@@ -371,6 +377,226 @@ pub fn apply_as(topic: &str, payload: &Value, windows: Vec<Window>, own_nick: Op
                 ..window.clone()
             })
         }
+        // The digest kinds: a frame that names something instead of changing a window.
+        // The reading rules live in `digest.rs`; here is only the decision of what a
+        // frame is, and the frames that are there and wrong come back untouched.
+        "whois_bundle" => frame(
+            windows,
+            digest::Frame::Whois {
+                target: text(payload, "target").unwrap_or_default(),
+                bundle: payload.clone(),
+            },
+        ),
+        "whowas_bundle" => frame(
+            windows,
+            digest::Frame::Whowas {
+                target: text(payload, "target").unwrap_or_default(),
+                bundle: payload.clone(),
+            },
+        ),
+        "names_reply" => frame(
+            windows,
+            digest::Frame::Names {
+                network: network.unwrap_or_default().to_string(),
+                channel: text(payload, "channel").unwrap_or_default(),
+                members: objects(payload, "members"),
+            },
+        ),
+        "who_reply" => frame(
+            windows,
+            digest::Frame::Who {
+                target: text(payload, "target").unwrap_or_default(),
+                users: objects(payload, "users"),
+            },
+        ),
+        "lusers_bundle" => {
+            // Twelve integers, and every key that is not a number is not a count.
+            let counts: std::collections::BTreeMap<String, i64> = payload
+                .as_object()
+                .map(|block| {
+                    block
+                        .iter()
+                        .filter_map(|(key, value)| Some((key.clone(), value.as_i64()?)))
+                        .filter(|(_, count)| *count > 0)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if counts.is_empty() {
+                return Applied::untouched(windows);
+            }
+            frame(
+                windows,
+                digest::Frame::Lusers {
+                    network: network.unwrap_or_default().to_string(),
+                    counts,
+                },
+            )
+        }
+        "auto_away_debounce_changed"
+        | "auto_away_reason_changed"
+        | "quit_part_reason_changed"
+        | "away_nick_suffix_changed" => match digest::settings_push(kind, payload) {
+            Some(push) => frame(windows, digest::Frame::Setting { push }),
+            None => Applied::untouched(windows),
+        },
+        "banlist_bundle" => {
+            // `mode` is additive (#1251): a pre-#1251 server sends `b`'s rows and no
+            // field, so an absent letter is the ban list and never a different one.
+            frame(
+                windows,
+                digest::Frame::Banlist {
+                    channel: text(payload, "channel").unwrap_or_default(),
+                    mode: text(payload, "mode")
+                        .filter(|mode| !mode.is_empty())
+                        .unwrap_or_else(|| "b".to_string()),
+                    entries: objects(payload, "entries"),
+                },
+            )
+        }
+        "session_identity_changed" => frame(
+            windows,
+            digest::Frame::Identity {
+                network_id: payload
+                    .get("network_id")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+                account: text(payload, "account"),
+                // A boolean on the wire; a server that sent a word here would be one this
+                // build does not know, and guessing `true` is the worse of the two mistakes.
+                identified: payload
+                    .get("identified")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            },
+        ),
+        "presence_error" => {
+            let detail = text(payload, "detail").unwrap_or_default();
+            // `reason` is a closed set with one member, and anything else is a server
+            // this build does not know.
+            let list_full = payload.get("reason").and_then(Value::as_str) == Some("list_full");
+            if detail.is_empty() || !list_full {
+                return Applied::untouched(windows);
+            }
+            frame(
+                windows,
+                digest::Frame::PresenceError {
+                    network_id: payload
+                        .get("network_id")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0),
+                    detail,
+                },
+            )
+        }
+        "bundle_hash" => match digest::bundle_of(payload) {
+            Some(bundle) => frame(
+                windows,
+                digest::Frame::Bundle {
+                    hash: bundle.hash,
+                    version: bundle.version,
+                },
+            ),
+            None => Applied::untouched(windows),
+        },
+        "server_settings_changed" => frame(
+            windows,
+            digest::Frame::ServerFacts {
+                facts: digest::facts_of(payload),
+            },
+        ),
+        "no_such_nick" => frame(
+            windows,
+            digest::Frame::NoSuchNick {
+                network: network.unwrap_or_default().to_string(),
+                nick: text(payload, "nick").unwrap_or_default(),
+            },
+        ),
+        "directory_progress" | "directory_complete" | "directory_failed" => {
+            match digest::scan_of(kind, payload) {
+                Some(scan) => frame(
+                    windows,
+                    digest::Frame::Directory {
+                        network: network.unwrap_or_default().to_string(),
+                        scan,
+                    },
+                ),
+                None => Applied::untouched(windows),
+            }
+        }
+        // The 341 is not on the wire at all: grappa answers an `INVITE` verb with this
+        // frame on the **user** topic, named by slug.
+        "invite_ack" => frame(
+            windows,
+            digest::Frame::InviteAck {
+                network: network.unwrap_or_default().to_string(),
+                channel: text(payload, "channel").unwrap_or_default(),
+                peer: text(payload, "peer").unwrap_or_default(),
+            },
+        ),
+        "e2e_request" | "e2e_request_gone" => {
+            // Consent is a REST read on purpose, so the frame says which row changed.
+            let id = payload
+                .get("request")
+                .and_then(|request| request.get("id"))
+                .or_else(|| payload.get("id"))
+                .and_then(Value::as_u64);
+            match id {
+                Some(id) => frame(
+                    windows,
+                    digest::Frame::E2eRequest {
+                        network: network.unwrap_or_default().to_string(),
+                        id,
+                        gone: kind == "e2e_request_gone",
+                    },
+                ),
+                None => Applied::untouched(windows),
+            }
+        }
+        "e2e_message" => {
+            let from_did = text(payload, "from_did").unwrap_or_default();
+            let msgid = text(payload, "msgid").unwrap_or_default();
+            if network.unwrap_or_default().is_empty() || from_did.is_empty() || msgid.is_empty() {
+                return Applied::untouched(windows);
+            }
+            frame(
+                windows,
+                digest::Frame::E2eWhole {
+                    network: network.unwrap_or_default().to_string(),
+                    from_did,
+                    msgid,
+                },
+            )
+        }
+        // The two halves of one announcement: a multi-line message is announced on its
+        // first line and taken back if it never becomes whole.
+        "e2e_incoming" | "e2e_incoming_lost" => {
+            if let Some(arriving) = digest::arriving_of(payload) {
+                return frame(windows, digest::Frame::E2eArriving { arriving });
+            }
+            match digest::lost_of(payload) {
+                Some(lost) => frame(windows, digest::Frame::E2eLost { lost }),
+                None => Applied::untouched(windows),
+            }
+        }
+        "whois_avatar_ready" => {
+            // A patch for a card already on screen, not a card of its own: the same
+            // person arriving a second time with one field more.
+            let slug = text(payload, "network").unwrap_or_default();
+            let nick = text(payload, "nick").unwrap_or_default();
+            let route = text(payload, "avatar_url").unwrap_or_default();
+            if slug.is_empty() || nick.is_empty() || route.is_empty() {
+                return Applied::untouched(windows);
+            }
+            frame(
+                windows,
+                digest::Frame::PeerAvatar {
+                    network: slug,
+                    nick,
+                    route,
+                },
+            )
+        }
+
         // A kind this slice does not fold yet comes back untouched, which is the same
         // answer the TypeScript fold gives an unknown kind.
         _ => Applied::untouched(windows),
@@ -413,7 +639,10 @@ fn nick_of(value: &Value) -> Option<String> {
 
 /// `{nick, modes: ["@"]}` → `{nick, mode: "@"}`, dropping a nick named twice, ranked by
 /// the network's own order.
-fn members_from(list: Option<&Value>, table: Option<&crate::isupport::Isupport>) -> Vec<crate::window::Member> {
+fn members_from(
+    list: Option<&Value>,
+    table: Option<&crate::isupport::Isupport>,
+) -> Vec<crate::window::Member> {
     let ranks = ranks_of(table);
     let mut seen: std::collections::BTreeMap<String, crate::window::Member> =
         std::collections::BTreeMap::new();
@@ -459,10 +688,9 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
         if !readable {
             return Applied::untouched(windows);
         }
-        let Some(server) = windows
-            .iter()
-            .find(|window| window.kind == crate::window::WindowKind::Server && window.network == name)
-        else {
+        let Some(server) = windows.iter().find(|window| {
+            window.kind == crate::window::WindowKind::Server && window.network == name
+        }) else {
             return Applied::untouched(windows);
         };
         return Applied {
@@ -481,8 +709,7 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
         .unwrap_or("");
     let folded = name.to_lowercase();
     let Some(at) = windows.iter().position(|window| {
-        window.name.to_lowercase() == folded
-            && network.is_none_or(|slug| window.network == slug)
+        window.name.to_lowercase() == folded && network.is_none_or(|slug| window.network == slug)
     }) else {
         return Applied::untouched(windows);
     };
@@ -525,10 +752,13 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
                     .map(|letters| vec![letters.to_string()])
                     .unwrap_or_default();
                 let mode = crate::isupport::prefix_in(&modes, &ranks_of(target.isupport.as_ref()));
-                window.members = [target.members.clone(), vec![crate::window::Member {
-                    nick: sender.to_string(),
-                    mode,
-                }]]
+                window.members = [
+                    target.members.clone(),
+                    vec![crate::window::Member {
+                        nick: sender.to_string(),
+                        mode,
+                    }],
+                ]
                 .concat();
                 changed = true;
             }
@@ -583,20 +813,22 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
                 let mut members: Vec<crate::window::Member> = target
                     .members
                     .iter()
-                    .map(|member| match became.get(&member.nick).and_then(Value::as_array) {
-                        Some(modes) => {
-                            let modes: Vec<String> = modes
-                                .iter()
-                                .filter_map(Value::as_str)
-                                .map(str::to_string)
-                                .collect();
-                            crate::window::Member {
-                                nick: member.nick.clone(),
-                                mode: crate::isupport::prefix_in(&modes, &ranks),
+                    .map(
+                        |member| match became.get(&member.nick).and_then(Value::as_array) {
+                            Some(modes) => {
+                                let modes: Vec<String> = modes
+                                    .iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_string)
+                                    .collect();
+                                crate::window::Member {
+                                    nick: member.nick.clone(),
+                                    mode: crate::isupport::prefix_in(&modes, &ranks),
+                                }
                             }
-                        }
-                        None => member.clone(),
-                    })
+                            None => member.clone(),
+                        },
+                    )
                     .collect();
                 // A mode row can name somebody the seeded list did not have.
                 for (who, modes) in &became {
@@ -655,7 +887,13 @@ fn row_to_message(row: &Value, window_id: &str, own_nick: Option<&str>) -> Messa
     let at = row
         .get("server_time")
         .and_then(Value::as_i64)
-        .map(|seconds| if seconds > 1_000_000_000_000 { seconds } else { seconds * 1000 });
+        .map(|seconds| {
+            if seconds > 1_000_000_000_000 {
+                seconds
+            } else {
+                seconds * 1000
+            }
+        });
     let base = Message {
         id,
         window_id: window_id.to_string(),
@@ -713,10 +951,7 @@ fn state_of(kind: &str) -> Option<WindowState> {
 }
 
 fn text(payload: &Value, key: &str) -> Option<String> {
-    payload
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::to_string)
+    payload.get(key).and_then(Value::as_str).map(str::to_string)
 }
 
 /// Apply a change to the one window a frame names, on the network it names.
@@ -746,6 +981,31 @@ fn with_window(
     }
 }
 
+/// A frame that names something: the windows are untouched, the digest is the answer.
+///
+/// A digest whose required fields are empty is not a digest — a whois about nobody
+/// would open a card with no name on it — so it comes back untouched instead. The
+/// check lives here rather than in `digest.rs` because «empty» is about this fold's
+/// answer, not about the wire shape.
+fn frame(windows: Vec<Window>, frame: digest::Frame) -> Applied {
+    if frame.names_nothing() {
+        return Applied::untouched(windows);
+    }
+    Applied {
+        frame: Some(frame),
+        ..Applied::untouched(windows)
+    }
+}
+
+/// The object rows of an array field, dropping anything that is not an object.
+fn objects(payload: &Value, key: &str) -> Vec<Value> {
+    payload
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter(|row| row.is_object()).cloned().collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -771,7 +1031,11 @@ mod tests {
 
     #[test]
     fn a_severed_bearer_is_the_one_thing_that_moves_the_caller() {
-        let applied = apply("grappa:user:vjt/azzurra", &json!({"kind": "web_session_severed"}), windows());
+        let applied = apply(
+            "grappa:user:vjt/azzurra",
+            &json!({"kind": "web_session_severed"}),
+            windows(),
+        );
         assert_eq!(applied.severed, Some(true));
         assert!(!applied.changed);
     }
@@ -795,13 +1059,20 @@ mod tests {
 
     #[test]
     fn a_progress_frame_is_a_badge_and_never_a_state() {
-        let payload = json!({"kind": "connection_progress", "network": "azzurra", "state": "connecting"});
+        let payload =
+            json!({"kind": "connection_progress", "network": "azzurra", "state": "connecting"});
         let applied = apply("grappa:user:vjt", &payload, windows());
         assert_eq!(applied.progress.expect("a progress").state, "connecting");
-        assert!(applied.network_state.is_none(), "a link is not a credential");
+        assert!(
+            applied.network_state.is_none(),
+            "a link is not a credential"
+        );
         // And a value that is not one of the two is not worth a dot.
-        let payload = json!({"kind": "connection_progress", "network": "azzurra", "state": "parked"});
-        assert!(apply("grappa:user:vjt", &payload, windows()).progress.is_none());
+        let payload =
+            json!({"kind": "connection_progress", "network": "azzurra", "state": "parked"});
+        assert!(apply("grappa:user:vjt", &payload, windows())
+            .progress
+            .is_none());
     }
 
     #[test]
@@ -814,7 +1085,8 @@ mod tests {
 
     #[test]
     fn an_archive_purge_carries_the_target_it_dropped() {
-        let payload = json!({"kind": "archive_purged", "network_slug": "azzurra", "target": "#vecchio"});
+        let payload =
+            json!({"kind": "archive_purged", "network_slug": "azzurra", "target": "#vecchio"});
         let applied = apply("grappa:user:vjt", &payload, windows());
         let changed = applied.archive_changed.expect("an archive change");
         assert_eq!(changed.slug, "azzurra");
@@ -915,7 +1187,12 @@ mod tests {
                 "sender": "vjt", "body": "ciao", "server_time": 1_700_000_000,
             },
         });
-        let applied = apply_as("grappa:channel:azzurra/#tazzina", &payload, windows(), Some("me"));
+        let applied = apply_as(
+            "grappa:channel:azzurra/#tazzina",
+            &payload,
+            windows(),
+            Some("me"),
+        );
         let row = applied.row.expect("a row");
         assert_eq!(row.body, "ciao");
         assert_eq!(row.author, "vjt");
@@ -925,7 +1202,11 @@ mod tests {
         assert_eq!(row.at, Some(1_700_000_000_000));
         assert_eq!(row.time, "");
         // And the list sorts on what a human just read.
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
         assert_eq!(window.last_at, Some(1_700_000_000));
     }
 
@@ -936,7 +1217,12 @@ mod tests {
             "message": { "id": 1, "kind": "privmsg", "network": "azzurra", "channel": "#tazzina",
                          "sender": "me", "body": "mio", "server_time": 1_700_000_000 },
         });
-        let mine = apply_as("grappa:channel:azzurra/#tazzina", &payload, windows(), Some("me"));
+        let mine = apply_as(
+            "grappa:channel:azzurra/#tazzina",
+            &payload,
+            windows(),
+            Some("me"),
+        );
         assert_eq!(mine.row.expect("a row").own, Some(true));
         // Without the nick the fold cannot answer, and it says so rather than guessing.
         let nobody = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
@@ -984,10 +1270,18 @@ mod tests {
                          "sender": "vjt", "body": "", "meta": { "modes": "@" } },
         });
         let applied = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
         // The member list is the fold's business, and the prefix is the server's own.
         assert_eq!(
-            window.members.iter().find(|member| member.nick == "vjt").map(|m| m.mode.as_str()),
+            window
+                .members
+                .iter()
+                .find(|member| member.nick == "vjt")
+                .map(|m| m.mode.as_str()),
             Some("@")
         );
         // No row is drawn for a join: it is state, and a thread of joins is noise.
@@ -998,8 +1292,14 @@ mod tests {
     fn a_mode_row_takes_the_modes_the_server_answered_and_not_the_ones_requested() {
         let mut start = windows();
         start[0].members = vec![
-            crate::window::Member { nick: "vjt".into(), mode: "".into() },
-            crate::window::Member { nick: "anna".into(), mode: "@".into() },
+            crate::window::Member {
+                nick: "vjt".into(),
+                mode: "".into(),
+            },
+            crate::window::Member {
+                nick: "anna".into(),
+                mode: "@".into(),
+            },
         ];
         let payload = json!({
             "kind": "message",
@@ -1007,25 +1307,56 @@ mod tests {
                          "sender": "chan", "body": "", "meta": { "member_modes": { "vjt": ["@"] } } },
         });
         let applied = apply("grappa:channel:azzurra/#tazzina", &payload, start);
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
-        assert_eq!(window.members.iter().find(|m| m.nick == "vjt").unwrap().mode, "@");
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
+        assert_eq!(
+            window
+                .members
+                .iter()
+                .find(|m| m.nick == "vjt")
+                .unwrap()
+                .mode,
+            "@"
+        );
         // A nick the list did not have is added: a mode row can name anybody.
-        assert_eq!(window.members.iter().find(|m| m.nick == "anna").unwrap().mode, "@");
+        assert_eq!(
+            window
+                .members
+                .iter()
+                .find(|m| m.nick == "anna")
+                .unwrap()
+                .mode,
+            "@"
+        );
     }
 
     #[test]
     fn our_own_part_takes_the_window_away_and_somebody_elses_does_not() {
         let mut start = windows();
-        start[0].members = vec![crate::window::Member { nick: "me".into(), mode: "".into() }];
+        start[0].members = vec![crate::window::Member {
+            nick: "me".into(),
+            mode: "".into(),
+        }];
         let theirs = json!({
             "kind": "message",
             "message": { "id": 12, "kind": "part", "network": "azzurra", "channel": "#tazzina",
                          "sender": "vjt", "body": "" },
         });
-        let applied = apply_as("grappa:channel:azzurra/#tazzina", &theirs, start.clone(), Some("me"));
+        let applied = apply_as(
+            "grappa:channel:azzurra/#tazzina",
+            &theirs,
+            start.clone(),
+            Some("me"),
+        );
         assert_eq!(applied.windows.len(), 2, "the channel stays");
         assert!(
-            !applied.windows[0].members.iter().any(|member| member.nick == "vjt"),
+            !applied.windows[0]
+                .members
+                .iter()
+                .any(|member| member.nick == "vjt"),
             "the leaver leaves the roster"
         );
 
@@ -1036,7 +1367,10 @@ mod tests {
         });
         let applied = apply_as("grappa:channel:azzurra/#tazzina", &mine, start, Some("me"));
         assert_eq!(applied.windows.len(), 1, "our own part ends the thread");
-        assert!(applied.windows.iter().all(|window| window.name != "#tazzina"));
+        assert!(applied
+            .windows
+            .iter()
+            .all(|window| window.name != "#tazzina"));
     }
 
     #[test]
@@ -1047,7 +1381,11 @@ mod tests {
                          "sender": "vjt", "body": "nuovo argomento" },
         });
         let applied = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
         assert_eq!(window.topic.as_deref(), Some("nuovo argomento"));
 
         let payload = json!({
@@ -1055,7 +1393,11 @@ mod tests {
             "topic": { "text": "altro", "set_by": "tazzina!~u@host", "set_at": "2024-01-01T00:00:00Z" },
         });
         let applied = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
         assert_eq!(window.topic.as_deref(), Some("altro"));
         // A re-join spells the setter as a mask; the nick is the part a reader knows.
         assert_eq!(window.topic_by.as_deref(), Some("tazzina"));
@@ -1070,7 +1412,11 @@ mod tests {
         });
         let applied = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
         assert_eq!(applied.counts, Some(true));
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
         assert_eq!(window.unread, 7);
         assert_eq!(window.mentions, Some(2));
         assert!(window.mention);
@@ -1084,26 +1430,177 @@ mod tests {
             "members": [{ "nick": "vjt", "modes": ["@"] }, { "nick": "anna", "modes": [] }],
         });
         let applied = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
         assert_eq!(window.members.len(), 2);
-        assert_eq!(window.members.iter().find(|m| m.nick == "vjt").unwrap().mode, "@");
-        assert_eq!(window.members.iter().find(|m| m.nick == "anna").unwrap().mode, "");
+        assert_eq!(
+            window
+                .members
+                .iter()
+                .find(|m| m.nick == "vjt")
+                .unwrap()
+                .mode,
+            "@"
+        );
+        assert_eq!(
+            window
+                .members
+                .iter()
+                .find(|m| m.nick == "anna")
+                .unwrap()
+                .mode,
+            ""
+        );
 
-        let payload = json!({ "kind": "read_cursor_set", "network": "azzurra", "channel": "#tazzina" });
+        let payload =
+            json!({ "kind": "read_cursor_set", "network": "azzurra", "channel": "#tazzina" });
         let mut start = windows();
         start[0].unread = 5;
         start[0].mention = true;
         let applied = apply("grappa:channel:azzurra/#tazzina", &payload, start);
-        let window = applied.windows.iter().find(|w| w.name == "#tazzina").unwrap();
+        let window = applied
+            .windows
+            .iter()
+            .find(|w| w.name == "#tazzina")
+            .unwrap();
         assert_eq!(window.unread, 0);
         assert!(!window.mention);
         assert_eq!(window.severity, Some(Severity::None));
     }
 
     #[test]
+    fn a_whois_is_a_frame_and_a_whois_without_a_target_is_not() {
+        let payload = json!({ "kind": "whois_bundle", "network": "azzurra", "target": "vjt",
+                              "nick": { "nick": "vjt" } });
+        let applied = apply("grappa:user:azzurra", &payload, windows());
+        match applied.frame.expect("a frame") {
+            crate::digest::Frame::Whois { target, bundle } => {
+                assert_eq!(target, "vjt");
+                // The bundle is handed up as it came: re-shaping it here would be a
+                // second copy of the wire's field names.
+                assert_eq!(bundle["nick"]["nick"], "vjt");
+            }
+            other => panic!("expected a whois, got {other:?}"),
+        }
+        // A card with no name on it is worse than no card.
+        let applied = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "whois_bundle" }),
+            windows(),
+        );
+        assert!(applied.frame.is_none());
+    }
+
+    #[test]
+    fn a_names_burst_is_the_servers_answer_and_needs_a_channel_to_be_about() {
+        let payload = json!({ "kind": "names_reply", "network": "azzurra", "channel": "#tazzina",
+                              "members": [{ "nick": "vjt" }, 7] });
+        let applied = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
+        match applied.frame.expect("a frame") {
+            crate::digest::Frame::Names {
+                channel, members, ..
+            } => {
+                assert_eq!(channel, "#tazzina");
+                // A row that is not an object is not a member.
+                assert_eq!(members.len(), 1);
+            }
+            other => panic!("expected names, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_lusers_tally_keeps_the_numbers_and_drops_everything_else() {
+        let payload = json!({ "kind": "lusers_bundle", "network": "azzurra",
+                              "users": 12, "invisible": 3, "servers": 1, "note": "x" });
+        let applied = apply("grappa:user:azzurra", &payload, windows());
+        match applied.frame.expect("a frame") {
+            crate::digest::Frame::Lusers { network, counts } => {
+                assert_eq!(network, "azzurra");
+                assert_eq!(counts.get("users"), Some(&12));
+                assert!(!counts.contains_key("note"));
+            }
+            other => panic!("expected lusers, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_setting_push_reaches_the_caller_with_its_null_intact() {
+        let applied = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "away_nick_suffix_changed", "away_nick_suffix": null }),
+            windows(),
+        );
+        match applied.frame.expect("a frame") {
+            crate::digest::Frame::Setting { push } => {
+                assert_eq!(
+                    push,
+                    crate::digest::SettingsPush::AwayNickSuffix { suffix: None }
+                )
+            }
+            other => panic!("expected a setting, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_presence_error_is_dropped_unless_it_says_list_full() {
+        // `reason` is a closed set with one member: anything else is a server this
+        // build does not know, and guessing would invent an error the user cannot act on.
+        let unknown = json!({ "kind": "presence_error", "network_id": 1,
+                              "reason": "something_else", "detail": "troppa gente" });
+        assert!(apply("grappa:user:azzurra", &unknown, windows())
+            .frame
+            .is_none());
+        let full = json!({ "kind": "presence_error", "network_id": 1,
+                           "reason": "list_full", "detail": "troppa gente" });
+        assert!(apply("grappa:user:azzurra", &full, windows())
+            .frame
+            .is_some());
+    }
+
+    #[test]
+    fn a_scan_is_a_frame_and_so_is_the_bundle_the_server_serves_itself() {
+        let applied = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "directory_progress", "network": "azzurra", "count": 42 }),
+            windows(),
+        );
+        match applied.frame.expect("a frame") {
+            crate::digest::Frame::Directory { scan, .. } => {
+                assert_eq!(scan, crate::digest::Scan::Running { count: 42 })
+            }
+            other => panic!("expected a scan, got {other:?}"),
+        }
+        // An empty bundle is not this shell's version, and not a bundle at all.
+        assert!(apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "bundle_hash" }),
+            windows()
+        )
+        .frame
+        .is_none());
+        assert!(apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "bundle_hash", "hash": "abc" }),
+            windows()
+        )
+        .frame
+        .is_some());
+    }
+
+    #[test]
     fn a_kind_this_slice_does_not_fold_changes_nothing() {
-        let applied = apply("grappa:user:vjt", &json!({"kind": "message", "network": "azzurra"}), windows());
+        let applied = apply(
+            "grappa:user:vjt",
+            &json!({"kind": "message", "network": "azzurra"}),
+            windows(),
+        );
         assert!(!applied.changed);
-        assert!(applied.row.is_none(), "the row kinds are the next slice, not a guess");
+        assert!(
+            applied.row.is_none(),
+            "the row kinds are the next slice, not a guess"
+        );
     }
 }

@@ -235,6 +235,10 @@ pub struct Applied {
     /// A DCC frame, handed up raw: the banner files it under the window it names.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dcc: Option<serde_json::Value>,
+    /// A frame that names something rather than changing a window: a whois, a
+    /// `NAMES` burst, a settings push, a scan. The windows are untouched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<crate::digest::Frame>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -291,7 +295,10 @@ mod tests {
 
     #[test]
     fn a_channel_name_makes_a_channel_and_anything_else_a_conversation() {
-        assert_eq!(Window::blank("azzurra", "#tazzina").kind, WindowKind::Channel);
+        assert_eq!(
+            Window::blank("azzurra", "#tazzina").kind,
+            WindowKind::Channel
+        );
         assert_eq!(Window::blank("azzurra", "&altro").kind, WindowKind::Channel);
         assert_eq!(Window::blank("azzurra", "vjt").kind, WindowKind::Dm);
         assert_eq!(Window::blank("azzurra", "#a").id, "azzurra/#a");

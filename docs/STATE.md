@@ -543,8 +543,18 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `members_seeded` e `topic_changed`. La riga esce **phrased** — `event` compilato, `body`
    vuoto — perché la frase è i18n e l'orologio è del lettore; `own` lo decide il chiamante
    (`apply_as` con il proprio nick), e un part proprio chiude la finestra.
-   **Resta**, in quest'ordine: i digesti (`*_bundle`, `whois`, `names_reply`, `mentions_bundle`,
-   `recover_*`, `e2e`), poi `core::live` (il socket
+   I **digesti** stanno in `digest.rs` — le regole di lettura una volta sola, con i
+   test — e `state.rs` decide solo *cosa* è un frame: `whois`/`whowas`, `names_reply`,
+   `who_reply`, `lusers_bundle`, i quattro push di impostazioni (§4d: la chiave è
+   sempre presente e `null` è un significato), `banlist_bundle`,
+   `session_identity_changed`, `presence_error`, `bundle_hash`,
+   `server_settings_changed`, `no_such_nick`, `directory_*`, `invite_ack`,
+   `e2e_request(_gone)`, `e2e_message`, `e2e_incoming(_lost)`, `whois_avatar_ready`.
+   Un frame che c'è ed è sbagliato torna `untouched` intero (`Frame::names_nothing`).
+   **Resta**, in quest'ordine: i kind con una riga che non è un messaggio
+   (`mentions_bundle`, `links_bundle`, `server_reply`, `recover_*`, `e2e_send_dropped`,
+   `peer_away`, `away_confirmed`, `umode_changed`), `query_windows_list`, poi
+   `core::live` (il socket
    che guida il fold), poi le due porte (`applied` emesso da Tauri, `/dev/stream` in
    `tazzina-serve`), poi la UI che si iscrive e la cancellazione di `live.ts`/`socket.ts`.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e

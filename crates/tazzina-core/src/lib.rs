@@ -11,6 +11,7 @@
 //!   everything live arrives on a Phoenix socket.
 
 pub mod command;
+pub mod digest;
 pub mod e2e;
 pub mod e2e_engine;
 pub mod e2e_store;
@@ -22,9 +23,9 @@ pub mod phoenix;
 pub mod prefs;
 pub mod proto;
 pub mod rest;
+pub mod state;
 pub mod userhost;
 pub mod watchlist;
 pub mod window;
-pub mod state;
 pub mod wire;
 pub mod ws;
