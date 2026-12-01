@@ -311,6 +311,11 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    be written to, kept until a cold boot rebuilt the list from `/boot`, which is the same action
    with two outcomes depending on when you looked. The neighbour above it takes the focus
    (`settings.ts::neighbourOf`), never a network window.
+   And a window is created only by the five frames that say a channel exists
+   (`live.ts::WINDOW_STATES`): `window_counts`, `members_seeded`, `topic_changed` and
+   `read_cursor_set` are facts *about* a window, and one arriving for a channel already left
+   used to materialise it again out of `blankWindow` — the row that came back with the name and
+   0 users after the part.
 22. **A read cursor never goes backwards.** `POST …/read-cursor` with an older id answers `200`
    and the *higher* `last_read_message_id` — the server keeps the maximum. Do not read that as
    "the write worked": compare the id it returns with the one you sent.
