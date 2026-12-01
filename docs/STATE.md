@@ -999,6 +999,30 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 - Whether a per-client token (`POST /me/client-tokens`) logs in through the same door as a password
   on a real deployment: on paper yes (the token goes in the `password` field).
 
+### The three modules that exist twice, and the seam each one needs
+
+Measured 2026-12-01, at `106e7fc`, after the parity audit named them.
+
+- **`isupport` — folded twice, now once.** `ui/src/isupport.ts::foldIsupport` had no production
+  caller (the fold is `state.rs:216`, and the table already rides inside the folded window), so it
+  was deleted with its five tests; `crates/tazzina-core/src/isupport.rs` carried the same rules,
+  one test per rule, with the same names. The five *readers* (`ranksOf`, `prefixIn`,
+  `modeOfSigil`, `channelModes`, `takesArgument`) stay in TS because they run per rendered row.
+  Replacing them is additive: the folded window would carry the derived fields (`ranks`, the mode
+  table) instead of the table the readers re-derive from.
+- **`mirc` — the live copy is TS and the Rust one has no caller.** `crates/tazzina-core/src/mirc.rs`
+  (`parse`, `plain`, `has_codes`, `Run`, nine tests) is referenced by nothing except `pub mod
+  mirc;`. Rows reach both shells as **ready-made JSON strings** (`batch_payload`), so filling runs
+  in Rust means either parsing every frame in the hot path or letting the webview draw the row the
+  fold already parsed. That is a payload decision, not a deletion — and a deletion that skipped it
+  would be a per-row IPC call, which is worse than the duplicate.
+- **`userhost` is not a duplicate.** `ui/src/userhost.ts` speaks the `resolve_userhost` control
+  line on the socket and decodes the `phx_reply`; in the browser shell that socket belongs to the
+  webview, while `userhost.rs` does the same job for the CLI and the native shell. Same protocol,
+  different transport — the shape both sides must agree on is the ask and the two tokens
+  (`not_cached`, `invalid_nick`), not the code.
+
+
 ## 9. Commands
 
 ```sh
