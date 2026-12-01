@@ -576,9 +576,15 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `/boot` una volta per entrambi i gusci: le due liste di join che Tauri e
    `tazzina-serve` tenevano separate ora sono una sola, e la sessione ricorda i topic
    invece di riscriverli — un `phx_join` ripetuto è un join che il server conta.
-   **Resta**, in quest'ordine: emettere l'`Applied` già ripiegato verso la UI (`applied`
-   da Tauri, `/dev/stream` in `tazzina-serve`), poi la UI che si iscrive e la
-   cancellazione di `live.ts`/`socket.ts`.
+   Le due porte sono aperte: Tauri (`folded_line`) e `/dev/stream` in `tazzina-serve`
+   emettono `{"type":"applied","applied":…}` per ogni frame e lasciano passare grezza
+   solo la `phx_reply` — un frame *e* il suo ripiego che viaggiassero insieme
+   raddoppierebbero ogni conteggio. La UI ha `adopt` (in `live.ts`) che rimette la union
+   taggata del fold sotto i nomi che i pannelli leggono, e `phrased.ts` che scrive la
+   frase di ogni `event` e legge l'orologio: le righe escono dal Rust con `body` e `time`
+   vuoti proprio perché quelle due cose sono del lettore.
+   **Resta**, in quest'ordine: cancellare il fold TypeScript (`applyRow`/`applyEvent` in
+   `live.ts`, 1461 righe) e i suoi test, e `socket.ts` se resta scoperto.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e
    le tre superfici (CLI, desktop, `tazzina-serve`) chiamano lo stesso codice. *Nota*: finché
    la fase 3 non è finita, la UI continua a ripiegare in TS — un kind che `state.rs` non

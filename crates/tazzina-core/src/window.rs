@@ -189,6 +189,7 @@ pub struct MessageEvent {
 
 /// What one frame did, in the shape the UI already applies (`live.ts`'s `Applied`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Applied {
     /// The windows after the frame — the whole list, because a fold over one window is
     /// still a list and handing back a sparse answer would make every caller merge.
@@ -208,9 +209,10 @@ pub struct Applied {
     /// A `window_counts` frame landed; the caller re-reads `/me` once the burst is over.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<bool>,
-    /// The nick a rename put on this session.
+    /// The nick a rename put on this session, and the network that renamed us: the
+    /// nick is the app's, and a client with two networks has two of them.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub own_nick: Option<String>,
+    pub own_nick: Option<OwnNick>,
     /// The credential's state moved: the row `/networks` would answer with, folded instead
     /// of re-read, because a badge that waits for a round trip shows the old state.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -249,6 +251,13 @@ pub struct Applied {
 pub struct Opened {
     pub network: String,
     pub window: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnNick {
+    pub network_id: Option<i64>,
+    pub nick: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

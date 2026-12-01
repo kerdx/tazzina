@@ -2157,14 +2157,27 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
             }
             frame = ws::next_frame(&mut frames) => {
                 let Some(Ok(frame)) = frame else { break };
-                let kind = if frame.reply().is_some() { "reply" } else { "frame" };
-                let line = json!({
-                    "type": kind,
-                    "topic": frame.topic,
-                    "event": frame.event,
-                    "payload": frame.payload,
-                    "ref": frame.reference,
-                });
+                // A reply — a `ref` somebody is waiting on, and the `window_counts`
+                // snapshot of a join — travels as it came. Every other frame is folded
+                // here and the browser gets the answer: two folds of one frame would
+                // double every count.
+                let line = if frame.reply().is_some() {
+                    json!({
+                        "type": "reply",
+                        "topic": frame.topic,
+                        "event": frame.event,
+                        "payload": frame.payload,
+                        "ref": frame.reference,
+                    })
+                } else {
+                    let applied = live.apply(&frame.topic, &frame.payload);
+                    json!({
+                        "type": "applied",
+                        "topic": frame.topic,
+                        "event": frame.event,
+                        "applied": applied,
+                    })
+                };
                 if browser.send(say(line)).await.is_err() {
                     break;
                 }

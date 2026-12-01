@@ -81,8 +81,8 @@ impl Live {
             &self.networks,
         );
         self.windows = applied.windows.clone();
-        if let Some(nick) = applied.own_nick.clone() {
-            self.own_nick = Some(nick);
+        if let Some(renamed) = applied.own_nick.clone() {
+            self.own_nick = Some(renamed.nick);
         }
         // A window the fold brought into being has no topic yet: the relay joined the
         // ones it knew at connect time and would never carry a line for this one.
@@ -293,7 +293,7 @@ mod tests {
             "grappa:user:tazzina",
             &json!({ "kind": "own_nick_changed", "network_id": 1, "nick": "tazzina_" }),
         );
-        assert_eq!(next.own_nick.as_deref(), Some("tazzina_"));
+        assert_eq!(next.own_nick.expect("a rename").nick, "tazzina_");
         assert_eq!(live.own_nick(), Some("tazzina_"));
     }
 }

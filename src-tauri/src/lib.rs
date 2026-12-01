@@ -1608,6 +1608,26 @@ fn frame_line(frame: Frame) -> String {
     .to_string()
 }
 
+/// One frame as the line the reducer reads.
+///
+/// A reply is passed as it came — it answers a `ref` the caller is waiting on, and
+/// its `window_counts` snapshot is read where the subscription was made. Everything
+/// else is folded here, by the session, and the webview receives the **answer**:
+/// a frame and its fold both travelling would double every count.
+fn folded_line(live: &mut tazzina_core::live::Live, frame: Frame) -> String {
+    if frame.reply().is_some() {
+        return frame_line(frame);
+    }
+    let applied = live.apply(&frame.topic, &frame.payload);
+    json!({
+        "type": "applied",
+        "topic": frame.topic,
+        "event": frame.event,
+        "applied": applied,
+    })
+    .to_string()
+}
+
 /// The most frames one channel crossing carries. A bound, so one wakeup hands
 /// the webview a bounded string and a long replay arrives as a few crossings
 /// instead of one of any size.
@@ -1673,7 +1693,7 @@ async fn relay(
             }
             frame = ws::next_frame(&mut frames) => {
                 let Some(Ok(frame)) = frame else { return Ended::Socket };
-                let mut lines = vec![frame_line(frame)];
+                let mut lines = vec![folded_line(&mut live, frame)];
                 // One crossing per wakeup, not one per frame: a replay can
                 // hold hundreds of rows that all arrived while the reader was
                 // not looking, and each of them used to cost the webview a
@@ -1682,7 +1702,7 @@ async fn relay(
                 // a lone row still travels alone and nothing gains latency.
                 while lines.len() < BATCH_LIMIT {
                     match tokio::time::timeout(Duration::ZERO, ws::next_frame(&mut frames)).await {
-                        Ok(Some(Ok(frame))) => lines.push(frame_line(frame)),
+                        Ok(Some(Ok(frame))) => lines.push(folded_line(&mut live, frame)),
                         Ok(_) => {
                             // The socket ended or broke with lines unsent: say
                             // them, then end the run as the lone frame did.

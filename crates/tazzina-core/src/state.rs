@@ -23,8 +23,8 @@ use crate::isupport;
 use crate::isupport::ranks_of;
 use crate::mode::ModeState;
 use crate::window::{
-    Applied, ArchiveChanged, KeepNick, Message, MessageEvent, NetworkState, Opened, Progress,
-    Severity, Window, WindowKind, WindowState,
+    Applied, ArchiveChanged, KeepNick, Message, MessageEvent, NetworkState, Opened, OwnNick,
+    Progress, Severity, Window, WindowKind, WindowState,
 };
 
 /// The window a network talks to itself in — the channel topic the shells join as
@@ -245,7 +245,10 @@ pub fn apply_with(
             // every window at once, so it goes up rather than being folded here.
             match payload.get("nick").and_then(Value::as_str) {
                 Some(nick) if !nick.is_empty() => Applied {
-                    own_nick: Some(nick.to_string()),
+                    own_nick: Some(OwnNick {
+                        network_id: payload.get("network_id").and_then(Value::as_i64),
+                        nick: nick.to_string(),
+                    }),
                     ..Applied::untouched(windows)
                 },
                 _ => Applied::untouched(windows),
@@ -1659,7 +1662,7 @@ mod tests {
             &json!({"kind": "own_nick_changed", "network_id": 7, "nick": "vjt2"}),
             windows(),
         );
-        assert_eq!(applied.own_nick.as_deref(), Some("vjt2"));
+        assert_eq!(applied.own_nick.expect("a rename").nick, "vjt2");
         assert!(!applied.changed);
     }
 

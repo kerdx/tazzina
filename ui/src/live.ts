@@ -8,6 +8,7 @@
  * a pure function, so it is testable without a browser or a server.
  */
 import { clockOf, readableRow, rowToMessage, SERVER_WINDOW } from './boot';
+import { phrased } from './phrased';
 import { t } from './i18n';
 import type { NetworkRef, WireRow } from './boot';
 import type { GrappaWindow, Member, Message, Room, WindowState } from './types';
@@ -26,11 +27,46 @@ import { progressLine, resultLine } from './recover';
 import { settle } from './thread';
 
 export interface LiveLine {
-  type: 'ready' | 'frame' | 'reply' | 'error';
+  type: 'ready' | 'frame' | 'reply' | 'error' | 'applied';
   topic?: string;
   event?: string;
   payload?: unknown;
   message?: string;
+  /** A frame already folded by the Rust session (`core::state`), taken as it is. */
+  applied?: RustApplied;
+}
+
+/**
+ * The fold's answer, as Rust writes it (`tazzina_core::window::Applied`).
+ *
+ * The two shapes are one shape: same window list, same row, same digests — except
+ * that Rust keeps the digest under a tagged `frame` instead of spreading it over
+ * twenty optional fields, and that its rows carry an `event` and an empty body
+ * (the sentence is i18n and the clock is the reader's). `adopt` puts both back.
+ */
+export interface RustFrame {
+  kind: string;
+  [field: string]: unknown;
+}
+
+export interface RustApplied {
+  windows?: GrappaWindow[];
+  row?: Message;
+  rows?: Message[];
+  changed?: boolean;
+  severed?: boolean;
+  badge?: number;
+  counts?: boolean;
+  ownNick?: { networkId?: number; nick: string };
+  networkState?: Applied['networkState'];
+  progress?: Applied['progress'];
+  networksChanged?: boolean;
+  archiveChanged?: Applied['archiveChanged'];
+  keepNick?: Applied['keepNick'];
+  watch?: Record<string, unknown>;
+  dcc?: Record<string, unknown>;
+  opened?: { network: string; window: string };
+  frame?: RustFrame;
 }
 
 /** The prefix order a grappa network advertises, most senior first. */
@@ -333,6 +369,110 @@ export function blankWindow(network: string, name: string): GrappaWindow {
  * carries the *resulting* sigils per nick, so `/halfop alice` is applied from the
  * server's answer and never guessed from the letters we asked for.
  */
+
+/**
+ * A digest the fold named, put under the field the components read.
+ *
+ * The tagged union is Rust's shape, not the room's: a whois is `applied.whois`
+ * in every component that draws one, and keeping that name is what lets the fold
+ * move without a rewrite of the panes that show what it found.
+ */
+function withFrame(applied: Applied, frame: RustFrame | undefined): Applied {
+  if (frame === undefined) return applied;
+  const field = (value: object): Applied => ({ ...applied, ...value });
+  // The tag is the frame's, not the digest's: `applied.names` is a roster, not a
+  // roster that also says which frame it came from.
+  const rest = Object.fromEntries(Object.entries(frame).filter(([key]) => key !== 'kind'));
+  switch (frame.kind) {
+    case 'whois':
+      return field({ whois: { target: frame.target as string, bundle: frame.bundle } });
+    case 'whowas':
+      return field({ whowas: { target: frame.target as string, bundle: frame.bundle } });
+    case 'names':
+      return field({ names: rest } as Applied);
+    case 'who':
+      return field({ who: rest } as Applied);
+    case 'lusers':
+      return field({ lusers: rest } as Applied);
+    case 'setting':
+      return field({ settingsPush: frame.push } as Applied);
+    case 'banlist':
+      return field({ banlist: rest } as Applied);
+    case 'identity':
+      return field({ identity: rest } as Applied);
+    case 'presence_error':
+      return field({ presenceError: rest } as Applied);
+    case 'bundle':
+      return field({ bundle: rest as unknown as Applied['bundle'] } as Applied);
+    case 'server_facts':
+      return field({ serverFacts: frame.facts } as Applied);
+    case 'no_such_nick':
+      return field({ noSuchNick: rest } as Applied);
+    case 'directory':
+      return field({ directory: rest } as Applied);
+    case 'invite_ack':
+      return field({ inviteAck: rest } as Applied);
+    case 'e2e_request':
+      return field({ e2eRequest: rest } as Applied);
+    case 'e2e_whole':
+      return field({ e2eWhole: rest } as Applied);
+    case 'e2e_arriving':
+      return field({ e2eArriving: frame.arriving } as Applied);
+    case 'e2e_lost':
+      return field({ e2eLost: frame.lost } as Applied);
+    case 'peer_avatar':
+      return field({ peerAvatar: rest } as Applied);
+    default:
+      // A digest this build does not know is not drawn: the fold is where the
+      // reading rules live, and a shell that guessed at the fields would be a
+      // second copy of them.
+      return applied;
+  }
+}
+
+/**
+ * The Rust fold's answer, in the shape the components already read.
+ *
+ * The windows come as they are — the fold is the authority on them — and the
+ * rows are phrased here, because that is the half of a row that belongs to the
+ * reader's language and clock.
+ */
+export function adopt(rust: RustApplied): Applied {
+  // The `lastActivity` clock is the reader's: the fold ships the instant, and only
+  // the shell knows which language and which `time_format` say it.
+  const windows = (rust.windows ?? []).map((window) =>
+    window.lastActivity === '' && window.lastAt !== undefined
+      ? { ...window, lastActivity: clockOf(window.lastAt) }
+      : window,
+  );
+  const nameOf = (id: string): string =>
+    windows.find((window) => window.id === id)?.name ??
+    (id.split('/').slice(1).join('/') || id);
+  const base: Applied = {
+    windows,
+    row: rust.row ? phrased(rust.row, nameOf(rust.row.windowId)) : null,
+    changed: rust.changed === true,
+    ...(rust.rows === undefined
+      ? {}
+      : { rows: rust.rows.map((row) => phrased(row, nameOf(row.windowId))) }),
+    ...(rust.severed === undefined ? {} : { severed: rust.severed }),
+    ...(rust.badge === undefined ? {} : { badge: rust.badge }),
+    ...(rust.counts === undefined ? {} : { counts: rust.counts }),
+    ...(rust.ownNick === undefined
+      ? {}
+      : { ownNick: { networkId: rust.ownNick.networkId ?? 0, nick: rust.ownNick.nick } }),
+    ...(rust.networkState === undefined ? {} : { networkState: rust.networkState }),
+    ...(rust.progress === undefined ? {} : { progress: rust.progress }),
+    ...(rust.networksChanged === undefined ? {} : { networksChanged: rust.networksChanged }),
+    ...(rust.archiveChanged === undefined ? {} : { archiveChanged: rust.archiveChanged }),
+    ...(rust.keepNick === undefined ? {} : { keepNick: rust.keepNick }),
+    ...(rust.watch === undefined ? {} : { watch: rust.watch }),
+    ...(rust.dcc === undefined ? {} : { dcc: rust.dcc }),
+    ...(rust.opened === undefined ? {} : { opened: rust.opened }),
+  };
+  return withFrame(base, rust.frame);
+}
+
 export function applyLive(
   line: LiveLine,
   windows: GrappaWindow[],
@@ -342,6 +482,11 @@ export function applyLive(
   networks?: NetworkRef[],
 ): Applied {
   if (line.type === 'error') return untouched(windows);
+
+  // A door that folds for us (Tauri, `tazzina-serve`) sends the answer, not the
+  // frame. Nothing here re-reads it: the fold is the authority, and two folds of
+  // the same frame would double every count.
+  if (line.type === 'applied' && line.applied) return adopt(line.applied);
 
   if (line.type === 'reply') {
     const reply = line.payload as
