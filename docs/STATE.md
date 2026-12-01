@@ -518,7 +518,8 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    stato, protocollo, persistenza e tempo; React resta componenti, focus, tastiera, scroll, i18n
    e le API del browser (WebAuthn). Tre fasi, in ordine di rischio. *Fase 1*: i fold puri —
    `mirc` (i codici di formattazione, che la CLI stampa ancora grezzi) e `isupport` (la tabella
-   005) sono già in `tazzina-core` con i loro test; restano `members`, `mode`, `banlist`, `whois`,
+   005) e la riga `MODE` da costruire (`mode`) sono già in `tazzina-core` con i loro test; restano
+   `members`, `banlist`, `whois`,
    `who`, `systemLine`, `recover`, `watch`, `umodes`, `alias`, `quote`, `settingsPush`, `boot`,
    `resync`, `network`, `serverFacts`, `doorError`, `complete`, `topics`, `thread`, `e2e*`.
    *Fase 2*: preferenze, draft e settings su file in `~/.config/tazzina` invece del
