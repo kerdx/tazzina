@@ -18,13 +18,32 @@ use serde_json::{json, Value};
 use tazzina_core::e2e::{
     bodies, did, id_block, inner_copy, otk_entry, parse_keys, seal_new, sealable, sign_list, Verb,
 };
-use tazzina_core::rest::{LoginStep, Rest};
+use tazzina_core::rest::{LoginStep, Rest, RestError};
 use url::Url;
 use vodozemac::olm::Account;
 use vodozemac::Ed25519Keypair;
 
 fn setting(name: &str, fallback: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| fallback.to_string())
+}
+
+/// A list put against a server that already holds the account's identity.
+///
+/// `409 master_mismatch` is the harness account's history and not a failure of this
+/// run: an E2E identity survives between runs, and a list signed by a *second* master
+/// is refused on purpose — two masters for one account is the very thing a list exists
+/// to make impossible. Said plainly, instead of a bare body that reads like a client
+/// bug. Any other refusal is still the test's own business.
+fn expect_list_put(put: Result<Value, RestError>) -> Value {
+    if let Err(RestError::Api(error)) = &put {
+        if error.code.as_deref() == Some("master_mismatch") {
+            panic!(
+                "this account already holds an E2E master on this grappa: purge the harness \
+                 volume (`scripts/local-grappa.sh purge`) or point GRAPPA_USER at a fresh account"
+            );
+        }
+    }
+    put.expect("the list was refused")
 }
 
 #[tokio::test]
@@ -98,8 +117,8 @@ async fn the_identity_is_registered_listed_and_dropped() {
                 "sig": list["sig"],
             }),
         )
-        .await
-        .expect("the list was refused");
+        .await;
+    let put = expect_list_put(put);
     println!("put list: {put}");
 
     let held = rest.e2e_list(&network).await.expect("the read was refused");
@@ -226,17 +245,18 @@ async fn two_devices_seal_a_message_through_the_relay() {
     let mut keys = [device_a.identity_keys().ed25519, device_b.identity_keys().ed25519];
     keys.sort_by_key(|key| key.to_base64());
     let list = sign_list(&master, 1, &keys);
-    rest.e2e_list_put(
-        &network,
-        json!({
-            "master": master.public_key().to_base64(),
-            "ver": 1,
-            "devices": keys.iter().map(|key| key.to_base64()).collect::<Vec<_>>(),
-            "sig": list["sig"],
-        }),
-    )
-    .await
-    .expect("the list is put");
+    let put = rest
+        .e2e_list_put(
+            &network,
+            json!({
+                "master": master.public_key().to_base64(),
+                "ver": 1,
+                "devices": keys.iter().map(|key| key.to_base64()).collect::<Vec<_>>(),
+                "sig": list["sig"],
+            }),
+        )
+        .await;
+    expect_list_put(put);
 
     // B publishes one one-time key and a fallback.
     device_b.generate_one_time_keys(1);

@@ -988,6 +988,12 @@ npm --prefix ui test                         # the UI cases (vitest, one file pe
 npm --prefix ui run build                    # tsc --noEmit + vite
 cat ~/.config/tazzina/prefs.json             # what this installation remembers (theme, widths, drafts, servers)
 
+# the live suite, one file at a time; two of them need the harness to be in a state:
+#   live_invite  needs a second nick (`ospite`) connected to the local ircd
+#   live_e2e     needs the account to hold no E2E master yet — `409 master_mismatch`
+#                means an earlier run left one; `scripts/local-grappa.sh purge` resets it
+GRAPPA_PASSWORD='una-password-di-prova' cargo test -p tazzina-core --test live_names -- --ignored
+
 # NOT a check: `cargo fmt --check` fails on ~170 hunks in ~30 files, because this tree is
 # wrapped by hand at about 100 columns and is not rustfmt-shaped — no `rustfmt.toml` tried
 # (`max_width`, `use_small_heuristics`) comes close. Format only a file you wrote; a
