@@ -11,8 +11,8 @@ The desktop client for [grappa](https://grappa.chat) — IRC as conversations, a
 | ![the chat, macOS dark](docs/screenshots/chat-macos-dark.png) | ![the chat, macOS light](docs/screenshots/chat-macos-light.png) |
 
 `grappa` is the distillate (the bouncer), `cicchetto` the glass at the counter (the PWA),
-`shottino` the shot at the terminal, `bicchierino` the IRC facade, `Resentin` the Android client,
-`Cordiale` the native desktop one. **`tazzina` is the cup you keep on the table**: a desktop
+`shottino` the shot at the terminal, `bicchierino` the IRC facade, `Resentin` the Android client.
+**`tazzina` is the cup you keep on the table**: a desktop
 client that shows a bouncer's windows as conversations.
 
 ## Status
