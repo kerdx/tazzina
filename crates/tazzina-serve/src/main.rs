@@ -864,6 +864,7 @@ async fn main() -> Result<()> {
         .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
         .route("/dev/push", post(push))
         .route("/dev/e2e", post(e2e))
+        .route("/dev/e2e_engine", post(e2e_engine))
         .route("/dev/network", post(network))
         .route("/dev/networks", post(networks))
         .route("/dev/avatar", post(avatar))
@@ -1359,6 +1360,61 @@ async fn e2e(Json(args): Json<E2eArgs>) -> Result<Json<Value>, Failure> {
             "unknown e2e kind `{other}`: devices, register, remove, list, list_put, inbox, ack, send or drop"
         ))),
     }
+}
+
+
+/// The E2E **engine** door: the frames that arrived, folded into rows a screen draws.
+///
+/// The crypto is `tazzina_core::e2e_engine`; this side does the three things that need
+/// a token — ack the rows that were read, post the `nack`s the others owe, and write the
+/// ratchet back to the disk it came from.
+async fn e2e_engine(Json(args): Json<E2eEngineArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let (mut engine, store) = tazzina_core::e2e_engine::Engine::open(&args.profile)
+        .map_err(|error| Failure::blunt(error.to_string()))?;
+    let inbound: Vec<tazzina_core::e2e_engine::Inbound> = args
+        .frames
+        .iter()
+        .filter_map(tazzina_core::e2e_engine::Inbound::from_value)
+        .collect();
+    let pass = engine.pass(&inbound);
+    let did = engine.device.did.clone();
+    if !pass.acks.is_empty() {
+        // A failed ack costs a second read and nothing else: the rows are still queued.
+        if let Err(error) = rest.e2e_inbox_ack(&args.network, &did, &pass.acks).await {
+            eprintln!("ack refused ({:?}): {error}", pass.acks);
+        }
+    }
+    for refusal in &pass.refusals {
+        let body = serde_json::json!({
+            "target": refusal.target,
+            "verb": refusal.verb.as_str(),
+            "from": did,
+            "to": "*",
+            "payload": refusal.payload,
+        });
+        if let Err(error) = rest.e2e_send(&args.network, body).await {
+            eprintln!("nack refused for {}: {error}", refusal.target);
+        }
+    }
+    engine
+        .save(&store, &args.profile)
+        .map_err(|error| Failure::blunt(error.to_string()))?;
+    let value = serde_json::to_value(&pass)
+        .map_err(|error| Failure::blunt(error.to_string()))?;
+    Ok(Json(value))
+}
+
+#[derive(Deserialize)]
+struct E2eEngineArgs {
+    server: String,
+    token: String,
+    network: String,
+    /// The profile an identity lives under: a server, an account and a network.
+    profile: String,
+    /// The `e2e_message` frames that arrived, as the push carries them.
+    #[serde(default)]
+    frames: Vec<Value>,
 }
 
 #[derive(Deserialize)]

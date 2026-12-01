@@ -511,6 +511,14 @@ pub enum Verb {
     Nack,
 }
 
+impl serde::Serialize for Verb {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // On the wire a verb *is* its text; a serialised enum would make the shell
+        // translate `Pkmsg` back into `pkmsg`, which is one place to get it wrong.
+        serializer.serialize_str(self.as_str())
+    }
+}
+
 impl Verb {
     pub fn as_str(self) -> &'static str {
         match self {

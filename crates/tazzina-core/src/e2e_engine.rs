@@ -58,6 +58,32 @@ pub struct Inbound {
 }
 
 impl Inbound {
+    /// The same frame as the **push** carries it (`e2e_message`, §4f): eleven keys, of
+    /// which the ones this build does not know are ignored, never repurposed.
+    pub fn from_value(value: &Value) -> Option<Inbound> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("");
+        let network = text("network");
+        let verb = text("verb");
+        let payload = text("payload");
+        if network.is_empty() || verb.is_empty() || payload.is_empty() {
+            return None;
+        }
+        Some(Inbound {
+            network: network.to_string(),
+            id: value.get("id").and_then(Value::as_i64),
+            from: text("from").to_string(),
+            from_did: text("from_did").to_string(),
+            verb: verb.to_string(),
+            msgid: text("msgid").to_string(),
+            payload: payload.to_string(),
+            own: value.get("own").and_then(Value::as_bool).unwrap_or(false),
+            channel: value
+                .get("channel")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        })
+    }
+
     /// The same frame as one row of `GET …/inbox`: the network comes from the route,
     /// the inbox id is what `ack` names, and `own` marks a copy of something one of
     /// this account's devices sent.
@@ -79,7 +105,11 @@ impl Inbound {
 /// What the shell is to do with a frame: draw a line, tell the server a row is done
 /// with, tell the peer nothing could be read, or warn about a key that changed under
 /// a pinned nick.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Serialised with a `kind` tag because the shell that reads it is on the other side
+/// of a command boundary, and a struct without its name would be a guess.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "effect", rename_all = "snake_case")]
 pub enum Effect {
     /// A line a person wrote. `own` means one of this account's other devices sent it
     /// — show it as sent, not received (§4f).
@@ -111,8 +141,19 @@ pub enum Effect {
     Unsupported { peer: String, kind: String },
 }
 
+/// What one pass over the wire produced, in the three shapes a shell can act on.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Pass {
+    /// The rows a screen draws, and the warnings it shows.
+    pub effects: Vec<Effect>,
+    /// The inbox ids that are read and can leave the queue.
+    pub acks: Vec<i64>,
+    /// The `nack`s to post, one per row nothing could read.
+    pub refusals: Vec<Outgoing>,
+}
+
 /// One payload to post: `POST /networks/:network_id/e2e/messages`.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct Outgoing {
     pub target: String,
     pub verb: Verb,
@@ -146,6 +187,42 @@ impl Engine {
             bundles: BTreeMap::new(),
             ver: 1,
         }
+    }
+
+    /// The engine of a profile on this machine's config directory, created if the
+    /// profile has none — and written at once, because a freshly created device's `did`
+    /// is its identity to every peer that pins it.
+    pub fn open(profile: &str) -> Result<(Engine, Store), StoreError> {
+        let root = crate::e2e_store::config_root()
+            .ok_or_else(|| StoreError::Format("no XDG_CONFIG_HOME and no HOME".into()))?;
+        let store = Store::new(root);
+        let engine = Engine::load(&store, profile)?;
+        engine.save(&store, profile)?;
+        Ok((engine, store))
+    }
+
+    /// One pass over a batch of frames: the rows to draw, the inbox ids to ack, and the
+    /// `nack`s the rows nothing could read owe their senders.
+    ///
+    /// Split out because it is the whole shell-facing surface of the engine: a shell
+    /// hands over what arrived and does three things with the answer, and none of them
+    /// is a decision it should be making itself.
+    pub fn pass(&mut self, frames: &[Inbound]) -> Pass {
+        let mut pass = Pass::default();
+        for frame in frames {
+            for effect in self.on_message(frame) {
+                match effect {
+                    Effect::Ack { id } => pass.acks.push(id),
+                    other => {
+                        if let Some(refusal) = self.refuse(&other) {
+                            pass.refusals.push(refusal);
+                        }
+                        pass.effects.push(other);
+                    }
+                }
+            }
+        }
+        pass
     }
 
     /// The engine a profile already has, or a fresh device for a profile that has

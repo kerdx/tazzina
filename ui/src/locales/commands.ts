@@ -78,6 +78,11 @@ export const it = {
   'recover.failed': 'recupero fallito — {reason}',
   'recover.failedPlain': 'recupero fallito',
   'live.e2eDropped': 'cifrato per {target} perso ({reason}): {msgid}',
+  'live.e2eAlarm':
+    'la chiave di {peer} è cambiata sotto un nick che avevi pinnato: il messaggio è stato scartato, decidi tu se rifidarti',
+  'live.e2eRefused': '{peer} non ha potuto leggere un messaggio ({msgid})',
+  'live.e2eUnreadable': 'un cifrato di {peer} non si apre: {why}',
+  'live.e2eUnsupported': 'un cifrato di {kind} che questa versione non sa mostrare',
   'live.e2eArriving.one': 'un messaggio cifrato in arrivo',
   'live.e2eArriving.other': '{n} messaggi cifrati in arrivo',
   'live.awaySet': 'sei assente',
@@ -190,6 +195,11 @@ export const en: Record<keyof typeof it, string> = {
   'recover.failed': 'recovery failed — {reason}',
   'recover.failedPlain': 'recovery failed',
   'live.e2eDropped': 'encrypted message for {target} lost ({reason}): {msgid}',
+  'live.e2eAlarm':
+    'the key of {peer} changed under a nick you had pinned: the message was dropped, and re-trusting is your call',
+  'live.e2eRefused': '{peer} could not read a message ({msgid})',
+  'live.e2eUnreadable': 'an encrypted message from {peer} will not open: {why}',
+  'live.e2eUnsupported': 'an encrypted {kind} this build cannot show',
   'live.e2eArriving.one': 'an encrypted message is on its way',
   'live.e2eArriving.other': '{n} encrypted messages are on their way',
   'live.awaySet': 'you are away',

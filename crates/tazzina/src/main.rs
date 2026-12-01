@@ -177,6 +177,22 @@ enum Command {
     /// reply is what prints here: `user` and `host`, or `not_cached` — the
     /// fail-closed refusal a ban-mask builder shows instead of guessing a host.
     Userhost { nick: String },
+
+    /// The E2E engine, driven from a pipe: `e2e_message` frames in, the rows the
+    /// engine made of them out.
+    ///
+    /// One JSON object per line on stdin, exactly as the push carries it. The engine
+    /// is `tazzina_core::e2e_engine` — the same one both other shells call — and this
+    /// verb is how it is exercised without a screen: it acks what it read, posts the
+    /// `nack`s the rest owes, and writes the ratchet back under `--profile`.
+    E2eOpen {
+        /// The identity profile: one per server, account and network.
+        #[arg(long)]
+        profile: String,
+        /// The network the frames name, for the ack and the nack routes.
+        #[arg(long, env = "TAZZINA_NETWORK")]
+        network: String,
+    },
     /// /recover — «recupera l'identità» (#581): `recover {network_id}`, no
     /// arguments. It acks at once and the sequence (IDENTIFY → `+r` → NICK →
     /// RECOVER/RELEASE → NICK) arrives as `recover_progress` rows and one
@@ -482,6 +498,10 @@ async fn run() -> Result<()> {
 
         Command::Userhost { nick } => {
             ask_userhost(&cli, &rest, nick).await?;
+        }
+
+        Command::E2eOpen { profile, network } => {
+            e2e_open(&cli, &rest, profile, network).await?;
         }
 
         Command::Recover => {
@@ -990,6 +1010,61 @@ async fn send_verb(
             "no event within {} ms: the verb was accepted, the ircd has not answered yet",
             cli.watch
         );
+    }
+    Ok(())
+}
+
+/// The E2E engine from a pipe: frames in, effects out.
+///
+/// The CLI is a probe, and this is the probe for the part of E2E that no REST call can
+/// show: whether a payload opens, and what it says when it does. The engine is the same
+/// one the desktop and the serve shells call, so a line that comes out here is a line
+/// they would draw.
+async fn e2e_open(cli: &Cli, base: &Rest, profile: &str, network: &str) -> Result<()> {
+    use tazzina_core::e2e_engine::{Engine, Inbound};
+
+    let rest = authed(cli, base).await?;
+    let mut input = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
+    let mut frames = Vec::new();
+    for line in input.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let value: serde_json::Value =
+            serde_json::from_str(line).with_context(|| format!("not JSON: {line}"))?;
+        match Inbound::from_value(&value) {
+            Some(frame) => frames.push(frame),
+            // A line that is not an `e2e_message` is skipped out loud: the pipe is a
+            // hand-made file, and silence there would look like a frame that vanished.
+            None => eprintln!("skipped: no network, verb or payload in {line}"),
+        }
+    }
+
+    let (mut engine, store) = Engine::open(profile)?;
+    let pass = engine.pass(&frames);
+    let did = engine.device.did.clone();
+    if !pass.acks.is_empty() {
+        rest.e2e_inbox_ack(network, &did, &pass.acks)
+            .await
+            .map_err(hint)?;
+    }
+    for refusal in &pass.refusals {
+        let body = json!({
+            "target": refusal.target,
+            "verb": refusal.verb.as_str(),
+            "from": did,
+            "to": "*",
+            "payload": refusal.payload,
+        });
+        rest.e2e_send(network, body).await.map_err(hint)?;
+    }
+    engine.save(&store, profile)?;
+
+    println!("{}", serde_json::to_string_pretty(&pass)?);
+    if pass.effects.is_empty() {
+        eprintln!("no frames folded: {did} has nothing to draw");
     }
     Ok(())
 }

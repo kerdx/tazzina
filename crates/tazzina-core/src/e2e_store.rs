@@ -76,6 +76,17 @@ pub struct Store {
     root: PathBuf,
 }
 
+/// The root both shells share: `$XDG_CONFIG_HOME/tazzina/e2e`, or `~/.config/…`.
+///
+/// Next to the token file, and for the same reason: an identity is worth as much as a
+/// credential, and a second convention would be a second place to lose it.
+pub fn config_root() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(base.join("tazzina").join("e2e"))
+}
+
 impl Store {
     pub fn new(root: impl Into<PathBuf>) -> Store {
         Store { root: root.into() }

@@ -759,6 +759,53 @@ export const e2eRequestDismiss = (
     ...(payload === undefined ? {} : { payload }),
   });
 
+/**
+ * What the engine did with a frame (`e2e_engine::Effect`, serialised with an `effect`
+ * tag).
+ *
+ * `line` is a person's message, decrypted; `own` means one of this account's other
+ * devices sent it. The other four are news: `alarm` is a peer whose master changed
+ * under a pinned nick, `refused` a peer that could not read something we sent,
+ * `unreadable` a row this build could not open, `unsupported` an inner message it does
+ * not render.
+ */
+export type E2eEffect =
+  | {
+      effect: 'line';
+      network: string;
+      peer: string;
+      channel: string | null;
+      body: string;
+      own: boolean;
+      msgid: string;
+    }
+  | { effect: 'ack'; id: number }
+  | { effect: 'unreadable'; peer: string; msgid: string; why: string }
+  | { effect: 'refused'; peer: string; msgid: string }
+  | { effect: 'alarm'; peer: string; pinned: string; seen: string }
+  | { effect: 'unsupported'; peer: string; kind: string };
+
+/** What one pass produced: the rows to draw, and the ids the shell already acked. */
+export interface E2ePass {
+  effects: E2eEffect[];
+  acks: number[];
+  refusals: unknown[];
+}
+
+/**
+ * The engine door: hand it the frames that arrived and get rows back.
+ *
+ * The shell owns the ratchet — it is the side that can write the pickles and post the
+ * `nack`s — so this is a call, not a fold: the UI never holds a session key.
+ */
+export const e2eEngine = (
+  server: string,
+  token: string,
+  network: string,
+  profile: string,
+  frames: unknown[],
+) => call<E2ePass>('e2e_engine', { server, token, network, profile, frames });
+
 export const e2eDevices = (server: string, token: string, network: string) =>
   call<{ devices: E2eDevice[] }>('e2e', { server, token, network, kind: 'devices' });
 

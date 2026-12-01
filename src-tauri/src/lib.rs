@@ -1135,6 +1135,55 @@ async fn e2e(
     }
 }
 
+
+/// The E2E **engine** door: what arrived, folded into rows a screen can draw.
+///
+/// The crypto is `tazzina_core::e2e_engine`, not this shell: the frames come from the
+/// UI's own socket, the engine opens them, and this side does the three things that
+/// need a token — ack the rows that were read, post the `nack`s the others owe, and
+/// write the ratchet back to the disk it came from.
+#[tauri::command(rename_all = "snake_case")]
+async fn e2e_engine(
+    server: String,
+    token: String,
+    network: String,
+    profile: String,
+    frames: Vec<Value>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    let (mut engine, store) =
+        tazzina_core::e2e_engine::Engine::open(&profile).map_err(|error| error.to_string())?;
+    let inbound: Vec<tazzina_core::e2e_engine::Inbound> = frames
+        .iter()
+        .filter_map(tazzina_core::e2e_engine::Inbound::from_value)
+        .collect();
+    let pass = engine.pass(&inbound);
+    let did = engine.device.did.clone();
+    if !pass.acks.is_empty() {
+        if let Err(error) = rest.e2e_inbox_ack(&network, &did, &pass.acks).await {
+            // A failed ack loses nothing but a second read: the rows are still queued,
+            // and the next pass acks them again. Worth saying, not worth failing over.
+            eprintln!("ack refused ({:?}): {error}", pass.acks);
+        }
+    }
+    for refusal in &pass.refusals {
+        let body = serde_json::json!({
+            "target": refusal.target,
+            "verb": refusal.verb.as_str(),
+            "from": did,
+            "to": "*",
+            "payload": refusal.payload,
+        });
+        if let Err(error) = rest.e2e_send(&network, body).await {
+            eprintln!("nack refused for {}: {error}", refusal.target);
+        }
+    }
+    engine
+        .save(&store, &profile)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_value(&pass).map_err(|error| error.to_string())
+}
+
 /// The push surface a client token can reach: the VAPID key, the device roster,
 /// the inline rename and the forget.
 ///
@@ -2103,6 +2152,7 @@ pub fn run() {
             upload_encrypted,
             theme,
             e2e_requests,
+            e2e_engine,
             notify_list,
             notify_add,
             notify_remove,

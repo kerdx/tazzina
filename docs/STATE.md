@@ -924,6 +924,9 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_umode    -- --ignor
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_dcc      -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_push     -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_e2e      -- --ignored --nocapture
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_e2e_engine -- --ignored --nocapture   # a copy through the relay and back as a line
+# the engine from a pipe, no screen: one `e2e_message` per line on stdin
+printf '%s' "$FRAME" | tazzina e2e-open --profile 'http://localhost:4000|tazzina|azzurra' --network azzurra
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_who      -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_names     -- --ignored --nocapture
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_counts    -- --ignored --nocapture

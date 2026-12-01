@@ -28,6 +28,7 @@ import {
   notifyRemove,
   declineInvite,
   aliases as aliasesOf,
+  e2eEngine,
 } from './api';
 import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
@@ -39,6 +40,8 @@ import { applyServerTheme, setThemeColors } from './serverTheme';
 import type { DisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
+import { linesOf, notesOf, profileOf, windowIdOf } from './e2eLines';
+import type { E2eLine } from './e2eLines';
 import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
 import { rejoin } from './rejoin';
@@ -823,6 +826,50 @@ export function App() {
     setDisplay((current) => (current.format === wanted ? current : { ...current, format: wanted }));
   }, [prefs, prefsPersisted]);
 
+  /**
+   * An encrypted line, landing where it was sent.
+   *
+   * The window id is `network/channel` or `network/peer` — the same ids `/boot` gives —
+   * and a conversation that does not exist yet is created here: the line is the proof
+   * that somebody wrote, and dropping it because no window happened to be open would
+   * throw away the only copy this client has of it. `e2e` marks the window, which is
+   * what draws the lock and the «cifrata» in the subtitle.
+   */
+  const landE2e = useCallback((line: E2eLine) => {
+    const id = windowIdOf(line);
+    const networkId = latest.current.windows.find(
+      (window) => window.network === line.network,
+    )?.networkId;
+    const row: Message = {
+      // The `msgid` is the sender's, and pairs with the device: two peers may pick the
+      // same one, so the nick is part of the id a row is deduplicated by.
+      id: `e2e-${line.peer}-${line.msgid}`,
+      windowId: id,
+      author: line.own ? (ownNickRef.current ?? '') : line.peer,
+      time: clock(),
+      at: Date.now(),
+      body: line.body,
+      kind: 'message',
+    };
+    setRoom((current) => ({
+      windows: current.windows.some((window) => window.id === id)
+        ? current.windows.map((window) =>
+            window.id === id ? { ...window, e2e: true } : window,
+          )
+        : [
+            ...current.windows,
+            {
+              ...blankWindow(line.network, line.channel ?? line.peer),
+              e2e: true,
+              ...(networkId === undefined ? {} : { networkId }),
+            },
+          ],
+      messages: current.messages.some((message) => message.id === row.id)
+        ? current.messages
+        : [...current.messages, row],
+    }));
+  }, []);
+
   useEffect(() => {
     if (sessionServer === null || sessionToken === null || sessionUser === null) return;
     // A new session starts from the nick the door was told, and every rename
@@ -1122,6 +1169,31 @@ export function App() {
           if (applied.e2eWhole) {
             const { network, fromDid, msgid } = applied.e2eWhole;
             setArrivals((current) => resolve(current, { network, fromDid, msgid }));
+            // The ratchet lives in the shell — a webview has no business holding one —
+            // so the frame goes over as it arrived and what comes back is a line or a
+            // sentence. A refusal leaves the row in the queue, which is where a retry
+            // finds it: the one thing not to do here is invent a plaintext.
+            void e2eEngine(
+              sessionServer,
+              sessionToken,
+              network,
+              profileOf(sessionServer, sessionUser, network),
+              [frame],
+            )
+              .then((pass) => {
+                for (const line of linesOf(pass.effects)) landE2e(line);
+                for (const note of notesOf(pass.effects)) {
+                  const at = latest.current.windows.find(
+                    (window) => window.network === network && window.name === SERVER_WINDOW,
+                  );
+                  if (at) say(at, t(note.key, note.params));
+                }
+              })
+              .catch(() => {
+                // Nothing to tell the reader: the row is still queued and the next
+                // launch tries again. A sentence here would be a promise this client
+                // cannot keep.
+              });
           }
           if (applied.who) {
             // A roster is a set, and a set read as one row is unreadable: one
