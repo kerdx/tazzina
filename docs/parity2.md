@@ -8,6 +8,10 @@ The second parity audit, re-derived from source. Written 2026-12-01.
   tree was being edited while the audit ran (the session committed `a785af0` and
   `19d6929` mid-audit; every row below is pinned to the hash it was read at).
 - `docs/PARITY.md` at the same `099da95`, re-read whole.
+- Re-read **the same day, at tazzina `f73a214`**, with grappa re-cloned at the same
+  `a19c888`: four rows below had moved (§6.6 and three of §7), and the router's 204 route
+  lines still partition as 148 client + 51 admin + 5 test. Every correction names the line
+  it rests on at the hash it was read at; the verdicts above are otherwise untouched.
 
 What this adds over PARITY.md: **every item individually** — PARITY aggregates routes into
 feature areas; this lists each of the 148 client routes, 33 socket verbs and 68 push events
@@ -267,15 +271,24 @@ Each row was verified in the code before it earned its place here.
    has 62, names two bare ones, and never runs (the shell is excluded from the root
    workspace) — it fails both its own assertions today.
 
+   **Fixed in `f73a214`, the same day.** Both commands now carry
+   `rename_all = "snake_case"`, the guard counts 62 — the number `generate_handler!`
+   registers — and `cargo test` in `src-tauri` runs it and passes. `networks` was the
+   quieter half: its arguments are single words, so only `server_pass` lost data, and it
+   lost it in the one direction that says nothing (a write read as the read).
+
 ## 7. What remains — the gaps, consolidated
 
-- **Pairing (the L gap):** 6 relay routes (router.ex:378-383) and 3 event kinds
-  (`e2e_pairing_*`) with no caller and no fold. Everything around them — the engine, the
-  sessions, the trust rules, the consent table, the live fold — is built.
-- **The e2e key/inbox machinery has no webview door:** 11 `rest.rs` methods
-  (keys upload/read/drop, claim, copies, inbox, ack, send, device add/remove,
-  rest.rs:1719-1911) are CLI-only; a desktop that shows decrypted threads cannot manage
-  the keys they need from its own UI.
+- **Pairing (the L gap):** 6 relay routes (router.ex:378-383) with no caller. The three
+  event kinds (`e2e_pairing_*`) **are** folded — `state.rs:846` carries them, down to the
+  `closed`/`expired`/`replaced` reason kept as the server spelled it — so what is missing
+  is the sending half alone. Everything around them — the engine, the sessions, the trust
+  rules, the consent table — is built.
+- **The e2e key/inbox machinery has one door, not eleven:** `e2e` (`lib.rs:1064`,
+  registered in the handler list) multiplexes twelve kinds — `devices`, `register`,
+  `remove`, `list`, `list_put`, `inbox`, `ack`, `send`, `drop`, `read`, `merge`, `replace`
+  — beside `e2e_requests` and `e2e_engine`. The `rest.rs` methods are still the ones at
+  `rest.rs:1719-1911`; what changed since this audit is only that a webview reaches them.
 - **CTCP queries and statusmsg:** `POST …/messages` accepts three target variants
   (`notice_target` — have; `ctcp_target`, `statusmsg_target` — missing senders,
   `messages_controller.ex:15-24`); cicchetto's nick menu ships the CTCP family.
@@ -283,8 +296,13 @@ Each row was verified in the code before it earned its place here.
   needs a WebAuthn registration ceremony), `DELETE /me` (self-service wipe),
   `DELETE /session/networks/:slug` (park is this shell's answer), the `command-counts`
   read (the write is there), `GET /themes/:id` and `/themes/unpublished` (lists suffice).
-- **Two bugs, not gaps:** the invite dead end (§6.1) and the `server_pass` IPC binding
-  (§6.6). Both are one-commit fixes.
+- **One bug left, and it is not a gap:** the invite dead end (§6.1) still stands at
+  `f73a214` — `command.rs::from_json` has 24 arms and none of them is `invite`, so the
+  window menu's «Invita qualcuno…» and a typed `/invite` are both answered «verbo non
+  valido» while grappa does serve the verb (`grappa_channel.ex:964`, payload
+  `{network_id, channel, nick}` — exactly the one `Command::Invite` builds at
+  `command.rs:379`). One arm, one commit. The `server_pass` half of this bullet is fixed
+  (§6.6).
 
 ## 8. Method
 
