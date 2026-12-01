@@ -29,35 +29,35 @@ pub const MAX_DEVICES: usize = 4;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum E2eError {
-    #[error("a chave não é base64 canónico do vodozemac: {0}")]
+    #[error("the key is not canonical vodozemac base64: {0}")]
     BadKey(String),
-    #[error("a assinatura não é base64 do vodozemac: {0}")]
+    #[error("the signature is not vodozemac base64: {0}")]
     BadSignature(String),
-    #[error("o payload não é texto imprimível: {0:?}")]
+    #[error("the payload is not printable text: {0:?}")]
     Unprintable(String),
-    #[error("o payload não é um objeto JSON: {0}")]
+    #[error("the payload is not a JSON object: {0}")]
     NotAnObject(String),
-    #[error("a lista tem {0} chaves; o fio aceita {min} a {max}", min = 1, max = MAX_DEVICES)]
+    #[error("the list has {0} keys; the wire takes {min} to {max}", min = 1, max = MAX_DEVICES)]
     ListSize(usize),
-    #[error("as chaves da lista não estão em ordem estritamente crescente")]
+    #[error("the list keys are not in strictly increasing order")]
     ListOrder,
-    #[error("duas chaves da lista têm o mesmo `did`")]
+    #[error("two keys in the list share one `did`")]
     DuplicateDid,
-    #[error("a assinatura da lista não confere com a master")]
+    #[error("the list signature does not check out against the master")]
     BadListSignature,
-    #[error("o bloco de id não confere: a curve não é a do device")]
+    #[error("the id block does not check out: the curve is not the device's")]
     BadIdSignature,
-    #[error("o certificado não confere: o device não é desta master")]
+    #[error("the certificate does not check out: the device is not this master's")]
     BadCert,
-    #[error("a assinatura da one-time key não confere")]
+    #[error("the one-time key signature does not check out")]
     BadOtk,
-    #[error("a versão não é um inteiro em 1..=2^31-1")]
+    #[error("the version is not an integer in 1..=2^31-1")]
     BadVersion,
-    #[error("o corpo Olm não abre: {0}")]
+    #[error("the Olm body does not open: {0}")]
     Olm(String),
-    #[error("o payload não é o JSON que devia: {0}")]
+    #[error("the payload is not the JSON it should be: {0}")]
     BadPayload(String),
-    #[error("o payload de {0} bytes não cabe em {1} bytes de orçamento por linha")]
+    #[error("a payload of {0} bytes does not fit {1} bytes of per-line budget")]
     TooLong(usize, usize),
 }
 
@@ -754,12 +754,12 @@ pub fn open_prekey(
     body: &str,
 ) -> Result<Opened, E2eError> {
     let message = vodozemac::olm::PreKeyMessage::from_base64(body)
-        .map_err(|error| E2eError::Olm(format!("não é uma PKMSG: {error}")))?;
+        .map_err(|error| E2eError::Olm(format!("not a PKMSG: {error}")))?;
     let created = account
         .create_inbound_session(SessionConfig::version_1(), *sender_identity, &message)
         .map_err(|error| E2eError::Olm(format!("sessão de entrada: {error}")))?;
     let plaintext = String::from_utf8(created.plaintext)
-        .map_err(|error| E2eError::Olm(format!("plaintext não é UTF-8: {error}")))?;
+        .map_err(|error| E2eError::Olm(format!("plaintext is not UTF-8: {error}")))?;
     Ok(Opened {
         session: created.session,
         plaintext,
@@ -791,7 +791,7 @@ pub fn open_again(session: &mut Session, body: &str) -> Result<String, E2eError>
 /// Open a `MSG` on a session both sides already hold.
 pub fn open_on(session: &mut Session, body: &str) -> Result<String, E2eError> {
     let message = vodozemac::olm::Message::from_base64(body)
-        .map_err(|error| E2eError::Olm(format!("não é uma MSG: {error}")))?;
+        .map_err(|error| E2eError::Olm(format!("not a MSG: {error}")))?;
     let plaintext = session
         .decrypt(&OlmMessage::Normal(message))
         .map_err(|error| E2eError::Olm(format!("abertura: {error}")))?;
