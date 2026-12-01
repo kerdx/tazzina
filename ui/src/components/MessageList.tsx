@@ -98,6 +98,50 @@ function BanRow({
   );
 }
 
+/**
+ * The letters a list can be asked for, on the network that answered.
+ *
+ * Only the first card of a block carries them (`App` puts them there), because a
+ * switcher per mask would be a row of buttons between every ban. A list that is
+ * empty keeps the switcher — «no bans here, try the exceptions» is exactly when
+ * the letter is worth knowing — and a network whose 005 never arrived offers
+ * none at all, because the set would be a guess with a verb behind it.
+ */
+function BanLetters({
+  meta,
+  onCommand,
+}: {
+  meta: Record<string, unknown>;
+  onCommand?: (line: string) => void;
+}) {
+  const tr = useT();
+  const channel = typeof meta.channel === 'string' ? meta.channel : '';
+  const current = typeof meta.mode === 'string' ? meta.mode : '';
+  const letters = Array.isArray(meta.letters)
+    ? meta.letters.filter((letter): letter is string => typeof letter === 'string')
+    : [];
+  if (channel === '' || letters.length < 2) return null;
+  return (
+    <div className="banlist-letters">
+      <span className="banlist-letters-label">{tr('list.banlist.letters')}</span>
+      {letters.map((letter) => (
+        <button
+          key={letter}
+          type="button"
+          className={letter === current ? 'banlist-letter is-on' : 'banlist-letter'}
+          aria-pressed={letter === current}
+          disabled={onCommand === undefined || letter === current}
+          // Through the composer's own path, like the removal: `/banlist e` is a
+          // line a human types, and the answer lands where the question did.
+          onClick={() => onCommand?.(`/banlist ${letter}`)}
+        >
+          {letter}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function clockKey(message: Message) {
   return message.kind === 'system' ? `sys-${message.id}` : `${message.author}-${message.id}`;
 }
@@ -250,11 +294,19 @@ export function MessageList({
                     <span>{unreadLabel}</span>
                   </div>
                 )}
-                {message.event?.kind === 'banlist' && rowOf(message.event.meta) !== null ? (
-                  <BanRow
-                    meta={message.event.meta ?? {}}
-                    onCommand={onCommand}
-                  />
+                {message.event?.kind === 'banlist' ? (
+                  <>
+                    {message.event.meta?.first === true && (
+                      <BanLetters meta={message.event.meta} onCommand={onCommand} />
+                    )}
+                    {rowOf(message.event.meta) !== null ? (
+                      <BanRow meta={message.event.meta ?? {}} onCommand={onCommand} />
+                    ) : (
+                      <div className="system-line">
+                        <span>{systemText(message)}</span>
+                      </div>
+                    )}
+                  </>
                 ) : message.event?.kind === 'whois' ? (
                   <WhoisCard
                     target={message.event.sender}

@@ -1,3 +1,5 @@
+import type { Isupport } from './isupport';
+
 /**
  * The ban list as something a reader can act on.
  *
@@ -19,6 +21,26 @@ export const BAN_LETTER = 'b';
 
 /** The letters that are single characters and are therefore usable in `-<letter>`. */
 const LETTER = /^[A-Za-z]$/;
+
+/**
+ * The letters a list can be **asked** for on this network.
+ *
+ * Two facts, and both are needed: the network publishes its type-A letters in
+ * `CHANMODES` (`chanmodes.a` — `b`, and on a server that has them `e`, `I`, `q`),
+ * and `list_modes_queryable` is the subset the server will answer a list query
+ * for. A letter in the first set and not in the second is one where `/banlist x`
+ * earns `unsupported_list_mode`, so it is not offered.
+ *
+ * No table (`/isupport` never landed) means no switcher: `[]` is «I know nothing
+ * about this network», and a guessed set of buttons would be a guess with a verb
+ * behind it.
+ */
+export function lettersFor(table: Isupport | undefined | null): string[] {
+  if (table === undefined || table === null) return [];
+  return table.chanmodes.a.filter(
+    (letter) => LETTER.test(letter) && table.listModesQueryable.includes(letter),
+  );
+}
 
 export interface BanRow {
   /** The mask, as the server wrote it. Empty masks are not rows. */

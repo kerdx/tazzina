@@ -52,6 +52,7 @@ import {
 } from './topics';
 import type { TopicBook } from './topics';
 import { LAST_KEY, openingServer } from './serverBook';
+import { lettersFor } from './banlist';
 import { answerOf } from './highlights';
 import type { Answer } from './highlights';
 import { openSocket } from './socket';
@@ -1076,14 +1077,26 @@ export function App() {
             const at = lastVerb.current;
             if (at) {
               const { channel, mode, entries } = applied.banlist;
+              // The letters this *network* will answer a list query for, read off
+              // its own 005: the switcher offers what exists, never what seems.
+              const letters = lettersFor(at.isupport);
               const cards =
                 entries.length === 0
-                  ? [answerRow(at.id, 'banlist-empty', 'banlist', channel, { channel, mode, empty: true })]
+                  ? [
+                      answerRow(at.id, 'banlist-empty', 'banlist', channel, {
+                        channel,
+                        mode,
+                        empty: true,
+                        first: true,
+                        letters,
+                      }),
+                    ]
                   : entries.map((entry, index) =>
                       answerRow(at.id, `banlist-${index}`, 'banlist', channel, {
                         channel,
                         mode,
                         entry,
+                        ...(index === 0 ? { first: true, letters } : {}),
                       }),
                     );
               setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
