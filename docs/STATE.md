@@ -529,12 +529,24 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    letture restano sincrone, le scritture sono un merge con debounce di 150 ms, e un
    `localStorage` di un'installazione vecchia viene **adottato una volta sola** quando il
    file è ancora vuoto. L'unica `localStorage` rimasta è il rapporto di crash, di proposito:
-   gira nel motore che sta per morire, e un debounce lo perderebbe con lui. *Fase 3*: il socket e il fold degli eventi in Rust — la UI riceve stato già
+   gira nel motore che sta per morire, e un debounce lo perderebbe con lui.
+   *Fase 3* (in corso): il socket e il fold degli eventi in Rust — la UI riceve stato già
    ripiegato (`Applied`, la forma che `live.ts` produce oggi), e con lei spariscono `live.ts`,
-   `socket.ts` e il fold di `api.ts`. *Fatto quando*: la UI non ha più un secondo elenco di
-   `ERROR_TOKENS` né un fold di eventi, e le tre superfici (CLI, desktop, `tazzina-serve`)
-   chiamano lo stesso codice. *Nota*: finché la fase 3 non è fatta, un modulo portato in Rust
-   **convive** con il suo originale in TS — è debito tracciato qui, non una seconda verità.
+   `socket.ts` e il fold di `api.ts`. **Fatto finora**: `window.rs` (i tipi `Window`/`Message`/
+   `Applied` con i nomi che i componenti già leggono, camelCase, assente invece di `null`) e
+   `state.rs`, il fold per i kind che sono **stato e nient'altro**: `web_session_severed`,
+   `connection_state_changed`, `connection_progress`, i tre «rileggi le superfici»,
+   `archive_changed`/`purged`, `keep_nick_changed`, `isupport_changed`, `own_nick_changed`,
+   `channel_modes_changed`, `channel_created` e i sei che aprono o chiudono una finestra.
+   **Resta**, in quest'ordine: i kind con una riga o un digesto (`message`, i `*_bundle`,
+   `whois`, `names_reply`, `mentions_bundle`, `recover_*`, `e2e`), poi `core::live` (il socket
+   che guida il fold), poi le due porte (`applied` emesso da Tauri, `/dev/stream` in
+   `tazzina-serve`), poi la UI che si iscrive e la cancellazione di `live.ts`/`socket.ts`.
+   *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e
+   le tre superfici (CLI, desktop, `tazzina-serve`) chiamano lo stesso codice. *Nota*: finché
+   la fase 3 non è finita, la UI continua a ripiegare in TS — un kind che `state.rs` non
+   conosce torna `untouched`, che è sicuro per un frame che non cambia niente e una bugia per
+   uno che cambia qualcosa, quindi il flip è l'ultimo passo e non il primo.
 1. ~~**Socket in the UI.**~~ **Done in the dev shell** (`/dev/socket` relays; `live.ts` folds
    frames into windows; the composer posts to `/dev/send`; backoff to 15 s). *Proven*: logged in
    from the door as `tazzina`, the thread filled from the socket, the member list came from
