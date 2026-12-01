@@ -17,6 +17,7 @@ pub mod e2e_engine;
 pub mod e2e_store;
 pub mod event;
 pub mod isupport;
+pub mod live;
 pub mod mirc;
 pub mod mode;
 pub mod phoenix;
