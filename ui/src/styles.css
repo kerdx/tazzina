@@ -3051,7 +3051,12 @@ kbd {
 .door-lead {
   font-size: var(--font-13);
   line-height: 1.55;
-  color: var(--text-secondary);
+  /* Primary ink, not the secondary one: this paragraph sits on the accent wash
+     (`.door`, the 820×560 radial at 4% 6%) and the detector measured it at 4.3:1
+     against 4.5 required — the one place on the door where the graduation of
+     `--text-secondary` falls under the floor. It is also the product's pitch, and
+     at 13px primary ink still reads as secondary next to a 28px tagline. */
+  color: var(--text-primary);
   max-width: 42ch;
 }
 
@@ -3139,7 +3144,7 @@ kbd {
 }
 
 .door-cred-note {
-  font-size: var(--font-11);
+  font-size: var(--font-12);
   line-height: 1.45;
   color: var(--text-secondary);
 }
@@ -3222,7 +3227,7 @@ kbd {
 }
 
 .door-passkey small {
-  font-size: var(--font-11);
+  font-size: var(--font-12);
   line-height: 1.45;
   color: var(--text-secondary);
   text-align: center;
@@ -3866,7 +3871,7 @@ kbd {
    line of its own the moment the text filled the width. */
 .door-public {
   margin-top: calc(var(--space-1) * -1);
-  font-size: var(--font-11);
+  font-size: var(--font-12);
   line-height: 1.5;
   color: var(--text-secondary);
 }
@@ -3874,7 +3879,7 @@ kbd {
 .door-public .btn-link {
   display: inline;
   padding: 0;
-  font-size: var(--font-11);
+  font-size: var(--font-12);
   color: var(--accent-ink);
   text-decoration-color: currentColor;
 }
@@ -3884,6 +3889,16 @@ kbd {
    the same advice in another register, and two voices at once is noise. */
 .field.is-invalid > small {
   display: none;
+}
+
+/* Except the sentence that says what is missing, which is the explanation
+   itself: it takes the hint's place under the field that stopped the login.
+   Larger and red, because it is a complaint and not a hint. */
+.field.is-invalid > small.field-missing {
+  display: block;
+  font-size: var(--font-12);
+  font-weight: 500;
+  color: var(--danger);
 }
 
 .segmented {

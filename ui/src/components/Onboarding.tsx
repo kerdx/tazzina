@@ -178,6 +178,17 @@ export function Onboarding({
           : linkMissing
             ? tr('door.missingLink')
             : null;
+  // The complaint about an empty field is printed under that field, where the
+  // reader is looking, instead of in a box above the button that sent it: at
+  // 1180×780 the two were 370px apart with a divider and a folded section in
+  // between, and the box also made the card scroll. `role="status"` because the
+  // caret jumps into the field: the sentence says why it moved.
+  const missingNote = (flag: boolean) =>
+    flag && missingText !== null ? (
+      <small className="field-missing" role="status">
+        {missingText}
+      </small>
+    ) : null;
   // `tr`, not `t`: the module-level language changes one render after this one,
   // and an error left on screen has to flip with the rest of the door.
   const secretBad = problemFrom === 'connect' && problem !== null && isCredentialRefusal(problem);
@@ -742,7 +753,9 @@ export function Onboarding({
                   />
                   <ServerMenu current={server} onSelect={pickServer} />
                 </div>
-                {probeResult !== null && !addressBad ? (
+                {addressMissing ? (
+                  missingNote(addressMissing)
+                ) : probeResult !== null && !addressBad ? (
                   // `role="status"`: the one good news of this screen has to be
                   // announced, not only drawn.
                   <small className="probe-chip" role="status" id="door-server-note">
@@ -809,10 +822,15 @@ export function Onboarding({
                     />
                   </div>
                   <small>{tr('door.shareNote')}</small>
+                  {missingNote(linkMissing)}
                 </label>
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  // Quiet, not primary: this is the other way in, and it sits 8px
+                  // above «Connetti». Two accent-filled commitments in one column
+                  // make the reader choose the wrong one, and opening this block
+                  // used to push the button they actually need off the window.
+                  className="btn btn-quiet"
                   disabled={connecting}
                   onClick={() => void onShareLink()}
                 >
@@ -841,6 +859,7 @@ export function Onboarding({
                         spellCheck={false}
                       />
                     </div>
+                    {missingNote(codeMissing)}
                   </label>
                   <button
                     type="button"
@@ -928,6 +947,7 @@ export function Onboarding({
                       autoFocus
                     />
                   </div>
+                  {missingNote(identifierMissing)}
                 </label>
               )}
 
@@ -970,15 +990,10 @@ export function Onboarding({
                 {credential === 'token' && (
                   <small id="door-token-note">{tr('door.tokenHint')}</small>
                 )}
+                {missingNote(secretMissing)}
               </label>
               </>
               )}
-
-              {missingText && (
-              <div className="alert" role="status">
-                <p>{missingText}</p>
-              </div>
-            )}
 
             {!addressBad && alert}
 
@@ -1056,6 +1071,7 @@ export function Onboarding({
                             spellCheck={false}
                           />
                         </div>
+                        {missingNote(recoveryMissing)}
                       </label>
                       <small>{tr('door.passkeyRecoverNote')}</small>
                       <button
