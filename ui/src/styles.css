@@ -2865,6 +2865,29 @@ kbd {
     var(--canvas);
 }
 
+/* Two columns, and the page is what scrolls.
+ *
+ * The card is taller than a 780px window once the passkey block is in it, and the
+ * column used to be the scroller: the card's rounded bottom and its shadow were
+ * never reachable, and the last line was sliced by the window edge at exactly the
+ * height the app ships at. A door that scrolls as one thing keeps the card whole
+ * — the top bar scrolls away with it, which is the right trade on the one screen
+ * whose job is the form. Below 1000px the single column already scrolls as one
+ * (see the media query further down), so this only replaces the split scroller. */
+@media (min-width: 1001px) {
+  .door {
+    grid-template-rows: auto auto;
+    overflow-y: auto;
+  }
+  .door-side {
+    overflow: visible;
+    padding-bottom: var(--space-6);
+  }
+  .door-art {
+    overflow: visible;
+  }
+}
+
 .door-top {
   /* Last in the source, first on screen: the form is the task, the tools are
      chrome, and a keyboard should not cross three of them to reach «Connetti». */
@@ -2889,10 +2912,12 @@ kbd {
 }
 
 /* The way into the settings, shaped like the two pills beside it so the row
-   reads as one set of controls instead of a language, a theme and an icon. */
+   reads as one set of controls instead of a language, a theme and an icon. 32,
+   the height the language pill actually measures: at 30 it sat 2px short of the
+   thing it is supposed to belong with. */
 .door-settings {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
   border: 1px solid var(--divider);
@@ -2950,7 +2975,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 32px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--surface-raised);
@@ -3012,7 +3037,10 @@ kbd {
 }
 
 .door-tagline {
-  font-size: var(--font-24);
+  /* The same size as the card's own heading, and the first thing on the page:
+     at 24 against its 28 the sentence a reader is meant to remember whispered
+     while «Accedi al tuo bouncer» — which is a label — did the talking. */
+  font-size: var(--font-28);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.15;
@@ -3548,6 +3576,51 @@ kbd {
   }
 }
 
+/* A short window is told apart from a narrow one: the card tightens before it
+   starts to scroll.
+
+   These three steps are in the order they must be read — 880, 760, 620 — because
+   they all match at once on a short window and the last one written wins. The
+   620 step used to sit above the 760 one, so the tightest spacing was dead code
+   and a 560px window got the 760 layout. */
+@media (max-height: 880px) {
+  /* The bar is chrome and the form is the work: on a laptop it gives back the
+     padding before the card starts scrolling. */
+  .door-top {
+    padding-block: var(--space-2);
+  }
+  .door-card {
+    padding: var(--space-4);
+  }
+  .door-head {
+    margin-bottom: var(--space-3);
+  }
+  /* Seven gaps between eight blocks: 4px each is 28px, which is most of what
+     pushed «Accedi con una passkey» under the bottom edge at 800px tall. */
+  .door-form {
+    gap: var(--space-2);
+  }
+  .door-head h1 {
+    font-size: var(--font-24);
+  }
+  .door-passkey {
+    margin-top: 0;
+  }
+  .door-passkey small {
+    line-height: 1.4;
+  }
+}
+
+@media (max-height: 760px) {
+  .door-icon {
+    width: 64px;
+    height: 64px;
+  }
+  .door-tagline {
+    font-size: var(--font-20);
+  }
+}
+
 /* A window this short is a laptop at 200% zoom. The card gives back the space
    around its own content until the primary action is the last thing visible
    without scrolling, instead of making a reader hunt for it. */
@@ -3558,29 +3631,8 @@ kbd {
   .door-card {
     padding: var(--space-4);
   }
-  .door-form {
-    gap: var(--space-3);
-  }
   .door-head {
     margin-bottom: var(--space-3);
-  }
-}
-
-/* A short window is told apart from a narrow one: the card tightens before it
-   starts to scroll. */
-@media (max-height: 760px) {
-  .door-card {
-    padding: var(--space-5);
-  }
-  .door-head {
-    margin-bottom: var(--space-4);
-  }
-  .door-icon {
-    width: 64px;
-    height: 64px;
-  }
-  .door-tagline {
-    font-size: var(--font-20);
   }
 }
 
@@ -3638,7 +3690,13 @@ kbd {
   color: var(--text-primary);
 }
 
+/* Every scroller on the door, whichever one the breakpoint made: the column on a
+   wide window, the single column below 1000px, and the page itself once the card
+   is taller than the window. A scroller that only some breakpoints theme is the
+   one a reader meets on a small laptop. */
+.door,
 .door-side,
+.door-panels,
 .server-menu {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar) transparent;
