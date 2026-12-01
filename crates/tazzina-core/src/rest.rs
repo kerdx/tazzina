@@ -799,14 +799,24 @@ pub struct E2eMessage {
     pub msgid: Option<String>,
     #[serde(default)]
     pub from: Option<String>,
+    /// The sending **device** (`*` on a `keys`), which is the identity a payload is
+    /// opened against (§4f).
+    #[serde(default)]
+    pub from_did: Option<String>,
     #[serde(default)]
     pub to: Option<String>,
+    /// The device of ours this copy is for.
+    #[serde(default)]
+    pub to_did: Option<String>,
     #[serde(default)]
     pub verb: Option<String>,
     #[serde(default)]
     pub payload: Option<String>,
     #[serde(default)]
     pub channel: Option<String>,
+    /// `true` on a copy of a message one of our own devices sent (§4f `own`).
+    #[serde(default)]
+    pub own: Option<bool>,
 }
 
 /// `GET …/e2e/devices/:did/inbox` — oldest first, at most 100, paged by `after`.

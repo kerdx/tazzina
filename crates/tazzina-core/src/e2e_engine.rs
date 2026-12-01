@@ -58,29 +58,20 @@ pub struct Inbound {
 }
 
 impl Inbound {
-    /// The same frame as one row of `GET …/inbox`: the inbox id, and the two fields a
-    /// push carries that a row does not.
-    pub fn from_row(value: &Value) -> Option<Inbound> {
-        let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("");
-        let network = text("network");
-        let id = value.get("id").and_then(Value::as_i64);
+    /// The same frame as one row of `GET …/inbox`: the network comes from the route,
+    /// the inbox id is what `ack` names, and `own` marks a copy of something one of
+    /// this account's devices sent.
+    pub fn from_e2e_row(row: &crate::rest::E2eMessage, network: &str) -> Option<Inbound> {
         Some(Inbound {
-            network: if network.is_empty() {
-                return None;
-            } else {
-                network.to_string()
-            },
-            id,
-            from: text("from").to_string(),
-            from_did: text("from_did").to_string(),
-            verb: text("verb").to_string(),
-            msgid: text("msgid").to_string(),
-            payload: text("payload").to_string(),
-            own: value.get("own").and_then(Value::as_bool).unwrap_or(false),
-            channel: value
-                .get("channel")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+            network: network.to_string(),
+            id: row.id,
+            from: row.from.clone().unwrap_or_default(),
+            from_did: row.from_did.clone().unwrap_or_default(),
+            verb: row.verb.clone()?,
+            msgid: row.msgid.clone().unwrap_or_default(),
+            payload: row.payload.clone()?,
+            own: row.own.unwrap_or(false),
+            channel: row.channel.clone(),
         })
     }
 }
