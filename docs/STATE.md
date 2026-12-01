@@ -999,17 +999,18 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 - Whether a per-client token (`POST /me/client-tokens`) logs in through the same door as a password
   on a real deployment: on paper yes (the token goes in the `password` field).
 
-### The three modules that exist twice, and the seam each one needs
+### The three modules that existed twice, and what each one needed
 
 Measured 2026-12-01, at `106e7fc`, after the parity audit named them.
 
-- **`isupport` — folded twice, now once.** `ui/src/isupport.ts::foldIsupport` had no production
-  caller (the fold is `state.rs:216`, and the table already rides inside the folded window), so it
-  was deleted with its five tests; `crates/tazzina-core/src/isupport.rs` carried the same rules,
-  one test per rule, with the same names. The five *readers* (`ranksOf`, `prefixIn`,
-  `modeOfSigil`, `channelModes`, `takesArgument`) stay in TS because they run per rendered row.
-  Replacing them is additive: the folded window would carry the derived fields (`ranks`, the mode
-  table) instead of the table the readers re-derive from.
+- **`isupport` — folded once, and its derivations too.** The fold was already `state.rs:216`;
+  `ui/src/isupport.ts::foldIsupport` had no production caller and is deleted. The five *readers*
+  followed the same road: `with_mirc` now resolves, for every window that carries the table, the
+  two things a screen derives from it — `ranks` (the network's own order, highest first) and
+  `modes` (`{letter, kind, takesArgument}`) — so `ranksOf`, `channelModes` and `takesArgument`
+  are gone from the webview, and `prefixIn`/`modeOfSigil` were deleted outright: their only caller
+  was their own test. What stays in `ui/src/isupport.ts` is the `Isupport` type and
+  `DEFAULT_RANKS`, which is a fallback for a network that has not spoken yet, not a derivation.
 - **`mirc` — one copy now, and it is the Rust one.** `crates/tazzina-core/src/mirc.rs` was dead
   code (nothing referenced it but `pub mod mirc;`) while the live copy was `ui/src/mirc.ts`. The
   rows reach both shells as ready-made JSON strings, so the runs could not be filled at the socket
@@ -1020,7 +1021,7 @@ Measured 2026-12-01, at `106e7fc`, after the parity audit named them.
   grammar; `ui/src/mirc.ts` and its thirteen tests are gone, and `RichText` draws runs it is
   handed. A locally composed row (an echo, a notice) carries no runs and is drawn as one bare
   run, which is correct: it is this client's own sentence and has no sender's codes in it.
-- **`userhost` is not a duplicate.** `ui/src/userhost.ts` speaks the `resolve_userhost` control
+- **`userhost` was never a duplicate.** `ui/src/userhost.ts` speaks the `resolve_userhost` control
   line on the socket and decodes the `phx_reply`; in the browser shell that socket belongs to the
   webview, while `userhost.rs` does the same job for the CLI and the native shell. Same protocol,
   different transport — the shape both sides must agree on is the ask and the two tokens

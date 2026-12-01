@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
-import { ranksOf, takesArgument } from '../isupport';
+import { DEFAULT_RANKS } from '../isupport';
 import { modeCommand, modeRows } from '../mode';
 import type { ModeWant } from '../mode';
 import type { GrappaWindow } from '../types';
@@ -30,9 +30,10 @@ interface Props {
  */
 export function ModeDialog({ window, onApply, onClose }: Props) {
   const tr = useT();
-  const table = window.isupport ?? null;
+  // Both come resolved with the window: the fold classified the 005 already.
+  const modes = window.modes ?? [];
   const state = window.channelModes ?? null;
-  const rows = useMemo(() => modeRows(table, state), [table, state]);
+  const rows = useMemo(() => modeRows(modes, state), [modes, state]);
   const [wanted, setWanted] = useState<Record<string, ModeWant>>({});
 
   useEffect(() => {
@@ -49,14 +50,17 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
   // The rows the reader touched, as the toggles hold them; everything else keeps
   // the value the server reported.
   const want = (letter: string, current: boolean): ModeWant =>
-    wanted[letter] ?? (takesArgument(table, letter) ? (state?.params[letter] ?? '') : current);
+    wanted[letter] ??
+    (rows.find((row) => row.letter === letter)?.kind !== 'd'
+      ? (state?.params[letter] ?? '')
+      : current);
 
-  const change = modeCommand(table, state, Object.fromEntries(rows.map((row) => [row.letter, want(row.letter, row.on)])));
+  const change = modeCommand(modes, state, Object.fromEntries(rows.map((row) => [row.letter, want(row.letter, row.on)])));
 
   const set = (letter: string, value: ModeWant) =>
     setWanted((current) => ({ ...current, [letter]: value }));
 
-  const ranks = ranksOf(table);
+  const ranks = window.ranks ?? [...DEFAULT_RANKS];
 
   return (
     <div className="settings-backdrop" role="presentation" onClick={onClose}>
@@ -80,7 +84,7 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
         </header>
 
         <div className="settings-body dir-body">
-          {table === null ? (
+          {modes.length === 0 ? (
             // The table is the point: without it there is nothing honest to offer.
             <p className="settings-note">{tr('shell.modeNoTable')}</p>
           ) : (
@@ -94,7 +98,7 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
               <ul className="mode-rows">
                 {rows.map((row) => {
                   const on = wantsOn(row.letter, row.on, wanted, row.value);
-                  const takes = takesArgument(table, row.letter);
+                  const takes = modes.find((letter) => letter.letter === row.letter)?.takesArgument === true;
                   return (
                     <li key={row.letter} className="mode-row">
                       <label>

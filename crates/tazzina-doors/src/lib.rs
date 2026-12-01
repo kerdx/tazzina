@@ -1258,6 +1258,25 @@ pub fn with_mirc(value: Value) -> Value {
                     );
                 }
             }
+            // A window that has heard the network's 005 gets the two things the
+            // screen derives from it, resolved here: the ranks (highest first) and
+            // the mode letters with their kind and whether they take a parameter.
+            // Readers that re-derive them in the webview are the duplication this
+            // crate exists to end.
+            if let Some(isupport) = map.get("isupport").cloned() {
+                if let Ok(table) = serde_json::from_value::<tazzina_core::isupport::Isupport>(isupport) {
+                    let ranks = tazzina_core::isupport::ranks_of(Some(&table));
+                    let modes: Vec<Value> = tazzina_core::isupport::channel_modes(Some(&table))
+                        .into_iter()
+                        .map(|(letter, kind)| {
+                            let takes = tazzina_core::isupport::takes_argument(Some(&table), &letter);
+                            json!({"letter": letter, "kind": kind, "takesArgument": takes})
+                        })
+                        .collect();
+                    map.insert("ranks".into(), serde_json::to_value(ranks).unwrap_or(Value::Null));
+                    map.insert("modes".into(), Value::Array(modes));
+                }
+            }
             // A window's topic is drawn with the same renderer, so it gets the same
             // two fields under its own names.
             if let Some(Value::String(topic)) = map.get("topic").cloned() {
@@ -1332,6 +1351,43 @@ mod tests {
 
         assert_eq!(window["topicPlain"], json!("benvenuti"));
         assert_eq!(window["topicRuns"][0]["bold"], json!(true));
+    }
+
+    /// The window's derivations, resolved where the 005 is already parsed: ranks in
+    /// the network's own order, and every channel-mode letter with its kind and
+    /// whether it takes a parameter. The webview used to walk the table for these on
+    /// every row it drew.
+    #[test]
+    fn a_window_that_heard_the_005_carries_its_ranks_and_modes() {
+        let payload = json!({
+            "windows": [{
+                "id": "azzurra/#tazzina",
+                "isupport": {
+                    "chanmodes": {"a": ["b"], "b": ["k"], "c": ["l"], "d": ["i", "t"]},
+                    "prefix": {"q": "~", "o": "@", "v": "+"},
+                    "prefixOrder": ["q", "o", "v"],
+                    "chantypes": ["#"],
+                    "listModesQueryable": ["b"],
+                    "maxlist": {},
+                    "nicklen": null,
+                    "channellen": null,
+                    "topiclen": null,
+                    "casemapping": "ascii",
+                    "frameBudgetBase": null,
+                    "network": "Azzurra"
+                }
+            }]
+        });
+        let window = &with_mirc(payload)["windows"][0];
+
+        assert_eq!(window["ranks"], json!(["~", "@", "+"]));
+        let modes = window["modes"].as_array().expect("modes are an array");
+        assert_eq!(modes.len(), 5);
+        // `b` is a list mode, `k` always takes a value, `l` only when it is set, and
+        // `i`/`t` are switches.
+        assert_eq!(modes[0], json!({"letter": "b", "kind": "a", "takesArgument": true}));
+        assert_eq!(modes[2], json!({"letter": "l", "kind": "c", "takesArgument": true}));
+        assert_eq!(modes[4], json!({"letter": "t", "kind": "d", "takesArgument": false}));
     }
 
 }

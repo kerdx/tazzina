@@ -34,6 +34,14 @@ export interface GrappaWindow {
   /** The topic with the codes gone, and split into runs: the frame's, resolved. */
   topicPlain?: string;
   topicRuns?: Run[];
+  /**
+   * The network's ranks, highest first, and its channel-mode letters with the
+   * kind each belongs to — both resolved in the fold (`crates/tazzina-core/src/
+   * isupport.rs`) and delivered with the window. Before the 005 they are absent,
+   * and every reader treats that as «the network has not spoken».
+   */
+  ranks?: string[];
+  modes?: ModeLetter[];
   /** Who set it, and when, as the server spelled it. */
   topicBy?: string;
   topicAt?: string;
@@ -128,6 +136,13 @@ export interface Run {
   reverse: boolean;
   fg?: string;
   bg?: string;
+}
+
+/** One channel-mode letter this network has, as the fold classified it. */
+export interface ModeLetter {
+  letter: string;
+  kind: 'a' | 'b' | 'c' | 'd';
+  takesArgument: boolean;
 }
 
 export interface Message {

@@ -1,5 +1,5 @@
-import { channelModes, modeOfSigil, takesArgument } from './isupport';
 import type { Isupport } from './isupport';
+import type { ModeLetter } from './types';
 
 /**
  * A channel's modes, read and written.
@@ -31,8 +31,8 @@ export interface ModeRow {
  * letters is worse than no dialog, because every toggle in it is a mode the
  * network may not have.
  */
-export function modeRows(table: Isupport | null | undefined, state: ModeState | null): ModeRow[] {
-  return channelModes(table).map(({ letter, kind }) => ({
+export function modeRows(letters: ModeLetter[], state: ModeState | null): ModeRow[] {
+  return letters.map(({ letter, kind }) => ({
     letter,
     kind,
     on: state?.letters.includes(letter) === true,
@@ -56,7 +56,7 @@ export type ModeWant = boolean | string;
  * `-l` with a value is a line the server has to refuse.
  */
 export function modeCommand(
-  table: Isupport | null | undefined,
+  letters: ModeLetter[],
   before: ModeState | null,
   wanted: Record<string, ModeWant>,
 ): { modes: string; params: string[] } | null {
@@ -65,14 +65,14 @@ export function modeCommand(
   const removes: string[] = [];
   const removeParams: string[] = [];
 
-  for (const letter of channelModes(table).map((row) => row.letter)) {
+  for (const letter of letters.map((row) => row.letter)) {
     const want = wanted[letter];
     // A letter the dialog never spoke about is «leave it as it is», not «off»:
     // sending `-x` for every mode the reader did not look at would clear a
     // channel nobody asked to change.
     if (want === undefined) continue;
 
-    const takes = takesArgument(table, letter);
+    const takes = letters.find((row) => row.letter === letter)?.takesArgument === true;
     const now = before?.letters.includes(letter) === true;
     const current = before?.params[letter] ?? '';
     // A mode that takes no argument is a switch, so only a boolean speaks for
@@ -103,7 +103,7 @@ export function modeCommand(
     removes.push(letter);
     // `-k` carries the key it removes; `-l` never carries the limit it drops,
     // and a list mode is cleared by removing its entries, not by the mode.
-    if (takes && current !== '' && letter !== 'l' && !isListMode(table, letter)) {
+    if (takes && current !== '' && letter !== 'l' && !isListMode(letters, letter)) {
       removeParams.push(current);
     }
   }
@@ -115,8 +115,8 @@ export function modeCommand(
   return { modes, params: [...addParams, ...removeParams] };
 }
 
-function isListMode(table: Isupport | null | undefined, letter: string): boolean {
-  return table?.chanmodes.a.includes(letter) === true;
+function isListMode(letters: ModeLetter[], letter: string): boolean {
+  return letters.find((row) => row.letter === letter)?.kind === 'a';
 }
 
 /**
@@ -129,4 +129,3 @@ export function sigilOf(table: Isupport | null | undefined, letter: string): str
   return table?.prefix[letter] ?? null;
 }
 
-export { modeOfSigil };
