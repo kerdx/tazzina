@@ -1,39 +1,49 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
 import { DEFAULT_RANKS } from '../isupport';
-import { modeCommand, modeRows } from '../mode';
-import type { ModeWant } from '../mode';
+import { modeRowsOf } from '../mode';
+import type { ModeRow, ModeWant } from '../mode';
 import type { GrappaWindow } from '../types';
 import { CloseIcon } from './Icons';
 
 interface Props {
   window: GrappaWindow;
-  /** Send the computed `MODE` line: one verb, the caller's door. */
-  onApply: (change: { modes: string; params: string[] }) => void;
+  /**
+   * What the reader asked for, one entry per row, as the switches hold it now.
+   *
+   * The line it becomes is a `MODE` line and it is the session's:
+   * `tazzina_doors::compose::mode_change`, whose arithmetic is
+   * `tazzina_core::mode::command` — the table's order, adds before removes, the value
+   * only where the letter takes one. This dialog never composes it: an empty line is
+   * not a request to send, and the answer for a dialog nobody touched is `null`.
+   */
+  onApply: (wanted: Record<string, ModeWant>) => void;
   onClose: () => void;
 }
 
 /**
  * A channel's modes, as the network says they exist.
  *
- * Not a fixed list of checkboxes: the letters come from the network's own 005
- * table (`isupport.ts`), so a network with `+S` offers `S` and one without
- * `+t` does not offer `t`. Before the table arrives the dialog says so instead
- * of guessing — a toggle for a mode the ircd does not have is a refusal waiting
- * to happen, and the reader learns nothing from it.
+ * Not a fixed list of checkboxes: the rows arrive with the window, already resolved by
+ * the fold — one letter per channel mode **this** network has, so a network with `+S`
+ * offers `S` and one without `+t` does not offer `t`. Before the table arrives the
+ * dialog says so instead of guessing: a toggle for a mode the ircd does not have is a
+ * refusal waiting to happen, and the reader learns nothing from it.
  *
- * The current state is the 324 snapshot the server pushes after JOIN and on
- * every change (`channel_modes_changed`), so the switches show the channel as it
- * is, not as this client last saw it. The line is computed from the difference
- * (`mode.ts`), which is why an untouched switch never travels.
+ * The current state is the 324 snapshot the server pushes after JOIN and on every
+ * change (`channel_modes_changed`), so the switches show the channel as it is, not as
+ * this client last saw it. What the reader moves and has not sent is the one fact the
+ * socket cannot see, which is why the position travels up on «manda» instead of a
+ * line: an untouched switch never moves, because nobody speaks for it.
  */
 export function ModeDialog({ window, onApply, onClose }: Props) {
   const tr = useT();
-  // Both come resolved with the window: the fold classified the 005 already.
+  // Both come resolved with the window: the fold classified the 005 already, and the
+  // rows are `compose::with_mode_rows`.
   const modes = window.modes ?? [];
-  const state = window.channelModes ?? null;
-  const rows = useMemo(() => modeRows(modes, state), [modes, state]);
+  const rows = modeRowsOf(window);
+  const known = modes.length > 0;
   const [wanted, setWanted] = useState<Record<string, ModeWant>>({});
 
   useEffect(() => {
@@ -47,15 +57,15 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
     return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [onClose]);
 
-  // The rows the reader touched, as the toggles hold them; everything else keeps
-  // the value the server reported.
-  const want = (letter: string, current: boolean): ModeWant =>
-    wanted[letter] ??
-    (rows.find((row) => row.letter === letter)?.kind !== 'd'
-      ? (state?.params[letter] ?? '')
-      : current);
-
-  const change = modeCommand(modes, state, Object.fromEntries(rows.map((row) => [row.letter, want(row.letter, row.on)])));
+  // Every row as the switches hold it: what the reader moved, and what the server
+  // reported for everything they did not.
+  const position = Object.fromEntries(rows.map((row) => [row.letter, want(row, wanted)])) as Record<
+    string,
+    ModeWant
+  >;
+  // The one diff left on this side: a dialog nobody touched has nothing to send, and
+  // saying so beats asking the door and drawing its `null`.
+  const touched = Object.keys(wanted).length > 0;
 
   const set = (letter: string, value: ModeWant) =>
     setWanted((current) => ({ ...current, [letter]: value }));
@@ -84,21 +94,24 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
         </header>
 
         <div className="settings-body dir-body">
-          {modes.length === 0 ? (
+          {!known ? (
             // The table is the point: without it there is nothing honest to offer.
             <p className="settings-note">{tr('shell.modeNoTable')}</p>
           ) : (
             <>
               <p className="settings-note">
-                {state === null ? tr('shell.modeUnknown') : tr('shell.modeTable', {
-                  n: rows.length,
-                  ranks: ranks.join(' '),
-                })}
+                {window.channelModes === undefined
+                  ? tr('shell.modeUnknown')
+                  : tr('shell.modeTable', {
+                      n: rows.length,
+                      ranks: ranks.join(' '),
+                    })}
               </p>
               <ul className="mode-rows">
                 {rows.map((row) => {
-                  const on = wantsOn(row.letter, row.on, wanted, row.value);
-                  const takes = modes.find((letter) => letter.letter === row.letter)?.takesArgument === true;
+                  const on = wantsOn(row, wanted);
+                  const takes = row.kind !== 'd';
+                  const held = position[row.letter];
                   return (
                     <li key={row.letter} className="mode-row">
                       <label>
@@ -114,7 +127,7 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
                         <input
                           type="text"
                           className="mode-value"
-                          value={String(want(row.letter, row.on) ?? '')}
+                          value={typeof held === 'string' ? held : ''}
                           spellCheck={false}
                           autoComplete="off"
                           aria-label={tr('shell.modeValue', { letter: row.letter })}
@@ -131,13 +144,13 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
                 <button
                   type="button"
                   className="perform-save"
-                  disabled={change === null}
+                  disabled={!touched}
                   onClick={() => {
-                    if (change !== null) onApply(change);
+                    if (touched) onApply(position);
                     onClose();
                   }}
                 >
-                  {change === null ? tr('shell.modeNothing') : tr('shell.modeApply', { modes: change.modes })}
+                  {touched ? tr('shell.modeApply') : tr('shell.modeNothing')}
                 </button>
               </div>
             </>
@@ -148,17 +161,19 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
   );
 }
 
+/** What a row holds: the value it carries, or the switch it is. */
+function want(row: ModeRow, wanted: Record<string, ModeWant>): ModeWant {
+  const set = wanted[row.letter];
+  if (set !== undefined) return set;
+  return row.kind !== 'd' ? (row.value ?? '') : row.on;
+}
+
 /** A switch's position: what the reader set, else what the server says. */
-function wantsOn(
-  letter: string,
-  current: boolean,
-  wanted: Record<string, ModeWant>,
-  value: string | null,
-): boolean {
-  const want = wanted[letter];
-  if (want === undefined) return current;
-  if (typeof want === 'boolean') return want;
-  return want.trim() !== '' || value !== null;
+function wantsOn(row: ModeRow, wanted: Record<string, ModeWant>): boolean {
+  const set = wanted[row.letter];
+  if (set === undefined) return row.on;
+  if (typeof set === 'boolean') return set;
+  return set.trim() !== '' || row.value !== null;
 }
 
 /** What a mode's class means, in the reader's language. */

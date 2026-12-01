@@ -1046,6 +1046,28 @@ Measured 2026-12-01, at `106e7fc`, after the parity audit named them.
   `members`, `names` and `umodes` lost `RANK`, `rank_of`, `bucket_of`, `sort_members`,
   `group_members`, `actions_for`, `umode_rows` and `umodes_line`; the REST answer of the `members`
   door is dressed through the same walker, so the cold start opens on a grouped column.
+- **`compose`: four things the composer built, and one of them was dead in Rust.** A channel's
+  mode line was `tazzina_core::mode::command` in Rust with **no caller**, while the live copy was
+  `ui/src/mode.ts` — and it re-read the 005 table, which `with_mirc` had already resolved. A reply's
+  shape, an alias expansion (a cycle is an error naming the chain, not a hang) and the DCC fold are
+  wire facts too. They are one door, `compose(kind, …)`, because they are one subject: the reader's
+  own input, which cannot be decorated in advance. `with_mode_rows` joins `dress`. What stays is the
+  buffer — the draft, the caret, the map between two reads — and the clock in the two dialogs.
+- **`numerics`: a reader is not a view.** `/who` re-applied ten orders per click, the WHOIS card
+  recomposed the same facts per render, and `serverFacts.ts` was a second `digest::facts_of`.
+  `with_numerics` decorates the frames where they enter: every WHO row carries its position in each
+  of the ten orders (so a header click sorts integers), a WHOIS bundle carries `facts`, a banlist
+  entry carries its mask, and a window's 005 carries `listLetters`. `/api/server-settings` answers
+  the same shape the push already used. What did not move is `network.ts`: it projects a row into
+  the form the reader is typing, and a seam that missed would send `""` — «clear» — on every field.
+- **`e2e`: a line arrives where it was sent.** Three readers of the engine's answer became seams —
+  `with_e2e_pass` (rows carry the window they belong to, plus the four notes), `with_e2e_devices`
+  (`label`, `lastSeen`) and `with_consent` (the order, and per row what it means and what it offers,
+  including the reading it takes once its deadline passes). The clock stayed: this workspace has no
+  date parser and no clock, `expires_at` is an RFC3339 string, and a row re-decided on every
+  keystroke cannot wait for a command boundary — so `lapsed` is the one comparison left in
+  `e2eRequests.ts`, and it compares against what Rust already wrote. Every sentence is still a
+  catalogue key.
 - **`userhost` was never a duplicate.** `ui/src/userhost.ts` speaks the `resolve_userhost` control
   line on the socket and decodes the `phx_reply`; in the browser shell that socket belongs to the
   webview, while `userhost.rs` does the same job for the CLI and the native shell. Same protocol,

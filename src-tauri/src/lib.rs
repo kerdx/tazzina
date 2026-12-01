@@ -676,6 +676,15 @@ async fn local_prefs(kind: String, entries: Option<Value>) -> Result<Value, Stri
         .map_err(|refusal| refusal.message)
 }
 
+/// What the composer builds before a line leaves: a MODE line, a reply, an alias
+/// expansion, a DCC fold, a user-mode line. Seven kinds, one subject.
+#[tauri::command(rename_all = "snake_case")]
+async fn compose(kind: String, args: Option<Value>) -> Result<Value, String> {
+    tazzina_doors::compose(&kind, args.unwrap_or(Value::Null))
+        .await
+        .map_err(|refusal| refusal.message)
+}
+
 /// One typed line, classified by the crate that owns the vocabulary: `parse`
 /// for Enter, `commands` for Tab. Nothing here can fail — a line the parser does
 /// not understand is a notice, not a refusal.
@@ -698,10 +707,10 @@ async fn e2e_engine(
     server: String,
     token: String,
     network: String,
-    profile: String,
+    account: Option<String>,
     frames: Vec<Value>,
 ) -> Result<Value, String> {
-    tazzina_doors::e2e_engine(&server, &token, &network, &profile, frames)
+    tazzina_doors::e2e_engine(&server, &token, &network, account.as_deref(), frames)
         .await
         .map_err(|refusal| refusal.message)
 }
@@ -1565,6 +1574,7 @@ pub fn run() {
             e2e_engine,
             local_prefs,
             slash,
+            compose,
             notify_list,
             notify_add,
             notify_remove,
@@ -1654,7 +1664,7 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 63, "the handler list changed size");
+        assert_eq!(commands.len(), 64, "the handler list changed size");
     }
 
     /// The other side of the same gate as `links.ts`: a message is somebody

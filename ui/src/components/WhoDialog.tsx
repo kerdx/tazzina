@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
-import { sortWho, whoRows } from '../who';
+import { sortWho, WHO_COLUMNS, whoRows } from '../who';
 import type { WhoColumn, WhoSort } from '../who';
 import { CloseIcon } from './Icons';
 
 interface Props {
   /** The `/who` target: a channel, a mask, or one nick. */
   target: string;
-  /** The roster as the frame carried it. */
+  /**
+   * The roster as the frame carried it, already placed by the session
+   * (`tazzina_doors::numerics::with_numerics`): every entry the server named a
+   * nick for is a row with its columns and its place in the ten orders, and an
+   * entry without one is not a row at all.
+   */
   users: Record<string, unknown>[];
   onClose: () => void;
 }
@@ -29,7 +34,10 @@ const COLUMN_LABEL: Record<WhoColumn, Key> = {
  * the answer is a pane that is read and closed, which is what the reference
  * client's dismissable modal is. The rows of the thread still carry the answer
  * as prose; this is the same list with the columns a `/who` actually has, and
- * sortable, because «who is on that server» is a question about a column.
+ * sortable, because «who is on that server» is a question about a column. The
+ * columns, the case-insensitive order and the empty cell that always goes last
+ * are the session's (`numerics::who_order`); this draws the side the reader
+ * picked.
  *
  * The table scrolls, the header does not: a roster of two hundred nicks is one
  * wheel away and the column that says which one you are reading must stay put.
@@ -77,7 +85,7 @@ export function WhoDialog({ target, users, onClose }: Props) {
               <table className="who-table">
                 <thead>
                   <tr>
-                    {(['nick', 'identity', 'server', 'realname', 'channel'] as WhoColumn[]).map(
+                    {WHO_COLUMNS.map(
                       (column) => (
                         <th
                           key={column}

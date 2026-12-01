@@ -3,40 +3,43 @@ import { BAN_LETTER, lettersFor, removalOf, rowOf } from './banlist';
 import type { Isupport } from './isupport';
 
 /**
- * The rules read off `grappa_channel.ex`: `"unban"` is `MODE #chan -b <mask>` and
- * nothing else; any other type-A list (`e`, `I`, `q`…) is removed by writing the
- * mode out — `MODE #chan -<letter> <mask>`. The tests pin the two lines, and the
- * cases where there is no line at all.
+ * What is left in the webview: the line a click sends, and the two reads that take
+ * the session's answer off the frame it arrived on. Which letters a network will
+ * answer a list query for, and what a `banlist` entry's row is, are
+ * `numerics::letters_of` and `numerics::ban_row`, tested in the crate.
  */
-describe('rowOf', () => {
-  it('reads the mask, setter and timestamp the card carries', () => {
+describe('the reads', () => {
+  it('takes the row the session wrote on the entry', () => {
     expect(
       rowOf({
         channel: '#prova',
         mode: 'b',
-        entry: { mask: '*!*@evil.example', setter: 'tazzina', set_ts: '1795864159' },
+        entry: {
+          mask: '*!*@evil.example',
+          set_ts: '1795864159',
+          ban: { mask: '*!*@evil.example', setter: 'tazzina', at: '1795864159' },
+        },
       }),
     ).toEqual({ mask: '*!*@evil.example', setter: 'tazzina', at: '1795864159' });
   });
 
-  it('answers null for the «empty list» card, which is a sentence', () => {
+  it('answers null for a card the session did not read, and for no entry at all', () => {
+    // The «empty list» card is a sentence with no entry; an entry that never went
+    // through the seam is one no row is known about. Neither draws a button.
     expect(rowOf({ channel: '#prova', mode: 'b', empty: true })).toBeNull();
-  });
-
-  it('answers null when there is no mask to remove', () => {
-    expect(rowOf({ channel: '#prova', mode: 'b', entry: {} })).toBeNull();
-    expect(rowOf({ channel: '#prova', entry: { mask: '   ' } })).toBeNull();
+    expect(rowOf({ channel: '#prova', entry: { ban: null } })).toBeNull();
+    expect(rowOf({ channel: '#prova', entry: { mask: '*!*@x' } })).toBeNull();
     expect(rowOf(undefined)).toBeNull();
   });
 
-  it('keeps a setter the server did not send as null, not as an empty string', () => {
-    const row = rowOf({ channel: '#prova', entry: { mask: '*!*@x' } });
-    expect(row?.setter).toBeNull();
-    expect(row?.at).toBeNull();
-  });
-
-  it('trims, because a mask with a stray space is a different mask', () => {
-    expect(rowOf({ entry: { mask: '  *!*@x  ' } })?.mask).toBe('*!*@x');
+  it('reads the letters the session narrowed, and none from a table it never saw', () => {
+    expect(lettersFor({ listLetters: ['b', 'e', 'I'] } as unknown as Isupport)).toEqual([
+      'b',
+      'e',
+      'I',
+    ]);
+    expect(lettersFor(null)).toEqual([]);
+    expect(lettersFor(undefined)).toEqual([]);
   });
 });
 
@@ -65,41 +68,5 @@ describe('removalOf', () => {
     // Not a letter: the mode dialog would take it, the removal would not.
     expect(removalOf('#prova', 'be', '*!*@x')).toBeNull();
     expect(removalOf('#prova', '+b', '*!*@x')).toBeNull();
-  });
-});
-
-describe('the letters a list can be asked for', () => {
-  const table = (over: Partial<Isupport> = {}): Isupport => ({
-    chanmodes: { a: ['b', 'e', 'I'], b: ['k'], c: ['l'], d: ['i', 'm'] },
-    prefix: { o: '@', v: '+' },
-    prefixOrder: ['o', 'v'],
-    chantypes: ['#'],
-    listModesQueryable: ['b', 'e', 'I'],
-    maxlist: {},
-    nicklen: null,
-    channellen: null,
-    topiclen: null,
-    casemapping: 'rfc1459',
-    frameBudgetBase: null,
-    network: 'azzurra',
-    ...over,
-  });
-
-  it('is the type-A letters the server says it will answer a list query for', () => {
-    expect(lettersFor(table())).toEqual(['b', 'e', 'I']);
-  });
-
-  it('offers nothing a published letter cannot be queried as', () => {
-    // `q` is a list the network has and does not answer `/banlist q` for: a
-    // button there would earn `unsupported_list_mode`, so it is not drawn.
-    const half = table({ chanmodes: { a: ['b', 'q'], b: [], c: [], d: [] } });
-    expect(lettersFor(half)).toEqual(['b']);
-  });
-
-  it('draws no switcher when the 005 never arrived', () => {
-    // No table is «I know nothing about this network», and a guessed set of
-    // buttons is a guess with a verb behind it.
-    expect(lettersFor(null)).toEqual([]);
-    expect(lettersFor(undefined)).toEqual([]);
   });
 });

@@ -14,32 +14,34 @@ import type { Isupport } from './isupport';
  * published in its 005. So a mask of letter `b` goes through `/unban`, and a mask
  * of any other letter goes through `/mode #chan -<letter> <mask>` — the same line
  * a human would type, and the only one that works.
+ *
+ * Two of the three readings are the session's now
+ * (`crates/tazzina-doors/src/numerics.rs`): `with_numerics` decides which letters
+ * this network will answer a list query for, and writes each entry's row — mask,
+ * setter, timestamp — on the entry the frame carried. The **line a click sends**
+ * stays here, with the verb a human would type, exactly as the member menu's
+ * payloads do (`members.ts`, `WIRING`).
  */
 
 /** The letter `unban` knows: it is a ban removal, not a list removal. */
 export const BAN_LETTER = 'b';
 
-/** The letters that are single characters and are therefore usable in `-<letter>`. */
-const LETTER = /^[A-Za-z]$/;
+/** What `numerics` writes on every 005 table. */
+interface DeliveredTable {
+  listLetters?: unknown;
+}
 
 /**
  * The letters a list can be **asked** for on this network.
  *
- * Two facts, and both are needed: the network publishes its type-A letters in
- * `CHANMODES` (`chanmodes.a` — `b`, and on a server that has them `e`, `I`, `q`),
- * and `list_modes_queryable` is the subset the server will answer a list query
- * for. A letter in the first set and not in the second is one where `/banlist x`
- * earns `unsupported_list_mode`, so it is not offered.
- *
- * No table (`/isupport` never landed) means no switcher: `[]` is «I know nothing
- * about this network», and a guessed set of buttons would be a guess with a verb
- * behind it.
+ * The session answered it where the table lands: the type-A letters the network
+ * published, narrowed to those it will answer a list query for
+ * (`numerics::letters_of`). A table that never arrived carries none, and a
+ * guessed set of buttons would be a guess with a verb behind it.
  */
 export function lettersFor(table: Isupport | undefined | null): string[] {
-  if (table === undefined || table === null) return [];
-  return table.chanmodes.a.filter(
-    (letter) => LETTER.test(letter) && table.listModesQueryable.includes(letter),
-  );
+  const delivered = (table as DeliveredTable | undefined | null)?.listLetters;
+  return Array.isArray(delivered) ? (delivered as string[]) : [];
 }
 
 export interface BanRow {
@@ -51,33 +53,25 @@ export interface BanRow {
   at: string | null;
 }
 
-function text(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return trimmed === '' ? null : trimmed;
-}
-
 /**
  * The row a `banlist` card carries, or null.
  *
- * A card with `empty: true` is the sentence «elenco vuoto», not a mask, and a card
- * without a mask has nothing to remove: both answer null rather than a row with a
- * button that would send `-b` with no argument.
+ * The row is the session's (`numerics::ban_row`), written on the entry the frame
+ * carried: a card with `empty: true` is the sentence «elenco vuoto» and carries no
+ * entry at all, and an entry without a mask has nothing to remove. Both answer
+ * null rather than a row with a button that would send `-b` with no argument.
  */
 export function rowOf(meta: Record<string, unknown> | undefined): BanRow | null {
-  if (meta === undefined || meta.empty === true) return null;
-  const entry =
-    meta.entry !== null && typeof meta.entry === 'object'
-      ? (meta.entry as Record<string, unknown>)
-      : null;
-  const mask = text(entry?.mask);
-  if (mask === null) return null;
-  return {
-    mask,
-    setter: text(entry?.setter),
-    at: text(entry?.set_ts),
-  };
+  if (meta === undefined) return null;
+  const entry = meta.entry;
+  if (entry === null || typeof entry !== 'object') return null;
+  const row = (entry as { ban?: unknown }).ban;
+  if (row === null || typeof row !== 'object') return null;
+  return row as BanRow;
 }
+
+/** The letters that are single characters and are therefore usable in `-<letter>`. */
+const LETTER = /^[A-Za-z]$/;
 
 /**
  * The line that removes this mask, or null when there is no such line.
@@ -86,12 +80,14 @@ export function rowOf(meta: Record<string, unknown> | undefined): BanRow | null 
  * single letter is the same expansion written out, because grappa has no verb for
  * it and inventing one here would be a client-side spelling of a mode the server
  * never named. A multi-character or empty letter is not a list: null.
+ *
+ * A line and not an answer: this is the payload of a click, and its one caller is
+ * `MessageList.tsx`, which this lot may not touch. It goes when that call site
+ * reads `rowOf(meta).removal` instead — the same values, one expression further
+ * up — and not before, because a button that sends nothing is worse than a rule
+ * written twice.
  */
-export function removalOf(
-  channel: string,
-  letter: string,
-  mask: string,
-): string | null {
+export function removalOf(channel: string, letter: string, mask: string): string | null {
   const name = channel.trim();
   const body = mask.trim();
   if (name === '' || body === '') return null;

@@ -1,5 +1,5 @@
 /**
- * The `/who` roster, as a table.
+ * The `/who` table, as the session hands it over.
  *
  * grappa answers an explicit `/who` with one ephemeral frame on the user topic —
  * `who_reply` = `{kind, network, target, users: [who_user]}` — and a `who_user`
@@ -8,9 +8,12 @@
  * the whole of the answer: a list that is read once and closed.
  *
  * The rows of a chat are the wrong shape for that — a set with columns reads as
- * a paragraph, and «who is on which server» cannot be answered by scanning prose
- * — so the answer is a table, and this module is the sorting behind it. Pure, so
- * the ordering is testable without a DOM.
+ * a paragraph — so the answer is a table. The **classification** (which fields a
+ * column has, the identity joined once, a hop count that was not a number) and
+ * the **order** (five columns, two directions, an empty cell always last, ties on
+ * the nick) are `crates/tazzina-doors/src/numerics.rs`'s: `with_numerics` writes
+ * every row onto the entry the frame carried, and its place in each of the ten
+ * orders beside it. What is left here is a read and a subtraction.
  */
 export const WHO_COLUMNS = ['nick', 'identity', 'server', 'realname', 'channel'] as const;
 
@@ -27,51 +30,44 @@ export interface WhoRow {
   modes: string;
   /** The 352's hop count, when it was a number. */
   hops: number | null;
+  /**
+   * This row's place in each of the ten orders the table can be read in:
+   * `[ascending, descending]` per column, as `numerics::places` wrote them.
+   *
+   * A place and not a comparator, because the click that picks a column happens
+   * long after the frame landed: the session answers every order it knows at
+   * once, and the table sorts ten integers instead of re-deriving the rules.
+   */
+  at: Record<WhoColumn, [number, number]>;
 }
 
 export type WhoSort = { column: WhoColumn; direction: 'asc' | 'desc' };
 
-/** The answer as rows. A field that is not a string is not a column here. */
-export function whoRows(users: Record<string, unknown>[]): WhoRow[] {
-  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-  return users
-    .filter((user) => typeof user.nick === 'string' && (user.nick as string).trim() !== '')
-    .map((user) => {
-      const handle = text(user.user);
-      const host = text(user.host);
-      return {
-        nick: text(user.nick),
-        identity: [handle, host].filter(Boolean).join('@'),
-        server: text(user.server),
-        realname: text(user.realname),
-        channel: text(user.channel),
-        modes: text(user.modes),
-        hops: typeof user.hops === 'number' ? user.hops : null,
-      };
-    });
+/** Whether the session placed this entry in the table: a user it named no nick for is not one. */
+function placed(user: Record<string, unknown>): boolean {
+  return Array.isArray(user.at);
 }
 
 /**
- * Sort by one column, ties broken by nick.
+ * The answer as rows, in the order the session placed them.
  *
- * Case-insensitive, because `Alice` and `alice` are one neighbourhood and a
- * reader looking for a name does not care which spelling the ircd kept. The
- * default is ascending — the direction the eye expects when nothing is marked —
- * and an empty cell sorts last in both directions: a row with no realname is
- * not evidence about the alphabet.
+ * Nothing is derived here: an entry carries the seven fields and its places, or
+ * it carries none and is not a row. An entry the session could not place is an
+ * element of `users` the server named no nick for — the thread still draws it
+ * from its own raw fields, but there is nothing to be a row about.
+ */
+export function whoRows(users: Record<string, unknown>[]): WhoRow[] {
+  return users.filter(placed) as unknown as WhoRow[];
+}
+
+/**
+ * The same rows in the order one column is read in.
+ *
+ * The rules — case-insensitively, an empty cell last whichever way the column is
+ * read, ties on the nick — are `numerics::who_order`'s and are tested there; this
+ * only picks the side and subtracts two places.
  */
 export function sortWho(rows: WhoRow[], sort: WhoSort): WhoRow[] {
-  const direction = sort.direction === 'desc' ? -1 : 1;
-  const key = (row: WhoRow) => (sort.column === 'nick' ? row.nick : row[sort.column]).toLowerCase();
-  return [...rows].sort((left, right) => {
-    const a = key(left);
-    const b = key(right);
-    if (a === '' || b === '') {
-      if (a === b) return left.nick.toLowerCase().localeCompare(right.nick.toLowerCase());
-      // An empty cell is not «before a»: it is a cell nobody filled.
-      return a === '' ? 1 : -1;
-    }
-    if (a !== b) return a.localeCompare(b) * direction;
-    return left.nick.toLowerCase().localeCompare(right.nick.toLowerCase());
-  });
+  const side = sort.direction === 'desc' ? 1 : 0;
+  return [...rows].sort((left, right) => left.at[sort.column][side] - right.at[sort.column][side]);
 }

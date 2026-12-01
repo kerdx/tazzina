@@ -1,6 +1,7 @@
 import type { WireBoot, WireRow } from './boot';
 import type { DisplayPrefs } from './displayPrefs';
 import type { PasskeyAssertionWire, PasskeyOptionsWire } from './passkeys';
+import type { E2ePassRows } from './e2eLines';
 import type { Roster } from './members';
 import type { WireSlash } from './slash';
 
@@ -793,7 +794,7 @@ export type E2eEffect =
   | { effect: 'unsupported'; peer: string; kind: string };
 
 /** What one pass produced: the rows to draw, and the ids the shell already acked. */
-export interface E2ePass {
+export interface E2ePass extends E2ePassRows {
   effects: E2eEffect[];
   acks: number[];
   refusals: unknown[];
@@ -809,9 +810,9 @@ export const e2eEngine = (
   server: string,
   token: string,
   network: string,
-  profile: string,
+  account: string | undefined,
   frames: unknown[],
-) => call<E2ePass>('e2e_engine', { server, token, network, profile, frames });
+) => call<E2ePass>('e2e_engine', { server, token, network, account, frames });
 
 /**
  * The installation's preferences, on the disk instead of in `localStorage`.
@@ -844,6 +845,26 @@ export const slashParse = (args: {
   channel: string;
   nick: string;
 }) => call<WireSlash>('slash', { kind: 'parse', args });
+
+/**
+ * What the composer builds before a line leaves: a `MODE` line, a reply, an alias
+ * expansion, the DCC fold, a user-mode line.
+ *
+ * One door over seven kinds because they are one subject — the reader's own input,
+ * which cannot be decorated in advance because only this side has it. `null` means
+ * «nothing moved»: the two mode dialogs use it to keep a request off the wire.
+ */
+export type ComposeKind =
+  | 'alias'
+  | 'appendQuote'
+  | 'dccFold'
+  | 'dccMerge'
+  | 'modeChange'
+  | 'quote'
+  | 'umodeChange';
+
+export const compose = <T = unknown>(kind: ComposeKind, args: unknown) =>
+  call<T>('compose', { kind, args });
 
 export const slashCommands = () =>
   call<{ commands: string[]; grants: string[] }>('slash', { kind: 'commands' });

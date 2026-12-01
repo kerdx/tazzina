@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { dccAccept, dccOffers, dccRefuse } from '../api';
+import { compose, dccAccept, dccOffers, dccRefuse } from '../api';
 import type { DccOffer } from '../api';
-import { mergeOffers } from '../dcc';
 import './network.css';
 
 interface Props {
@@ -35,7 +34,8 @@ function sizeLabel(bytes: number | null | undefined): string | null {
  * The cold path is here, and not in the app: an offer is announced once and
  * PubSub does not replay, so a reload loses the banner while the hold keeps
  * running. The request is per **network** and cached for the session — asking per
- * window would be the fan-out the house rules forbid.
+ * window would be the fan-out the house rules forbid. What the two lists become is
+ * `compose::merge_offers`: one banner per handle, asked when a list changes.
  *
  * Two things the copy must not get wrong: «Accetta» means *admitted and started*,
  * never *arrived*, and «Rifiuta» sends nothing to the peer — IRC has `DCC REJECT`
@@ -44,10 +44,25 @@ function sizeLabel(bytes: number | null | undefined): string | null {
 export function DccBanner({ server, token, network, channel, offers }: Props) {
   const tr = useT();
   const [cold, setCold] = useState<DccOffer[]>([]);
+  /**
+   * The live list and the cold one, one banner per handle.
+   *
+   * The merge is the session's (`compose::merge_offers`), and it is a **request**: it
+   * is asked when one of the two lists changes and the answer is kept, never called
+   * while drawing — a door per paint would be a round trip per render. The live push
+   * wins a tie there because the cold answer may be a moment older than what arrived
+   * while it was in flight.
+   *
+   * It starts as the live list, which is what the socket already brought: with nothing
+   * cold that is exactly the answer, and the banner is not a paint behind.
+   */
+  const [merged, setMerged] = useState<DccOffer[]>(offers);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Networks already asked, so a window switch does not re-ask the same one. */
   const asked = useRef(new Set<string>());
+  /** The content the banners were last resolved for — see the second effect. */
+  const mergedFor = useRef<string | null>(null);
 
   useEffect(() => {
     if (network === '' || asked.current.has(network)) return;
@@ -57,7 +72,37 @@ export function DccBanner({ server, token, network, channel, offers }: Props) {
       .catch(() => setCold([]));
   }, [server, token, network]);
 
-  const shown = mergeOffers(offers, cold).filter(
+  useEffect(() => {
+    const args = { live: offers, cold };
+    // A prop's identity is not its content: a window with no offers is handed a fresh
+    // `[]` on every render of the chat above, and the chat renders on every message. A
+    // door keyed on identity would therefore be asked on every paint — the trap this
+    // whole move exists to avoid — so it is asked when the two lists *change*.
+    const content = JSON.stringify(args);
+    if (mergedFor.current === content) return;
+    mergedFor.current = content;
+    // Nothing on either side: the answer is the empty list, and a window that never saw
+    // a DCC does not pay a round trip for it.
+    if (offers.length === 0 && cold.length === 0) {
+      setMerged((held) => (held.length === 0 ? held : []));
+      return;
+    }
+    let stale = false;
+    void compose<DccOffer[]>('dccMerge', args)
+      .then((answer) => {
+        // A later change of either list has already asked its own question: an answer
+        // arriving now would overwrite a newer one.
+        if (!stale) setMerged(answer);
+      })
+      .catch(() => {
+        /* an offer that could not be merged leaves the banners where they were */
+      });
+    return () => {
+      stale = true;
+    };
+  }, [offers, cold]);
+
+  const shown = merged.filter(
     (offer) => offer.network === undefined || offer.channel === undefined || offer.channel === channel,
   );
   if (shown.length === 0) return null;

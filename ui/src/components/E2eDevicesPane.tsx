@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import { e2eDevices as fetchDevices, e2eList as fetchList } from '../api';
-import type { E2eDevice } from '../api';
 import type { NetworkRef } from '../boot';
-import { deviceLabel, devicesInOrder, lastSeen, listedButMissing } from '../e2eDevices';
+import { listedButMissing } from '../e2eDevices';
+import type { DressedDevice } from '../e2eDevices';
 import { E2eRequestsPane } from './E2eRequestsPane';
 import { ChevronDownIcon } from './Icons';
 
@@ -28,11 +28,17 @@ interface Props {
  * The list is the master's voucher for those devices, so it is read beside them: a
  * key the list names with no registered device is a peer encrypting to a key nobody
  * will ever read, and it is called out rather than hidden.
+ *
+ * The rows arrive dressed from Rust (`e2e_lines::with_e2e_devices`): the `label` each
+ * device is called by (empty when it has no name), whether it has ever read its inbox,
+ * and the server's own order. That order is kept, not re-sorted: the first row is the
+ * device that created the identity, and «which one do I revoke» is a question about age
+ * as much as about names.
  */
 export function E2eDevicesPane({ server, token, networks, consentPing }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
-  const [devices, setDevices] = useState<E2eDevice[] | null>(null);
+  const [devices, setDevices] = useState<DressedDevice[] | null>(null);
   const [listed, setListed] = useState<string[] | undefined>(undefined);
   /** Distinguishes «no identity yet» (a 404) from «the read failed». */
   const [noIdentity, setNoIdentity] = useState(false);
@@ -44,7 +50,10 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
       setDevices(null);
       setNoIdentity(false);
       void fetchDevices(server, token, network)
-        .then((answer) => setDevices(devicesInOrder(answer.devices)))
+        // The rows arrive dressed (`e2e_lines::with_e2e_devices`): `label` and `lastSeen`
+        // are the crate's reading, and in the order the server keeps them — oldest
+        // first, which is the order this pane draws and never sorts.
+        .then((answer) => setDevices(answer.devices as DressedDevice[]))
         .catch((why: unknown) => setError(String(why)));
       void fetchList(server, token, network)
         .then((answer) => setListed(answer.devices ?? []))
@@ -100,11 +109,11 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
             {devices.map((device) => (
               <li key={device.did ?? device.ed25519 ?? 'device'} className="watch-row">
                 <span className="truncate">
-                  {deviceLabel(device) === '' ? tr('shell.e2e.unnamed') : deviceLabel(device)}
+                  {device.label === '' ? tr('shell.e2e.unnamed') : device.label}
                   <span className="settings-note">
-                    {lastSeen(device) === null
+                    {device.lastSeen === null
                       ? tr('shell.e2e.neverSeen')
-                      : tr('shell.e2e.lastSeen', { at: lastSeen(device) ?? '' })}
+                      : tr('shell.e2e.lastSeen', { at: device.lastSeen })}
                     {device.inserted_at
                       ? ` · ${tr('shell.e2e.added', { at: device.inserted_at })}`
                       : ''}

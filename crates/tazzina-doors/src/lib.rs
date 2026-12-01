@@ -18,6 +18,9 @@ use tazzina_core::rest::{Cursor, Login, LoginStep, Rest, RestError};
 use tazzina_core::wire::Subject;
 use url::Url;
 
+pub mod e2e_lines;
+pub mod compose;
+pub mod numerics;
 pub mod roster;
 pub mod slash;
 pub mod theme_model;
@@ -191,7 +194,11 @@ pub async fn me(server: &str, token: &str) -> Answer {
 /// default, the upload caps, the host aliases.
 pub async fn server_settings(server: &str, token: &str) -> Answer {
     let rest = client(server)?.with_token(token);
-    rest.server_settings().await.map_err(|error| Refusal::rest(&error))
+    let answer = rest.server_settings().await.map_err(|error| Refusal::rest(&error))?;
+    // The facts a screen reads off a server's settings are the ones the push
+    // already resolves (`digest::facts_of`): `ui/src/serverFacts.ts` was a second
+    // copy of them, and the two had to be kept in step by hand.
+    Ok(numerics::with_server_facts(answer))
 }
 
 /// `GET …/archive` — what a network keeps and no longer shows.
@@ -588,6 +595,28 @@ pub async fn slash(kind: &str, args: Value) -> Answer {
     }
 }
 
+/// What the composer builds before a line leaves: a MODE line, a reply, an alias
+/// expansion, a DCC fold, a user-mode line.
+///
+/// One door over seven kinds because they are one subject — the reader's own
+/// input — and because each of them is a `*_json` function in `compose.rs`. What
+/// comes back is a line to send, or `null` when nothing moved; nothing here can
+/// fail, since an alias cycle is an error field and not a refusal.
+pub async fn compose(kind: &str, args: Value) -> Answer {
+    match kind {
+        "alias" => Ok(compose::alias(&args)),
+        "appendQuote" => Ok(compose::append_quote_json(&args)),
+        "dccFold" => Ok(compose::fold_dcc(&args)),
+        "dccMerge" => Ok(compose::merge_offers(&args)),
+        "modeChange" => Ok(compose::mode_change(&args)),
+        "quote" => Ok(compose::quote(&args)),
+        "umodeChange" => Ok(compose::umode_change(&args)),
+        other => Err(Refusal::blunt(format!(
+            "unknown compose kind `{other}`: alias, appendQuote, dccFold, dccMerge, modeChange, quote or umodeChange"
+        ))),
+    }
+}
+
 pub async fn send(server: &str, token: &str, network: &str, channel: &str, body: &str) -> Answer {
     let rest = client(server)?.with_token(token);
     let row = rest
@@ -773,37 +802,42 @@ pub async fn e2e_requests(server: &str, token: &str, network: &str, kind: &str, 
                 .await
                 .map_err(|error| Refusal::rest(&error))?,
         )
-        .map_err(|error| Refusal::blunt(error.to_string())),
+        .map_err(|error| Refusal::blunt(error.to_string()))
+        .map(e2e_lines::with_consent),
         "ask" => {
             let target = target.ok_or_else(|| Refusal::blunt("asking needs a `target`"))?;
             let from = from.ok_or_else(|| Refusal::blunt("asking needs a `from` device"))?;
-            let payload = payload.unwrap_or("{\"v\":2}");
+            let payload = payload.unwrap_or(e2e_lines::CONSENT_PAYLOAD);
             serde_json::to_value(
                 rest.e2e_request_ask(network, target, from, payload)
                     .await
                     .map_err(|error| Refusal::rest(&error))?,
             )
             .map_err(|error| Refusal::blunt(error.to_string()))
+            .map(e2e_lines::with_consent)
         }
         "accept" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("accepting needs an `id`"))?;
             let from = from.ok_or_else(|| Refusal::blunt("accepting needs a `from` device"))?;
-            let payload = payload.unwrap_or("{\"v\":2}");
+            let payload = payload.unwrap_or(e2e_lines::CONSENT_PAYLOAD);
             rest.e2e_request_accept(network, wanted, from, payload)
                 .await
                 .map_err(|error| Refusal::rest(&error))
+                .map(e2e_lines::with_consent)
         }
         "refuse" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("refusing needs an `id`"))?;
             rest.e2e_request_refuse(network, wanted, from, payload)
                 .await
                 .map_err(|error| Refusal::rest(&error))
+                .map(e2e_lines::with_consent)
         }
         "dismiss" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("dismissing needs an `id`"))?;
             rest.e2e_request_dismiss(network, wanted, from, payload)
                 .await
                 .map_err(|error| Refusal::rest(&error))
+                .map(e2e_lines::with_consent)
         }
         other => Err(Refusal::blunt(format!("unknown e2e_requests kind `{other}`: list, ask, accept, refuse or dismiss"))),
     }
@@ -886,7 +920,9 @@ pub async fn e2e(server: &str, token: &str, network: &str, kind: &str, did: Opti
                 .e2e_devices(network)
                 .await
                 .map_err(|error| Refusal::rest(&error))?;
-            serde_json::to_value(devices).map_err(|error| Refusal::blunt(error.to_string()))
+            serde_json::to_value(devices)
+                .map_err(|error| Refusal::blunt(error.to_string()))
+                .map(e2e_lines::with_e2e_devices)
         }
         "register" => {
             let block = block.ok_or_else(|| Refusal::blunt("block is required to register a device"))?;
@@ -945,10 +981,11 @@ pub async fn e2e(server: &str, token: &str, network: &str, kind: &str, did: Opti
 /// UI's own socket, the engine opens them, and this side does the three things that
 /// need a token — ack the rows that were read, post the `nack`s the others owe, and
 /// write the ratchet back to the disk it came from.
-pub async fn e2e_engine(server: &str, token: &str, network: &str, profile: &str, frames: Vec<Value>) -> Answer {
+pub async fn e2e_engine(server: &str, token: &str, network: &str, account: Option<&str>, frames: Vec<Value>) -> Answer {
+    let profile = e2e_lines::profile_of(server, account, network);
     let rest = client(server)?.with_token(token);
     let (mut engine, store) =
-        tazzina_core::e2e_engine::Engine::open(profile).map_err(|error| Refusal::blunt(error.to_string()))?;
+        tazzina_core::e2e_engine::Engine::open(&profile).map_err(|error| Refusal::blunt(error.to_string()))?;
     let inbound: Vec<tazzina_core::e2e_engine::Inbound> = frames
         .iter()
         .filter_map(tazzina_core::e2e_engine::Inbound::from_value)
@@ -975,9 +1012,11 @@ pub async fn e2e_engine(server: &str, token: &str, network: &str, profile: &str,
         }
     }
     engine
-        .save(&store, profile)
+        .save(&store, &profile)
         .map_err(|error| Refusal::blunt(error.to_string()))?;
-    serde_json::to_value(&pass).map_err(|error| Refusal::blunt(error.to_string()))
+    serde_json::to_value(&pass)
+        .map_err(|error| Refusal::blunt(error.to_string()))
+        .map(e2e_lines::with_e2e_pass)
 }
 
 /// `GET /me/settings/aliases`, and the `PUT` beside it when `aliases` is set:
@@ -1297,7 +1336,7 @@ pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, da
 /// The two walks are chained here and not left to each transport, so a shell
 /// cannot dress a frame with one and forget the other.
 pub fn dress(value: Value) -> Value {
-    roster::with_roster(with_mirc(value))
+    compose::with_mode_rows(numerics::with_numerics(roster::with_roster(with_mirc(value))))
 }
 
 /// Lends an `id` to an answer that is a window's contents without the window, so

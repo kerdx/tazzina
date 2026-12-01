@@ -1,20 +1,30 @@
-import type { Isupport } from './isupport';
-import type { ModeLetter } from './types';
+import type { GrappaWindow } from './types';
 
 /**
- * A channel's modes, read and written.
+ * A channel's modes, as the dialog draws them.
  *
- * The two halves are different questions with the same answer for table: what
- * the channel HAS (a letter list plus the value each letter carries), and what a
- * change from that state means on the wire (`+im-kl key`). Both need the
- * network's own table, because `+i` is a flag on one ircd and `+t` needs a value
- * on another — guessing here sends modes the server refuses.
+ * The rows are the session's now: `tazzina_doors::compose::with_mode_rows` walks a
+ * boot payload or an `applied` value and writes `modeRows` on every window that
+ * carries the network's table — one row per channel mode **the network** has, in its
+ * own order, with the state the 324 reported. The letters themselves are not read
+ * here either: they arrive as `window.modes` from `with_mirc`, so this file no longer
+ * knows what a `CHANMODES` token is.
+ *
+ * What is left in the browser is the two facts a screen owns: which switches the
+ * reader has moved and has not sent yet, and the sentence the dialog prints. The line
+ * those switches become is a `MODE` line — `compose::mode_change`, whose arithmetic is
+ * `tazzina_core::mode::command`, the same one the CLI uses.
  */
-export interface ModeState {
-  letters: string[];
-  params: Record<string, string | null>;
-}
 
+/**
+ * One row of the dialog: the letter, its class, whether it is on, and the value it
+ * carries.
+ *
+ * `kind` is the 005's `CHANMODES` class of the letter — `a` a list (`b`, `e`, `I`),
+ * `b` always with a value (`k`), `c` a value only when set (`l`), `d` a switch. The
+ * dialog needs it for one thing: a valued mode's control is a text field, a switch's
+ * is a checkbox.
+ */
 export interface ModeRow {
   letter: string;
   kind: 'a' | 'b' | 'c' | 'd';
@@ -24,108 +34,23 @@ export interface ModeRow {
   value: string | null;
 }
 
-/**
- * One row per channel mode this network has, with its current state.
- *
- * Before the 005 the table is empty and so is this list: a dialog of guessed
- * letters is worse than no dialog, because every toggle in it is a mode the
- * network may not have.
- */
-export function modeRows(letters: ModeLetter[], state: ModeState | null): ModeRow[] {
-  return letters.map(({ letter, kind }) => ({
-    letter,
-    kind,
-    on: state?.letters.includes(letter) === true,
-    value: state?.params[letter] ?? null,
-  }));
-}
-
 /** One toggle as the dialog holds it: on or off, with the typed value when it takes one. */
 export type ModeWant = boolean | string;
 
-/**
- * The `MODE` line that takes `before` to the toggles in `wanted`.
- *
- * Returns `null` when nothing changed — an empty line is not a request to send,
- * and a `MODE` with no modes is a query the server answers with the snapshot.
- *
- * Letters go in the network's table order, adds before removes, because a
- * keyhole (`+k`/`-k`) applied twice on the same line otherwise depends on the
- * ircd's own left-to-right reading. Values travel for the modes that take one:
- * type A always (a ban mask), B whenever it is set, C only when being set — a
- * `-l` with a value is a line the server has to refuse.
- */
-export function modeCommand(
-  letters: ModeLetter[],
-  before: ModeState | null,
-  wanted: Record<string, ModeWant>,
-): { modes: string; params: string[] } | null {
-  const adds: string[] = [];
-  const addParams: string[] = [];
-  const removes: string[] = [];
-  const removeParams: string[] = [];
-
-  for (const letter of letters.map((row) => row.letter)) {
-    const want = wanted[letter];
-    // A letter the dialog never spoke about is «leave it as it is», not «off»:
-    // sending `-x` for every mode the reader did not look at would clear a
-    // channel nobody asked to change.
-    if (want === undefined) continue;
-
-    const takes = letters.find((row) => row.letter === letter)?.takesArgument === true;
-    const now = before?.letters.includes(letter) === true;
-    const current = before?.params[letter] ?? '';
-    // A mode that takes no argument is a switch, so only a boolean speaks for
-    // it; a string there is a caller mistake and is not sent as a flag.
-    const wants = takes ? (typeof want === 'string' ? want.trim() !== '' : want === true) : want === true;
-    if (!takes && typeof want === 'string') continue;
-
-    if (wants && now) {
-      // On and staying on — unless its value changed, which is still a `+k`.
-      const next = typeof want === 'string' ? want.trim() : '';
-      if (!takes || next === '' || next === current) continue;
-      adds.push(letter);
-      addParams.push(next);
-      continue;
-    }
-
-    if (wants) {
-      adds.push(letter);
-      const next = typeof want === 'string' ? want.trim() : '';
-      if (takes && next !== '') addParams.push(next);
-      // A value that was typed but is not needed is not sent: the server would
-      // read it as the next letter's argument.
-      continue;
-    }
-
-    // Off and staying off is not a change either.
-    if (!now) continue;
-    removes.push(letter);
-    // `-k` carries the key it removes; `-l` never carries the limit it drops,
-    // and a list mode is cleared by removing its entries, not by the mode.
-    if (takes && current !== '' && letter !== 'l' && !isListMode(letters, letter)) {
-      removeParams.push(current);
-    }
-  }
-
-  if (adds.length === 0 && removes.length === 0) return null;
-  const modes = `${adds.length > 0 ? `+${adds.join('')}` : ''}${
-    removes.length > 0 ? `-${removes.join('')}` : ''
-  }`;
-  return { modes, params: [...addParams, ...removeParams] };
-}
-
-function isListMode(letters: ModeLetter[], letter: string): boolean {
-  return letters.find((row) => row.letter === letter)?.kind === 'a';
+/** The window the seam decorated: the rows are resolved, or absent. */
+export interface Modes {
+  modeRows?: ModeRow[];
 }
 
 /**
- * The sigil a membership mode letter grants, for the rows that take a nick.
+ * One row per channel mode this network has, or none.
  *
- * Membership modes are deliberately not part of [`modeRows`]: setting one takes
- * a person, not a value, and that is the grants' own door (`/op`, `/voice`, …).
+ * The empty list is two answers and the dialog distinguishes them with
+ * `window.modes`: no table means «the network has not spoken», and a table with no
+ * rows means a network without channel modes. Before the 005 a dialog of guessed
+ * letters is worse than no dialog, because every toggle in it is a mode the network
+ * may not have.
  */
-export function sigilOf(table: Isupport | null | undefined, letter: string): string | null {
-  return table?.prefix[letter] ?? null;
+export function modeRowsOf(window: Modes | GrappaWindow): ModeRow[] {
+  return (window as Modes).modeRows ?? [];
 }
-

@@ -1,6 +1,6 @@
 import { useT } from '../i18n';
 import { Avatar } from './Avatar';
-import { whoisHasFields, whoisHost, whoisIdentity } from '../whois';
+import { factsOf } from '../whois';
 import type { WhoisBundle } from '../whois';
 
 interface Props {
@@ -21,25 +21,22 @@ interface Props {
  * One `/WHOIS` answer, drawn where the question was asked.
  *
  * The fields are the protocol's own (`user`, `host`, `actually_host`,
- * `realname`, `server`, `idle_seconds`, `away_message`, `channels`); an answer
- * with nothing in it is said out loud instead of printed as an empty card,
- * because a nick nobody holds is a real answer too.
+ * `realname`, `server`, `idle_seconds`, `away_message`, `channels`), and the
+ * reading of them — which host a ban should name, whether there is an answer at
+ * all — is `tazzina_doors::numerics::whois_facts`'s, which the frame carries as
+ * `facts`. An answer with nothing in it is said out loud instead of printed as an
+ * empty card, because a nick nobody holds is a real answer too.
  */
 export function WhoisCard({ target, bundle, avatar }: Props) {
   const tr = useT();
-  if (!whoisHasFields(bundle)) {
+  const facts = factsOf(bundle);
+  if (!facts.hasFields) {
     return (
       <div className="whois-card is-empty">
         {tr('rail.whois.empty', { nick: target })}
       </div>
     );
   }
-  const host = whoisHost(bundle);
-  const realname = typeof bundle.realname === 'string' ? bundle.realname : '';
-  const server = typeof bundle.server === 'string' ? bundle.server : '';
-  const idle = typeof bundle.idle_seconds === 'number' ? bundle.idle_seconds : null;
-  const away = typeof bundle.away_message === 'string' ? bundle.away_message : '';
-  const channels = Array.isArray(bundle.channels) ? bundle.channels.map(String) : [];
 
   return (
     <div className="whois-card">
@@ -47,28 +44,29 @@ export function WhoisCard({ target, bundle, avatar }: Props) {
         <Avatar name={target} size={44} src={avatar ?? null} />
         <p className="whois-name">
           <strong>{target}</strong>{' '}
-          <span className="whois-identity">{whoisIdentity(target, bundle)}</span>
+          <span className="whois-identity">{facts.identity}</span>
         </p>
       </div>
-      {realname !== '' && <p className="whois-realname">{realname}</p>}
+      {facts.realname !== null && <p className="whois-realname">{facts.realname}</p>}
       <ul className="whois-facts">
-        {server !== '' && (
+        {facts.server !== null && (
           <li>
-            <span>{tr('rail.whois.on', { server })}</span>
+            <span>{tr('rail.whois.on', { server: facts.server })}</span>
           </li>
         )}
-        {bundle.is_operator === true && <li>{tr('rail.whois.operator')}</li>}
-        {bundle.is_registered === true && <li>{tr('rail.whois.registered')}</li>}
-        {bundle.using_ssl === true && <li>{tr('rail.whois.secure')}</li>}
-        {idle !== null && <li>{tr('rail.whois.idle', { seconds: idle })}</li>}
-        {away !== '' && <li>{tr('rail.whois.away', { message: away })}</li>}
-        {channels.length > 0 && (
+        {facts.isOperator && <li>{tr('rail.whois.operator')}</li>}
+        {facts.isRegistered && <li>{tr('rail.whois.registered')}</li>}
+        {facts.usingSsl && <li>{tr('rail.whois.secure')}</li>}
+        {facts.idle !== null && <li>{tr('rail.whois.idle', { seconds: facts.idle })}</li>}
+        {facts.away !== null && <li>{tr('rail.whois.away', { message: facts.away })}</li>}
+        {facts.channels.length > 0 && (
           <li>
-            <span>{tr('rail.whois.channels')}:</span> <span className="whois-channels">{channels.join(' ')}</span>
+            <span>{tr('rail.whois.channels')}:</span>{' '}
+            <span className="whois-channels">{facts.channels.join(' ')}</span>
           </li>
         )}
       </ul>
-      <p className="whois-host">{host ?? ''}</p>
+      <p className="whois-host">{facts.host ?? ''}</p>
     </div>
   );
 }

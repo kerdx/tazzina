@@ -1,71 +1,26 @@
 import type { E2eRequest } from './api';
 
 /**
- * The consent table, read for a reader.
+ * The consent table (`CLIENT_PROTOCOL.md` §4i), for the two decisions a render takes and
+ * the one check a keystroke takes.
  *
- * `CLIENT_PROTOCOL.md` §4i gives five states and one of them is a fiction the
- * server tells on purpose: `expired` is **derived, never stored**. No timer fires
- * for it to be right, and an `incoming` request past its deadline is not listed at
- * all — so a client holding one from a moment ago must apply the same rule the
- * server does, or it shows a banner that no longer exists.
+ * Everything else about a row is in Rust: `tazzina_doors::e2e_lines::with_consent` dresses
+ * the `e2e_requests` answer, so the rows arrive in the order a reader needs — what waits
+ * for an answer, then what waits for a dismissal, then the news, oldest first inside each
+ * group — with `rank`, `stateKey` and `actions` resolved, and with an `expired` object on
+ * every row whose state can lapse.
  *
- * The other rule is what each state asks of the reader: `incoming` waits for an
- * answer, `outgoing`/`expired` for nothing but a dismissal, `accepted`/`refused`
- * are news that stay until dismissed.
- */
-
-/** A request is past its deadline. An answer has no deadline and is never lapsed. */
-export function lapsed(request: E2eRequest, nowMs: number): boolean {
-  if (request.expires_at === null || request.expires_at === undefined) return false;
-  const deadline = Date.parse(request.expires_at);
-  // An unparsable date is not a deadline: showing the row is the safer error.
-  if (Number.isNaN(deadline)) return false;
-  return deadline <= nowMs;
-}
-
-/**
- * What the row is, from the reader's side — `expired` being the one word the wire
- * derives rather than stores.
- */
-export function stateOf(request: E2eRequest, nowMs: number): string {
-  if (request.state === 'outgoing' && lapsed(request, nowMs)) return 'expired';
-  if (request.state === 'incoming' && lapsed(request, nowMs)) return 'expired';
-  return request.state;
-}
-
-/** Rows worth drawing: an `incoming` past its deadline is not one of them. */
-export function visible(requests: E2eRequest[], nowMs: number): E2eRequest[] {
-  return requests.filter(
-    (request) => !(request.state === 'incoming' && lapsed(request, nowMs)),
-  );
-}
-
-/**
- * The order a reader needs, not the order the table has: what waits for an answer
- * first, then what waits for a dismissal, then the news. Oldest first inside each
- * group, because the wire's table is oldest first and a reorder inside a group
- * would move a row under a finger.
- */
-export function ordered(requests: E2eRequest[], nowMs: number): E2eRequest[] {
-  const rank = (request: E2eRequest): number => {
-    const state = stateOf(request, nowMs);
-    if (state === 'incoming') return 0;
-    if (state === 'outgoing' || state === 'expired') return 1;
-    return 2;
-  };
-  return visible(requests, nowMs)
-    .map((request, index) => ({ request, index, rank: rank(request) }))
-    .sort((a, b) => a.rank - b.rank || a.index - b.index)
-    .map((entry) => entry.request);
-}
-
-/**
- * What the reader can do with a row.
+ * Two things stay here because only this side has them:
  *
- * `accept` needs a **listed device** (it starts a key exchange); `refuse` and
- * `dismiss` do not, and a live `outgoing` one needs the body too because a
- * dismissal of it is a CANCEL — a line to the peer.
+ * - **the clock.** `expires_at` is an instant and `now` is the reader's own machine. A row
+ *   that must be re-decided on every keystroke cannot wait for a command boundary, so the
+ *   comparison is here and nowhere else: everything the comparison then *means* is the
+ *   `expired` object the crate already filled in.
+ * - **the typed nick**, which is not a row of the table at all: it is checked before it
+ *   becomes a request, for the two refusals a reader can fix while typing.
  */
+
+/** What the reader can do with a row, as `with_consent` resolves it. */
 export interface Actions {
   accept: boolean;
   refuse: boolean;
@@ -73,57 +28,47 @@ export interface Actions {
   cancel: boolean;
 }
 
-export function actionsOf(request: E2eRequest, nowMs: number): Actions {
-  const state = stateOf(request, nowMs);
-  switch (state) {
-    case 'incoming':
-      return { accept: true, refuse: true, dismiss: false, cancel: false };
-    case 'outgoing':
-      return { accept: false, refuse: false, dismiss: false, cancel: true };
-    // A lapsed asking, an answer: it just goes. No line travels for it.
-    default:
-      return { accept: false, refuse: false, dismiss: true, cancel: false };
-  }
+/** A row that can lapse, read once the deadline has passed. */
+export interface LapsedRow {
+  /** The word it takes: `expired`. */
+  state: string;
+  /** `shell.e2e.request.state.expired`. */
+  key: string;
+  actions: Actions;
+  /** `true` for an `incoming` row, which grappa stops listing rather than expiring. */
+  hidden: boolean;
 }
 
-/**
- * The i18n key for a state, as a closed map rather than a template string: the
- * catalogue is typed by its keys, and a `\`state.${string}\`` would typecheck only
- * by cast — the one place a missing translation could hide.
- */
-export const STATE_KEYS = {
-  incoming: 'shell.e2e.request.state.incoming',
-  outgoing: 'shell.e2e.request.state.outgoing',
-  accepted: 'shell.e2e.request.state.accepted',
-  refused: 'shell.e2e.request.state.refused',
-  expired: 'shell.e2e.request.state.expired',
-} as const;
+/** A consent row as `with_consent` sends it: the wire's fields plus the reading. */
+export type ConsentRow = E2eRequest & {
+  rank: number;
+  stateKey: string | null;
+  actions: Actions;
+  expired?: LapsedRow;
+};
 
 /**
- * The key for a state, or null when the wire said something this client does not
- * know.
+ * A request is past its deadline.
  *
- * Null rather than a fallback: a state a later grappa grows must render as its own
- * word, not as `expired` — a row mislabelled «scaduta» would be dismissed by
- * somebody who meant to answer it.
+ * An answer has no deadline and is never lapsed, and an unparsable date is not a deadline
+ * either: showing the row is the safer error, because hiding a request the server still
+ * holds is the one mistake nobody can undo from the UI. Which states this can even happen
+ * to is the crate's `lapses` — a row with no `expired` cannot lapse at all.
  */
-export function stateKeyOf(
-  state: string,
-): (typeof STATE_KEYS)[keyof typeof STATE_KEYS] | null {
-  return state in STATE_KEYS
-    ? STATE_KEYS[state as keyof typeof STATE_KEYS]
-    : null;
+export function lapsed(request: E2eRequest, nowMs: number): boolean {
+  if (request.expires_at === null || request.expires_at === undefined) return false;
+  const deadline = Date.parse(request.expires_at);
+  if (Number.isNaN(deadline)) return false;
+  return deadline <= nowMs;
 }
-
-/** The payload a consent line carries: a hint, never a proof. */
-export const CONSENT_PAYLOAD = '{"v":2}';
 
 /**
  * Why a nick cannot be asked, or null.
  *
- * Grappa answers `400 invalid_line` for a CR, LF or NUL in the target — the line
- * would be forged — and `400 bad_request` for something that is not a nick. The
- * check here is the half a keystroke can catch; the rest is the server's answer.
+ * Grappa answers `400 invalid_line` for a CR, LF or NUL in the target — the line would be
+ * forged — and `400 bad_request` for something that is not a nick. The check here is the
+ * half a keystroke can catch, and it is kept because it picks one of two translated
+ * sentences before anything leaves the pane; the rest is the server's answer.
  */
 export function targetProblem(nick: string): 'empty' | 'line' | null {
   const value = nick.trim();

@@ -21,11 +21,12 @@ import { MessageList } from './MessageList';
 import { RichText } from './RichText';
 import { complete, type World } from '../complete';
 import { historyOf, recall, rememberAndPersist } from '../drafts';
-import { appendQuote, quoteOf } from '../quote';
 import { NamesDialog } from './NamesDialog';
 import { DccBanner } from './DccBanner';
 import { FLOORS, speaks } from '../protocol';
+import { compose } from '../api';
 import type { DccOffer } from '../api';
+import type { ModeWant } from '../mode';
 import { ModeDialog } from './ModeDialog';
 import { UmodeDialog } from './UmodeDialog';
 import { EMOJI, insertAt } from '../emoji';
@@ -129,27 +130,49 @@ export function ChatPane({
   /** Which recalled line is in the composer; `-1` is the reader's own draft. */
   const [recalled, setRecalled] = useState(-1);
   /**
+   * The draft as the reply path reads it.
+   *
+   * `quoteReply` is handed to `MessageList`, whose rows are memoized on the identity of
+   * their props: a callback that changed with every keystroke would re-render four
+   * hundred rows for one letter. So the reply reads the composer out of a ref, and the
+   * door is asked with what the reader has *now* — not with the draft of the render
+   * that drew the menu.
+   */
+  const draftRef = useRef('');
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+  /**
    * «Rispondi» fills the composer, it does not open a bar.
    *
    * The protocol has no reply field: a reply is the text `<nick> what they said
-   * << ` followed by the answer, and `quote.ts` owns both the shape and the rule
-   * that a second reply appends instead of repeating the marker. Filling the box
-   * means the reader reads the whole line before sending — which is the point.
+   * << ` followed by the answer, and both halves are the session's —
+   * `compose('quote')` reads the row, `compose('appendQuote')` sheds the marker of an
+   * unanswered quote instead of repeating it. Filling the box means the reader reads
+   * the whole line before sending — which is the point.
    */
-  const quoteReply = useCallback((message: Message) => {
-    const quote = quoteOf(message);
-    if (quote === null) return;
-    setDraft((current) => appendQuote(current, quote));
-    setRecalled(-1);
-    // The caret goes to the end: the next keystroke is the answer.
-    requestAnimationFrame(() => {
-      const node = field.current;
-      if (!node) return;
-      const end = node.value.length;
-      node.focus();
-      node.setSelectionRange(end, end);
-    });
+  const quoteReply = useCallback(async (message: Message) => {
+    try {
+      const quote = await compose<string | null>('quote', message);
+      // A system line or an empty body is nothing to quote, and the door says so with
+      // `null`: the composer keeps the draft the reader was writing.
+      if (quote === null) return;
+      const next = await compose<string>('appendQuote', { draft: draftRef.current, quote });
+      setDraft(next);
+      setRecalled(-1);
+      // The caret goes to the end: the next keystroke is the answer.
+      requestAnimationFrame(() => {
+        const node = field.current;
+        if (!node) return;
+        const end = node.value.length;
+        node.focus();
+        node.setSelectionRange(end, end);
+      });
+    } catch {
+      // A door that could not answer leaves the draft exactly as it was.
+    }
   }, []);
+
   /** What this window already sent, surviving the pane's remount per switch. */
   const [history, setHistory] = useState<string[]>(() => historyOf(window.id));
   const [search, setSearch] = useState<string | null>(null);
@@ -222,6 +245,35 @@ export function ChatPane({
     setHistory(rememberAndPersist(window.id, draft));
     setRecalled(-1);
     setDraft('');
+  };
+
+  /**
+   * `/mode`: the switches the reader moved, the table the network has and the snapshot
+   * the server last sent, resolved by `compose::mode_change`. `null` is «nothing moved»
+   * — a `MODE` with no modes would be a query, not a change — and nothing goes out.
+   */
+  const applyMode = async (wanted: Record<string, ModeWant>) => {
+    const change = await compose<{ modes: string; params: string[] } | null>('modeChange', {
+      isupport: window.isupport,
+      before: window.channelModes,
+      wanted,
+    }).catch(() => null);
+    if (change === null) return;
+    onSend(`/mode ${[change.modes, ...change.params].join(' ')}`);
+  };
+
+  /**
+   * `/umode`: one mode set, `+i-t`, never two verbs. The switches already stand where
+   * the reader left them, so the difference is `compose::umode_change`'s answer, and
+   * `null` means no switch moved.
+   */
+  const applyUmode = async (wanted: Record<string, boolean>) => {
+    const line = await compose<string | null>('umodeChange', {
+      current: window.umodes ?? [],
+      wanted,
+    }).catch(() => null);
+    if (line === null) return;
+    onSend(`/umode ${line}`);
   };
 
   const shown = search === null ? messages : searchThread(messages, search);
@@ -465,22 +517,28 @@ export function ChatPane({
       )}
 
       {umodeOpen && (
-        // The dialog computes the set (`umodes.ts`), the composer sends it: a
-        // MODE on our own nick is a verb, and `/umode` is its name.
+        // The dialog holds the switches, the session turns them into the one set
+        // (`compose::umode_change`), the composer sends the verb. `null` is «nothing
+        // moved», and a line nobody asked for does not leave.
         <UmodeDialog
           window={window}
           onClose={() => setUmodeOpen(false)}
-          onApply={(modes) => onSend(`/umode ${modes}`)}
+          onApply={(wanted) => {
+            void applyUmode(wanted);
+          }}
         />
       )}
 
       {modeOpen && (
-        // The dialog computes the line (`mode.ts`), the composer sends it: a
-        // MODE is a verb, and the verb already has one door.
+        // The same shape one line down: the table and the snapshot are already on the
+        // window, and the `MODE` line they become (`compose::mode_change`) is the
+        // session's arithmetic, not this file's.
         <ModeDialog
           window={window}
           onClose={() => setModeOpen(false)}
-          onApply={({ modes, params }) => onSend(`/mode ${[modes, ...params].join(' ')}`)}
+          onApply={(wanted) => {
+            void applyMode(wanted);
+          }}
         />
       )}
 

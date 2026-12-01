@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
+import type { Key } from '../i18n';
 import {
   e2eRequestAccept,
   e2eRequestAsk,
@@ -7,15 +8,9 @@ import {
   e2eRequestRefuse,
   e2eRequests as fetchRequests,
 } from '../api';
-import type { E2eDevice, E2eRequest } from '../api';
-import {
-  CONSENT_PAYLOAD,
-  actionsOf,
-  ordered,
-  stateKeyOf,
-  stateOf,
-  targetProblem,
-} from '../e2eRequests';
+import type { E2eDevice } from '../api';
+import { lapsed, targetProblem } from '../e2eRequests';
+import type { ConsentRow } from '../e2eRequests';
 
 interface Props {
   server: string;
@@ -50,7 +45,7 @@ interface Props {
  */
 export function E2eRequestsPane({ server, token, network, devices, reloadKey }: Props) {
   const tr = useT();
-  const [rows, setRows] = useState<E2eRequest[] | null>(null);
+  const [rows, setRows] = useState<ConsentRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState('');
@@ -76,7 +71,9 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
   const load = useCallback(() => {
     if (network === '') return;
     void fetchRequests(server, token, network)
-      .then((answer) => setRows(answer.requests))
+      // The rows arrive ordered and read (`e2e_lines::with_consent`): `rank`, `stateKey`,
+      // `actions`, and an `expired` object on every row whose state can lapse.
+      .then((answer) => setRows(answer.requests as ConsentRow[]))
       .catch((why: unknown) => setError(String(why)));
   }, [server, token, network]);
 
@@ -104,7 +101,9 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
       );
       return;
     }
-    write(e2eRequestAsk(server, token, network, target.trim(), from, CONSENT_PAYLOAD));
+    // The payload (`{"v":2}`) is the door's default: the pane does not keep a second
+    // copy of what a consent line carries.
+    write(e2eRequestAsk(server, token, network, target.trim(), from));
     setTarget('');
   };
 
@@ -113,7 +112,12 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
   }
 
   const now = Date.now();
-  const shown = ordered(rows, now);
+  // The order is the crate's, and so is everything a row *means*: what is left here is
+  // the clock. A row that grappa stops listing once its deadline passes is hidden — the
+  // `expired` object says so — while an own asking, which never lapses, still shows.
+  const shown = rows.filter(
+    (row) => !(row.expired !== undefined && row.expired.hidden && lapsed(row, now)),
+  );
 
   return (
     <div className="e2e-requests">
@@ -160,17 +164,20 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
       ) : (
         <ul className="e2e-request-list">
           {shown.map((row) => {
-            const state = stateOf(row, now);
-            const can = actionsOf(row, now);
+            // One comparison on the reader's own clock, then two lookups: past the
+            // deadline a row reads as its `expired` object says, before it as the wire
+            // said. A row with no `expired` cannot lapse.
+            const { expired } = row;
+            const late = expired !== undefined && lapsed(row, now);
+            const state = late ? expired.state : row.state;
+            const can = late ? expired.actions : row.actions;
+            const key = late ? expired.key : row.stateKey;
             return (
               <li key={row.id} className={`e2e-request is-${state}`}>
                 <span className="e2e-request-peer">
                   {row.peer}
                   <span className="settings-note">
-                    {(() => {
-                      const key = stateKeyOf(state);
-                      return key === null ? state : tr(key);
-                    })()}
+                    {key === null ? state : tr(key as Key)}
                     {row.expires_at ? ` · ${tr('shell.e2e.request.until', { at: row.expires_at })}` : ''}
                   </span>
                 </span>
@@ -180,11 +187,7 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
                       type="button"
                       className="theme-copy"
                       disabled={busy || from === ''}
-                      onClick={() =>
-                        write(
-                          e2eRequestAccept(server, token, network, row.id, from, CONSENT_PAYLOAD),
-                        )
-                      }
+                      onClick={() => write(e2eRequestAccept(server, token, network, row.id, from))}
                     >
                       {tr('shell.e2e.request.accept')}
                     </button>
@@ -207,11 +210,7 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
                       type="button"
                       className="theme-copy"
                       disabled={busy || from === ''}
-                      onClick={() =>
-                        write(
-                          e2eRequestDismiss(server, token, network, row.id, from, CONSENT_PAYLOAD),
-                        )
-                      }
+                      onClick={() => write(e2eRequestDismiss(server, token, network, row.id, from))}
                     >
                       {tr('shell.e2e.request.cancel')}
                     </button>

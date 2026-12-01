@@ -1,44 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { hostKey, whoisHasFields, whoisHost, whoisIdentity, whoisSummary } from './whois';
+import { factsOf, hostKey, whoisSummary } from './whois';
+import type { WhoisFacts } from './whois';
 
-const bundle = {
-  user: '~alice',
-  host: 'vhost.example',
-  actually_host: 'real.example',
+/**
+ * What is left in the webview: the sentence of a card that is never opened, and
+ * the key the `hosts` map is stored under. The facts behind both are
+ * `numerics::whois_facts`, tested in the crate.
+ */
+const facts = (over: Partial<WhoisFacts> = {}): WhoisFacts => ({
+  host: 'real.example',
+  identity: 'alice!~alice@real.example',
   realname: 'Alice',
   server: 'irc.example.org',
+  idle: null,
+  away: null,
   channels: ['#a', '#b'],
-  is_operator: false,
-};
+  isOperator: false,
+  isRegistered: false,
+  usingSsl: false,
+  hasFields: true,
+  ...over,
+});
 
-describe('whois', () => {
-  it('prefers the real host, because a ban names the machine', () => {
-    expect(whoisHost(bundle)).toBe('real.example');
-    expect(whoisHost({ host: 'vhost.example' })).toBe('vhost.example');
-    expect(whoisHost({})).toBe(null);
-  });
-
-  it('builds nick!user@host when it has both halves', () => {
-    expect(whoisIdentity('alice', bundle)).toBe('alice!~alice@real.example');
-    expect(whoisIdentity('alice', { user: '~alice' })).toBe('alice');
-  });
-
-  it('tells an empty answer from a real one', () => {
-    // bahamut answers 401 + 318 for a nick nobody holds: every field null.
-    expect(whoisHasFields({ user: null, host: null, is_operator: false })).toBe(false);
-    expect(whoisHasFields({ host: 'h' })).toBe(true);
-    expect(whoisHasFields({ is_operator: true })).toBe(true);
-  });
-
+describe('whoisSummary', () => {
   it('summarises in one line, with the channels it knows', () => {
-    const line = whoisSummary('alice', bundle);
+    const line = whoisSummary('alice', { facts: facts() });
     expect(line).toContain('alice!~alice@real.example');
     expect(line).toContain('(Alice)');
     expect(line).toContain('su irc.example.org');
     expect(line).toContain('#a #b');
-    expect(whoisSummary('ghost', {})).toContain('ghost');
   });
 
+  it('says an absent person instead of drawing an empty card', () => {
+    // bahamut answers 401 + 318 for a nick nobody holds: every field null.
+    expect(whoisSummary('ghost', { facts: facts({ hasFields: false, host: null, realname: null, server: null, channels: [] }) })).toContain(
+      'ghost',
+    );
+    // And a bundle the session never read is the same answer, not a guess.
+    expect(factsOf({ host: 'vhost.example' }).hasFields).toBe(false);
+    expect(whoisSummary('ghost', {})).toContain('ghost');
+  });
+});
+
+describe('hostKey', () => {
   it('keys a host by network and nick, case-insensitively', () => {
     expect(hostKey('azzurra', 'Alice')).toBe('azzurra/alice');
     expect(hostKey('azzurra', 'alice')).toBe(hostKey('libera', 'alice').replace('libera', 'azzurra'));

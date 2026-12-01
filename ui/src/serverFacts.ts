@@ -12,8 +12,15 @@
  * client does not load it, and a number nobody can act on is a number to show
  * and nothing more.
  *
+ * The narrowing itself is `tazzina_core::digest::facts_of`'s: the session reads
+ * the same block for the push it relays, and a second reading in the browser is
+ * how two answers about one server start to disagree. A REST answer arrives with
+ * the reading under `facts` (`numerics::with_server_facts`); the push arrives
+ * already in that shape.
+ *
  * Every field is optional on the wire, so every field is optional here: an
- * absent key is a fact the server did not give, never a zero.
+ * absent key is a fact the server did not give, never a zero. The two formatters
+ * below are copy — `10 MB`, `2 min` — and stay where the words are.
  */
 
 export interface UploadCaps {
@@ -41,48 +48,25 @@ export interface Bundle {
   version: string;
 }
 
-function countOf(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+/** The answer of `GET /api/server-settings`, as the seam dresses it. */
+interface DeliveredFacts {
+  facts?: ServerFacts | null;
 }
 
-function objectOf(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
-}
+const NOTHING: ServerFacts = { autoAwayDefault: null, upload: null, hosts: [] };
 
-/** The operator's block, whatever arrived — a REST read or a push payload. */
+/**
+ * The operator's block, whatever arrived — a REST read or a push payload.
+ *
+ * A delivery that carries no reading is an empty answer, not a reason to read the
+ * wire block a second time: «the server did not say» is a legitimate state and a
+ * guessed ceiling is not.
+ */
 export function factsOf(value: unknown): ServerFacts {
-  const block = objectOf(value);
-  if (block === null) return { autoAwayDefault: null, upload: null, hosts: [] };
-  const away = objectOf(block.auto_away);
-  const upload = objectOf(block.upload);
-  return {
-    autoAwayDefault: countOf(away?.default_debounce_seconds),
-    upload:
-      upload === null
-        ? null
-        : {
-            image: countOf(upload.image_per_file_cap_bytes),
-            document: countOf(upload.document_per_file_cap_bytes),
-            audio: countOf(upload.audio_per_file_cap_bytes),
-            video: countOf(upload.video_per_file_cap_bytes),
-            videoSeconds: countOf(upload.video_max_duration_seconds),
-            global: countOf(upload.global_cap_bytes),
-            perUser: countOf(upload.per_user_cap_bytes),
-          },
-    hosts: Array.isArray(block.http_host_aliases)
-      ? block.http_host_aliases.filter((host): host is string => typeof host === 'string')
-      : [],
-  };
-}
-
-/** `bundle_hash`, or null when the frame names no hash and no version. */
-export function bundleOf(value: unknown): Bundle | null {
-  const block = objectOf(value);
-  if (block === null) return null;
-  const hash = typeof block.hash === 'string' ? block.hash : '';
-  const version = typeof block.version === 'string' ? block.version : '';
-  if (hash === '' && version === '') return null;
-  return { hash, version };
+  if (value === null || typeof value !== 'object') return { ...NOTHING };
+  const delivered = (value as DeliveredFacts).facts;
+  if (delivered === null || typeof delivered !== 'object') return { ...NOTHING };
+  return delivered;
 }
 
 /**

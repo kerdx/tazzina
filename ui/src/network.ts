@@ -8,6 +8,27 @@ import type { Credential, NetworkRow } from './api';
  * a change object that carries a field the reader never touched erases it (the
  * wire reads `""` as «clear»), and folding the answer back in wrong makes the
  * form disagree with the server until the next `/boot`.
+ *
+ * ## Why this one stays in the webview
+ *
+ * The other readers of a server answer moved to
+ * `crates/tazzina-doors/src/numerics.rs`; this one cannot, and the reasons are
+ * worth writing down before someone tries again.
+ *
+ * - `draftOf` and `knownState` project a row into **the form the reader is
+ *   typing in**, and their failure mode is not a missing label. A version of them
+ *   that read a decoration the seam had not written would open every box blank,
+ *   and `identityChange(row, blankDraft)` then sends `""` for every field — the
+ *   wire's «erase it». The seam's failure mode here is data loss, which no other
+ *   reader in this crate has.
+ * - `identityChange` and `profileChange` diff those boxes against the stored row.
+ *   A diff needs a call per save, and a call needs a door: `api.ts` is not this
+ *   lot's, and a new IPC verb per question is the duplication this crate exists
+ *   to end.
+ * - `mergeCredential` and `applyKeepNick` fold an answer onto **the rows the pane
+ *   holds**. Rust never sees those rows — the same wall `roster.rs` hit with the
+ *   viewer's own rank, answered there by letting the policy travel and the
+ *   arithmetic stay where the data is.
  */
 export type NetworkField =
   | 'nick'

@@ -1,13 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import type { GrappaWindow } from '../types';
-import { umodeChange, umodeRowsOf } from '../umodes';
+import { umodeRowsOf } from '../umodes';
 import { CloseIcon } from './Icons';
 
 interface Props {
   window: GrappaWindow;
-  /** Send the computed line: `/umode +i-t`, one verb, the caller's door. */
-  onApply: (modes: string) => void;
+  /**
+   * Where the reader left the switches, one entry per row.
+   *
+   * The line it becomes — `+i-t`, one set, never two verbs — is the session's:
+   * `tazzina_doors::compose::umode_change`. A dialog nobody touched has nothing to
+   * send, and that answer is the door's too.
+   */
+  onApply: (wanted: Record<string, boolean>) => void;
   onClose: () => void;
 }
 
@@ -22,15 +28,14 @@ interface Props {
  *
  * The state is `umode_changed`, which is what the server pushed when the mode
  * moved (including a move made from another device). The switches arrive with the
- * window, already resolved (`crates/tazzina-doors/src/roster.rs`, `umode_rows`);
- * the line is computed here from the difference (`umodes.ts`), because the one
- * fact the socket cannot see is a switch the reader moved and has not sent: an
- * untouched switch never travels.
+ * window, already resolved (`crates/tazzina-doors/src/roster.rs`, `umode_rows`), and
+ * the position travels up as the reader leaves it: the one fact the socket cannot
+ * see is a switch they moved and have not sent, so the difference — and the
+ * `+i-t` line it becomes — is `crates/tazzina-doors/src/compose.rs`.
  */
 export function UmodeDialog({ window, onApply, onClose }: Props) {
   const tr = useT();
   const supported = window.supportedUmodes;
-  const current = window.umodes;
   const rows = umodeRowsOf(window);
   const [wanted, setWanted] = useState<Record<string, boolean>>({});
 
@@ -50,7 +55,8 @@ export function UmodeDialog({ window, onApply, onClose }: Props) {
   const position = Object.fromEntries(
     rows.map((row) => [row.letter, wanted[row.letter] ?? row.on]),
   ) as Record<string, boolean>;
-  const change = umodeChange(current, position);
+  // The one diff left on this side: a dialog nobody touched has nothing to send.
+  const touched = Object.keys(wanted).length > 0;
 
   return (
     <div className="settings-backdrop" role="presentation" onClick={onClose}>
@@ -109,15 +115,13 @@ export function UmodeDialog({ window, onApply, onClose }: Props) {
                 <button
                   type="button"
                   className="perform-save"
-                  disabled={change === null}
+                  disabled={!touched}
                   onClick={() => {
-                    if (change !== null) onApply(change);
+                    if (touched) onApply(position);
                     onClose();
                   }}
                 >
-                  {change === null
-                    ? tr('shell.umodeNothingToDo')
-                    : tr('shell.umodeApply', { modes: change })}
+                  {touched ? tr('shell.umodeApply') : tr('shell.umodeNothingToDo')}
                 </button>
               </div>
             </>

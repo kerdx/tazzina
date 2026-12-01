@@ -31,18 +31,19 @@ import {
   e2eEngine,
   slashCommands as fetchSlashCommands,
   slashParse,
+  compose,
 } from './api';
 import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
 import type { WatchState } from './watch';
-import { NO_OFFERS, foldDcc } from './dcc';
+import { NO_OFFERS } from './dcc';
 import { avatarKey, dataUrlOf } from './avatars';
 import { applyDisplayPrefs, DEFAULT_DISPLAY_PREFS, setLivePrefs } from './displayPrefs';
 import { applyServerTheme, variablesOf } from './serverTheme';
 import type { DisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
-import { linesOf, notesOf, profileOf, windowIdOf } from './e2eLines';
+
 import { storage } from './storage';
 import type { E2eLine } from './e2eLines';
 import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
@@ -84,7 +85,7 @@ import { DISPLAY_KEY, applyScales, neighbourOf, readDisplay, serialiseDisplay } 
 import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
 import type { Locale } from './i18n';
 import type { Display } from './settings';
-import { expandLine } from './alias';
+
 import type { AliasTable } from './alias';
 import { withText } from './slash';
 import { notificationOf, shouldNotify } from './notify';
@@ -379,6 +380,14 @@ export function App() {
    * device would be a button whose answer is `404 not_held`.
    */
   const [offers, setOffers] = useState<DccState>(NO_OFFERS);
+  /**
+   * The offers as the door last answered them, and the queue that keeps two folds
+   * in the order the frames arrived: the fold is Rust's (`compose.rs::fold_dcc`),
+   * so it is a round trip, and an answer applied out of order would draw a banner
+   * whose decision has already happened.
+   */
+  const offersRef = useRef<DccState>(NO_OFFERS);
+  const dccChain = useRef<Promise<void>>(Promise.resolve());
   /**
    * The nick we are, for the callbacks that build a row.
    *
@@ -843,7 +852,7 @@ export function App() {
    * what draws the lock and the «cifrata» in the subtitle.
    */
   const landE2e = useCallback((line: E2eLine) => {
-    const id = windowIdOf(line);
+    const id = line.window;
     const networkId = latest.current.windows.find(
       (window) => window.network === line.network,
     )?.networkId;
@@ -1061,7 +1070,18 @@ export function App() {
             resyncSoon();
           }
           if (applied.watch) setWatch((current) => foldWatch(current, applied.watch ?? {}));
-          if (applied.dcc) setOffers((current) => foldDcc(current, applied.dcc ?? {}));
+          if (applied.dcc) {
+            const payload = applied.dcc ?? {};
+            dccChain.current = dccChain.current
+              .then(() => compose<DccState>('dccFold', { state: offersRef.current, payload }))
+              .then((next) => {
+                offersRef.current = next;
+                setOffers(next);
+              })
+              .catch(() => {
+                /* an offer that could not be folded leaves the banner where it was */
+              });
+          }
           // A topic the wire just named is the only moment it is known: this is
           // where it gets kept for the next reload.
           rememberTopics(sessionServer, applied.windows);
@@ -1186,12 +1206,12 @@ export function App() {
               sessionServer,
               sessionToken,
               network,
-              profileOf(sessionServer, sessionUser, network),
+              sessionUser ?? undefined,
               [frame],
             )
               .then((pass) => {
-                for (const line of linesOf(pass.effects)) landE2e(line);
-                for (const note of notesOf(pass.effects)) {
+                for (const line of pass.lines) landE2e(line);
+                for (const note of pass.notes) {
                   const at = latest.current.windows.find(
                     (window) => window.network === network && window.name === SERVER_WINDOW,
                   );
@@ -1828,7 +1848,10 @@ export function App() {
       // An alias is expanded before the parser sees the line: the parser's words
       // are the wire's verbs, and an invented one is not among them. A cycle is
       // said here rather than expanded into something nobody asked for.
-      const expanded = expandLine(body, aliases);
+      const expanded = await compose<{ line: string; error?: string }>('alias', {
+        line: body,
+        aliases,
+      });
       if (expanded.error) {
         say(window, expanded.error);
         return;

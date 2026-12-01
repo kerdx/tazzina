@@ -638,6 +638,7 @@ async fn main() -> Result<()> {
         .route("/dev/prefs", post(prefs))
         .route("/dev/local_prefs", post(local_prefs))
         .route("/dev/slash", post(slash))
+        .route("/dev/compose", post(compose))
         .route("/dev/credentials", post(credentials))
         .route("/dev/dcc", post(dcc))
         .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
@@ -1007,6 +1008,14 @@ async fn e2e(Json(args): Json<E2eArgs>) -> Result<Json<Value>, Failure> {
 
 
 
+/// The door is `tazzina_doors::compose`; this is the route and its body parser.
+async fn compose(Json(args): Json<SlashArgs>) -> Result<Json<Value>, Failure> {
+    let answer = tazzina_doors::compose(&args.kind, args.args.unwrap_or(Value::Null))
+        .await
+        .map_err(Failure::from)?;
+    Ok(Json(answer))
+}
+
 /// The door is `tazzina_doors::slash`; this is the route and its body parser.
 async fn slash(Json(args): Json<SlashArgs>) -> Result<Json<Value>, Failure> {
     let answer = tazzina_doors::slash(&args.kind, args.args.unwrap_or(Value::Null))
@@ -1047,7 +1056,7 @@ async fn e2e_engine(Json(args): Json<E2eEngineArgs>) -> Result<Json<Value>, Fail
         &args.server,
         &args.token,
         &args.network,
-        &args.profile,
+        args.account.as_deref(),
         args.frames,
     )
     .await
@@ -1060,8 +1069,8 @@ struct E2eEngineArgs {
     server: String,
     token: String,
     network: String,
-    /// The profile an identity lives under: a server, an account and a network.
-    profile: String,
+    /// The account the ratchet lives under; the profile string is the crate's.
+    account: Option<String>,
     /// The `e2e_message` frames that arrived, as the push carries them.
     #[serde(default)]
     frames: Vec<Value>,
