@@ -93,6 +93,16 @@ export const it = {
   'list.more.refreshMembers': 'Ricarica i membri',
   'list.more.names': "Chi c'è (nomi e gradi)",
   'list.namesTitle': 'Nomi di {name} · {n}',
+  'list.whoTitle': 'WHO {target} · {n}',
+  'list.whoEmpty': '{target}: nessuno corrisponde',
+  'list.who.nick': 'Nick',
+  'list.who.identity': 'Utente@host',
+  'list.who.server': 'Server',
+  'list.who.realname': 'Nome reale',
+  'list.who.channel': 'Canale',
+  'list.whoSort': 'Ordina per {column}',
+  'list.whoNote':
+    'Risposta effimera: il server non la conserva, e chiudendo la tabella resta solo quello che è già nella finestra.',
   'list.namesAsk': 'Chiedi al server',
   'list.namesAsk.note':
     'Il server risponde con la lista che ha: sostituisce quella di questa finestra, non la integra.',
@@ -234,6 +244,16 @@ export const en: Record<keyof typeof it, string> = {
   'list.more.refreshMembers': 'Reload members',
   'list.more.names': 'Who is here (nicks and ranks)',
   'list.namesTitle': 'Nicks of {name} · {n}',
+  'list.whoTitle': 'WHO {target} · {n}',
+  'list.whoEmpty': '{target}: nobody matches',
+  'list.who.nick': 'Nick',
+  'list.who.identity': 'User@host',
+  'list.who.server': 'Server',
+  'list.who.realname': 'Real name',
+  'list.who.channel': 'Channel',
+  'list.whoSort': 'Sort by {column}',
+  'list.whoNote':
+    'An ephemeral answer: the server keeps none of it, so closing the table leaves only what the window already shows.',
   'list.namesAsk': 'Ask the server',
   'list.namesAsk.note':
     'The server answers with the list it holds: it replaces this window’s, it does not merge into it.',

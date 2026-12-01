@@ -260,6 +260,17 @@ export function App() {
   /** The window the last verb was asked from, for a reply that names none. */
   const lastVerb = useRef<GrappaWindow | null>(null);
   /**
+   * The last `/who` answer, kept until it is closed.
+   *
+   * `who_reply` is an ephemeral frame: the server keeps nothing, and the table
+   * is the whole of it. The rows still land in the thread where the question was
+   * asked; this is the same roster with the columns a `/who` actually has.
+   */
+  const [whoAnswer, setWhoAnswer] = useState<{
+    target: string;
+    users: Record<string, unknown>[];
+  } | null>(null);
+  /**
    * The host of every nick a WHOIS has answered for, keyed `network/nick`.
    * A ban mask needs it, and a member list never carries it: `banhost` and
    * `kickban` are grey until this map knows the machine.
@@ -1097,6 +1108,9 @@ export function App() {
                       ),
                     );
               setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
+              // …and the same answer as a table, which is the shape it has:
+              // columns, sortable, and closed once it has been read.
+              setWhoAnswer({ target, users });
             }
           }
           if (applied.lusers) {
@@ -1975,6 +1989,8 @@ export function App() {
       theme={theme}
       onTheme={setTheme}
       hosts={hosts}
+      who={whoAnswer}
+      onWhoClose={() => setWhoAnswer(null)}
       locale={locale}
       onLocale={setLocaleState}
       badge={badge}

@@ -17,6 +17,7 @@ import type { Locale } from '../i18n';
 import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
 import { SettingsSheet } from './SettingsSheet';
+import { WhoDialog } from './WhoDialog';
 import { TopBar } from './TopBar';
 import type { Display } from '../settings';
 import { channelTarget, sameChannel } from '../channels';
@@ -51,6 +52,9 @@ interface Props {
   badge: number;
   /** Hosts learned from a WHOIS, keyed `network/nick`: a ban mask needs one. */
   hosts: Record<string, string>;
+  /** The last `/who` answer: an ephemeral roster, drawn as a table until closed. */
+  who?: { target: string; users: Record<string, unknown>[] } | null;
+  onWhoClose?: () => void;
   /** The list's order and shape, chosen in the settings panel. */
   display: Display;
   onDisplay: (display: Display) => void;
@@ -160,6 +164,8 @@ export function Chat({
   badge,
   display,
   hosts,
+  who = null,
+  onWhoClose,
   onDisplay,
   locale,
   onLocale,
@@ -498,6 +504,10 @@ export function Chat({
             setJoining(channelAt.name);
           }}
         />
+      )}
+
+      {who !== null && onWhoClose && (
+        <WhoDialog target={who.target} users={who.users} onClose={onWhoClose} />
       )}
 
       {settingsOpen && (

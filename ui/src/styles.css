@@ -1369,7 +1369,7 @@ kbd {
 }
 
 .member-watch {
-  font-size: var(--font-10);
+  font-size: var(--font-11);
   color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -4228,4 +4228,88 @@ kbd {
   display: flex;
   flex: none;
   gap: var(--space-2);
+}
+
+/* ------------------------------------------------------------- tabella WHO */
+
+/* The `/who` answer is a set with columns, so it is drawn as one.
+ *
+ * `who_reply` is ephemeral — the server keeps nothing — so the table *is* the
+ * answer, and it has to survive being scanned: the header stays while the body
+ * scrolls, because «which server is that nick on» is a question you answer by
+ * looking up a column, and a header that scrolled away would make you count. */
+
+.who-table-wrap {
+  overflow: auto;
+  max-height: 60vh;
+  border: 1px solid var(--divider-strong);
+  border-radius: var(--radius-md);
+}
+
+.who-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--font-12);
+}
+
+.who-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  text-align: left;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--divider-strong);
+  padding: 0;
+  white-space: nowrap;
+}
+
+.who-sort {
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 600;
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.who-sort:hover {
+  color: var(--text-primary);
+}
+
+.who-arrow {
+  font-size: var(--font-11);
+  color: var(--accent-line);
+}
+
+.who-table td {
+  border-bottom: 1px solid var(--divider);
+  color: var(--text-secondary);
+  padding: var(--space-1) var(--space-2);
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.who-table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.who-table .who-nick {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.who-modes {
+  margin-left: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--font-11);
 }
