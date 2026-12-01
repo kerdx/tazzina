@@ -13,7 +13,7 @@
 //! from the TypeScript fold: a frame this function does not know comes back untouched,
 //! which is safe for a kind that changes nothing and a lie for one that does.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::digest;
 use crate::isupport;
@@ -21,7 +21,7 @@ use crate::isupport::ranks_of;
 use crate::mode::ModeState;
 use crate::window::{
     Applied, ArchiveChanged, KeepNick, Message, MessageEvent, NetworkState, Progress, Severity,
-    Window, WindowState,
+    Window, WindowKind, WindowState,
 };
 
 /// The window a network talks to itself in — the channel topic the shells join as
@@ -377,6 +377,281 @@ pub fn apply_as(
                 ..window.clone()
             })
         }
+        // A network's own news: frames that are not a conversation but a fact about
+        // one, and that land in `$server` where a connection's own words already go.
+        // The row carries the event and the server's tokens; the sentence is the
+        // renderer's, in the reader's language.
+        "peer_away" => {
+            // A bare 301 for a peer we messaged, once, and no «back» on the wire (§9a).
+            // So it is one row in the conversation it concerns: a banner that never
+            // clears would claim more than the wire can retract.
+            let peer = text(payload, "peer").unwrap_or_default();
+            let message = text(payload, "message").unwrap_or_default();
+            if peer.is_empty() || message.is_empty() {
+                return Applied::untouched(windows);
+            }
+            // The DM it is about, else the network's own window.
+            let folded = peer.to_lowercase();
+            let target = network.and_then(|slug| {
+                windows
+                    .iter()
+                    .find(|window| {
+                        window.network == slug
+                            && window.kind == WindowKind::Dm
+                            && window.name.to_lowercase() == folded
+                    })
+                    .or_else(|| {
+                        windows
+                            .iter()
+                            .find(|window| window.network == slug && window.name == SERVER_WINDOW)
+                    })
+            });
+            match target {
+                Some(window) => {
+                    let row = event_row(
+                        &window.id,
+                        "peer_away",
+                        json!({ "peer": peer, "message": message }),
+                    );
+                    Applied {
+                        rows: Some(vec![row]),
+                        ..Applied::untouched(windows)
+                    }
+                }
+                None => Applied::untouched(windows),
+            }
+        }
+        "away_confirmed" => {
+            // `{network (slug), state: present|away}`, and no reason: the reason is what
+            // the client sent, so the row says which side of the line the session is on.
+            let state = text(payload, "state").unwrap_or_default();
+            if state != "present" && state != "away" {
+                return Applied::untouched(windows);
+            }
+            server_event(windows, network, "away", json!({ "state": state }))
+        }
+        "e2e_send_dropped" => {
+            // The only word a reader ever gets about a message the server accepted and
+            // then lost: `202` means accepted, not delivered (§4f).
+            let Some(dropped) = digest::dropped_of(payload) else {
+                return Applied::untouched(windows);
+            };
+            server_event(
+                windows,
+                Some(dropped.network.as_str()),
+                "e2e_dropped",
+                json!({ "target": dropped.target, "msgid": dropped.msgid, "reason": dropped.reason }),
+            )
+        }
+        "recover_progress" | "recover_result" => {
+            // Ghost recovery (#581): the verb acks at once and the sequence arrives as
+            // rows — one per step, then one terminal outcome. A name this build does not
+            // know is not drawn: the steps are the server's, and inventing a sixth would
+            // be drawing a sequence the client cannot know.
+            let step = text(payload, "step").unwrap_or_default();
+            let status = text(payload, "status").unwrap_or_default();
+            let outcome = text(payload, "outcome").unwrap_or_default();
+            let reason = text(payload, "reason");
+            let event = if kind == "recover_progress" {
+                let known =
+                    ["identify", "register", "nick", "recover", "release"].contains(&step.as_str());
+                let stated = ["running", "ok", "failed"].contains(&status.as_str());
+                if !known || !stated {
+                    return Applied::untouched(windows);
+                }
+                json!({ "step": step, "status": status, "reason": reason })
+            } else {
+                if outcome != "succeeded" && outcome != "failed" {
+                    return Applied::untouched(windows);
+                }
+                json!({ "outcome": outcome, "reason": reason })
+            };
+            server_event(
+                windows,
+                network,
+                if kind == "recover_progress" {
+                    "recover_progress"
+                } else {
+                    "recover_result"
+                },
+                event,
+            )
+        }
+        "mentions_bundle" => {
+            // What arrived while you were away, per network, as one flat list: each row
+            // names its own window, and muted conversations are already dropped
+            // upstream. It lands in `$server`, where a network's own news already goes.
+            let list = payload
+                .get("messages")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut rows = Vec::new();
+            let Some(window) = server_of(&windows, network) else {
+                return Applied::untouched(windows);
+            };
+            rows.push(event_row(
+                &window.id,
+                "mentions_head",
+                json!({
+                    "count": list.len(),
+                    "away_started_at": text(payload, "away_started_at"),
+                    "away_ended_at": text(payload, "away_ended_at"),
+                }),
+            ));
+            for entry in &list {
+                let where_ = entry
+                    .get("dm_with")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| {
+                        entry.get("channel").map(|channel| match channel {
+                            Value::String(text) => text.clone(),
+                            other => other.to_string(),
+                        })
+                    })
+                    .unwrap_or_default();
+                let sender = entry.get("sender").and_then(Value::as_str).unwrap_or("");
+                // A row with no window and no sender is not one a reader can act on.
+                if where_.is_empty() || sender.is_empty() {
+                    continue;
+                }
+                rows.push(event_row(
+                    &window.id,
+                    "mentions_row",
+                    json!({
+                        "where": where_,
+                        "sender": sender,
+                        "body": entry.get("body").and_then(Value::as_str),
+                        "server_time": entry.get("server_time"),
+                    }),
+                ));
+            }
+            if payload.get("truncated").and_then(Value::as_bool) == Some(true) {
+                // A cap the server hit is a fact the reader needs: «that is all» and
+                // «that is all I looked at» are different sentences.
+                rows.push(event_row(&window.id, "mentions_truncated", json!({})));
+            }
+            Applied {
+                rows: Some(rows),
+                ..Applied::untouched(windows)
+            }
+        }
+        "links_bundle" => {
+            // The network's mesh: a topology is a set of nodes, so it is one row per
+            // server, in the order the ircd sent them. A restricted network answers an
+            // empty bundle — hiding the topology is a legitimate answer — so the empty
+            // case has to say something rather than leave the window silent.
+            let entries = objects(payload, "entries");
+            let mask = text(payload, "mask").filter(|mask| !mask.is_empty());
+            let Some(window) = server_of(&windows, network) else {
+                return Applied::untouched(windows);
+            };
+            let mut rows = vec![event_row(
+                &window.id,
+                "links_head",
+                json!({ "count": entries.len(), "mask": mask }),
+            )];
+            if entries.is_empty() {
+                rows.push(event_row(&window.id, "links_empty", json!({})));
+            } else {
+                for entry in &entries {
+                    rows.push(event_row(
+                        &window.id,
+                        "links_row",
+                        json!({
+                            "server": entry.get("server").and_then(Value::as_str),
+                            "linked_to": entry.get("linked_to").and_then(Value::as_str),
+                            "hopcount": entry.get("hopcount").and_then(Value::as_i64),
+                            "description": entry.get("description").and_then(Value::as_str),
+                        }),
+                    ));
+                }
+            }
+            Applied {
+                rows: Some(rows),
+                ..Applied::untouched(windows)
+            }
+        }
+        "server_reply" => {
+            // A `/info`, `/version`, `/motd` or `/admin` answer: the lines are the
+            // server's own text in wire order, never re-flowed here, because a MOTD's
+            // shapes are the network's and not ours.
+            let source = text(payload, "source").unwrap_or_default();
+            let lines: Vec<&str> = payload
+                .get("lines")
+                .and_then(Value::as_array)
+                .map(|lines| lines.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            if source.is_empty() || lines.is_empty() {
+                return Applied::untouched(windows);
+            }
+            let Some(window) = server_of(&windows, network) else {
+                return Applied::untouched(windows);
+            };
+            let mut rows = vec![event_row(
+                &window.id,
+                "server_reply",
+                json!({ "source": source.to_uppercase() }),
+            )];
+            for line in lines {
+                // No event: the words *are* the row.
+                rows.push(Message {
+                    body: line.to_string(),
+                    ..event_row(&window.id, "", json!({}))
+                });
+            }
+            Applied {
+                rows: Some(rows),
+                ..Applied::untouched(windows)
+            }
+        }
+        "umode_changed" | "supported_umodes_changed" => {
+            // Our own modes, per network, on the user topic: `umode_changed` is what is
+            // set now, `supported_umodes_changed` what the network would accept. The
+            // event names the network by **id**, so `/boot`'s pairs turn it into a slug.
+            let modes: Vec<String> = payload
+                .get("modes")
+                .and_then(Value::as_array)
+                .map(|modes| {
+                    modes
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let Some(window) = server_of(&windows, network) else {
+                return Applied::untouched(windows);
+            };
+            let supported = kind == "supported_umodes_changed";
+            let target = window.id.clone();
+            let next: Vec<Window> = windows
+                .iter()
+                .map(|candidate| {
+                    if candidate.id != target {
+                        return candidate.clone();
+                    }
+                    let mut candidate = candidate.clone();
+                    // Both land on the window, because the umode dialog needs both: the
+                    // supported list to know which switches exist, this one which are on.
+                    if supported {
+                        candidate.supported_umodes = Some(modes.clone());
+                    } else {
+                        candidate.umodes = Some(modes.clone());
+                    }
+                    candidate
+                })
+                .collect();
+            let row = event_row(&target, "umode", json!({ "modes": modes }));
+            Applied {
+                windows: next,
+                row: Some(row),
+                changed: !supported,
+                ..Applied::untouched(windows)
+            }
+        }
+
         // The digest kinds: a frame that names something instead of changing a window.
         // The reading rules live in `digest.rs`; here is only the decision of what a
         // frame is, and the frames that are there and wrong come back untouched.
@@ -1006,6 +1281,59 @@ fn objects(payload: &Value, key: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// The `$server` window of a network: where a connection's own news lands.
+fn server_of<'a>(windows: &'a [Window], network: Option<&str>) -> Option<&'a Window> {
+    let slug = network?;
+    windows
+        .iter()
+        .find(|window| window.network == slug && window.name == SERVER_WINDOW)
+}
+
+/// One row that carries an event and no words.
+///
+/// The id is not a wire id and must not pretend to be one: these rows are drawn once,
+/// from a frame, and nothing ever answers them (`local-` is the prefix `live.ts` used).
+fn event_row(window_id: &str, kind: &str, meta: Value) -> Message {
+    Message {
+        id: if kind.is_empty() {
+            String::new()
+        } else {
+            format!("local-{kind}-{window_id}")
+        },
+        window_id: window_id.to_string(),
+        author: String::new(),
+        // The clock is the renderer's: this is data, not the reader's time.
+        time: String::new(),
+        at: None,
+        body: String::new(),
+        own: None,
+        kind: Some("system".into()),
+        e2e: None,
+        mention: None,
+        wire: None,
+        event: (!kind.is_empty()).then(|| MessageEvent {
+            kind: kind.to_string(),
+            sender: String::new(),
+            meta: Some(meta),
+        }),
+    }
+}
+
+/// One event row in a network's `$server`, or untouched when the network has no
+/// `$server` window open — a row with no home is not drawn anywhere.
+fn server_event(windows: Vec<Window>, network: Option<&str>, kind: &str, meta: Value) -> Applied {
+    match server_of(&windows, network) {
+        Some(window) => {
+            let row = event_row(&window.id, kind, meta);
+            Applied {
+                rows: Some(vec![row]),
+                ..Applied::untouched(windows)
+            }
+        }
+        None => Applied::untouched(windows),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1469,6 +1797,199 @@ mod tests {
         assert_eq!(window.unread, 0);
         assert!(!window.mention);
         assert_eq!(window.severity, Some(Severity::None));
+    }
+
+    /// The windows a network's own news lands in: a channel, a DM, and `$server`.
+    fn talking() -> Vec<Window> {
+        let mut channel = Window::blank("azzurra", "#tazzina");
+        channel.network_id = Some(7);
+        let dm = Window::blank("azzurra", "pluto");
+        let server = Window::blank("azzurra", SERVER_WINDOW);
+        vec![channel, dm, server]
+    }
+
+    #[test]
+    fn a_peer_away_lands_in_the_conversation_it_concerns() {
+        let payload = json!({ "kind": "peer_away", "network": "azzurra",
+                              "peer": "Pluto", "message": "torno dopo" });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let rows = applied.rows.expect("a row");
+        assert_eq!(rows.len(), 1);
+        // The DM is spelled `pluto` and the 301 spells the peer `Pluto`: folding one
+        // side only would put the answer in the network's window instead of the thread.
+        assert_eq!(rows[0].window_id, "azzurra/pluto");
+        let event = rows[0].event.clone().expect("an event");
+        assert_eq!(event.kind, "peer_away");
+        assert_eq!(event.meta.expect("meta")["message"], "torno dopo");
+    }
+
+    #[test]
+    fn a_peer_away_with_nowhere_to_go_and_no_words_is_not_a_row() {
+        let no_dm = json!({ "kind": "peer_away", "network": "altra", "peer": "pluto",
+                            "message": "torno" });
+        assert!(apply("grappa:user:altra", &no_dm, talking()).rows.is_none());
+        let no_words = json!({ "kind": "peer_away", "network": "azzurra", "peer": "pluto" });
+        assert!(apply("grappa:user:azzurra", &no_words, talking())
+            .rows
+            .is_none());
+    }
+
+    #[test]
+    fn an_answered_away_says_which_side_of_the_line_we_are_on_and_nothing_else() {
+        let payload = json!({ "kind": "away_confirmed", "network": "azzurra", "state": "away" });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let rows = applied.rows.expect("a row");
+        assert_eq!(rows[0].window_id, "azzurra/$server");
+        assert_eq!(rows[0].event.clone().expect("an event").kind, "away");
+        // A word this build does not know is a server it does not know.
+        let strange = json!({ "kind": "away_confirmed", "network": "azzurra", "state": "busy" });
+        assert!(apply("grappa:user:azzurra", &strange, talking())
+            .rows
+            .is_none());
+    }
+
+    #[test]
+    fn a_dropped_send_is_the_one_row_a_reader_gets_about_that_message() {
+        let payload = json!({ "kind": "e2e_send_dropped", "network": "azzurra",
+                              "target": "pluto", "msgid": "m-2", "reason": "late" });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let rows = applied.rows.expect("a row");
+        let event = rows[0].event.clone().expect("an event");
+        assert_eq!(event.kind, "e2e_dropped");
+        // The token travels as the server spelled it: the sentence is the renderer's.
+        assert_eq!(event.meta.expect("meta")["reason"], "late");
+    }
+
+    #[test]
+    fn a_recovery_step_this_build_cannot_read_is_not_drawn() {
+        let ok = json!({ "kind": "recover_progress", "network": "azzurra",
+                         "step": "identify", "status": "ok", "reason": null });
+        let applied = apply("grappa:user:azzurra", &ok, talking());
+        assert_eq!(
+            applied.rows.expect("a row")[0]
+                .event
+                .clone()
+                .expect("event")
+                .kind,
+            "recover_progress"
+        );
+        // The steps are the server's: inventing a sixth would be drawing a sequence
+        // this client cannot know.
+        let unknown = json!({ "kind": "recover_progress", "network": "azzurra",
+                              "step": "teleport", "status": "ok" });
+        assert!(apply("grappa:user:azzurra", &unknown, talking())
+            .rows
+            .is_none());
+        let done = json!({ "kind": "recover_result", "network": "azzurra",
+                           "outcome": "failed", "reason": "nick_unavailable" });
+        let applied = apply("grappa:user:azzurra", &done, talking());
+        assert_eq!(
+            applied.rows.expect("a row")[0]
+                .event
+                .clone()
+                .expect("event")
+                .kind,
+            "recover_result"
+        );
+    }
+
+    #[test]
+    fn what_arrived_while_we_were_away_is_a_heading_a_list_and_a_truthful_cap() {
+        let payload = json!({
+            "kind": "mentions_bundle", "network": "azzurra",
+            "away_started_at": "2024-01-01T10:00:00Z", "away_ended_at": "2024-01-01T11:00:00Z",
+            "truncated": true,
+            "messages": [
+                { "id": 1, "channel": "#tazzina", "sender": "vjt", "body": "ehi", "server_time": 1 },
+                { "id": 2, "dm_with": "pluto", "sender": "pluto", "body": "", "server_time": 2 },
+                { "id": 3, "channel": "#tazzina", "body": "senza mittente" },
+            ],
+        });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let rows = applied.rows.expect("rows");
+        // head + two readable rows + the cap; the entry with no sender is not one a
+        // reader can act on.
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].event.clone().expect("event").kind, "mentions_head");
+        assert_eq!(
+            rows[1].event.clone().expect("event").meta.expect("meta")["where"],
+            "#tazzina"
+        );
+        assert_eq!(
+            rows[2].event.clone().expect("event").meta.expect("meta")["where"],
+            "pluto"
+        );
+        assert_eq!(
+            rows[3].event.clone().expect("event").kind,
+            "mentions_truncated"
+        );
+    }
+
+    #[test]
+    fn an_empty_topology_says_so_instead_of_leaving_the_window_silent() {
+        let empty = json!({ "kind": "links_bundle", "network": "azzurra", "entries": [] });
+        let applied = apply("grappa:user:azzurra", &empty, talking());
+        let rows = applied.rows.expect("rows");
+        // A restricted network answers an empty bundle: hiding the topology is a
+        // legitimate answer, and silence would look like a client that dropped it.
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].event.clone().expect("event").kind, "links_empty");
+
+        let one = json!({ "kind": "links_bundle", "network": "azzurra", "mask": "*.test",
+                          "entries": [{ "server": "a.test", "linked_to": "b.test",
+                                        "hopcount": 1, "description": "salotto" }] });
+        let applied = apply("grappa:user:azzurra", &one, talking());
+        let rows = applied.rows.expect("rows");
+        assert_eq!(rows.len(), 2);
+        let meta = rows[1].event.clone().expect("event").meta.expect("meta");
+        assert_eq!(meta["server"], "a.test");
+        assert_eq!(meta["hopcount"], 1);
+        assert_eq!(
+            rows[0].event.clone().expect("event").meta.expect("meta")["mask"],
+            "*.test"
+        );
+    }
+
+    #[test]
+    fn a_servers_own_answer_keeps_its_lines_as_the_rows_they_are() {
+        let payload = json!({ "kind": "server_reply", "network": "azzurra", "source": "motd",
+                              "lines": ["Benvenuto", "", 7, "- fine"] });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let rows = applied.rows.expect("rows");
+        // head + one row per line that is text; the number is not a line.
+        assert_eq!(rows.len(), 4);
+        assert_eq!(
+            rows[0].event.clone().expect("event").meta.expect("meta")["source"],
+            "MOTD"
+        );
+        assert_eq!(rows[1].body, "Benvenuto");
+        // A line has no event: the words *are* the row.
+        assert!(rows[1].event.is_none());
+    }
+
+    #[test]
+    fn our_own_modes_move_on_the_window_and_the_change_is_what_redraws_it() {
+        let payload = json!({ "kind": "umode_changed", "network": "azzurra",
+                              "modes": ["i", "w"] });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let server = applied
+            .windows
+            .iter()
+            .find(|window| window.name == SERVER_WINDOW)
+            .expect("the server window");
+        assert_eq!(server.umodes, Some(vec!["i".to_string(), "w".to_string()]));
+        assert!(applied.row.is_some());
+        // The supported list is not a change of ours: it is the menu the dialog draws,
+        // and `changed` is what makes it redraw.
+        let supported = json!({ "kind": "supported_umodes_changed", "network": "azzurra",
+                                "modes": ["i", "w", "x"] });
+        let applied = apply("grappa:user:azzurra", &supported, talking());
+        let server = applied
+            .windows
+            .iter()
+            .find(|window| window.name == SERVER_WINDOW)
+            .expect("the server window");
+        assert_eq!(server.supported_umodes.as_ref().map(Vec::len), Some(3));
     }
 
     #[test]

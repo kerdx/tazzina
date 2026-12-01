@@ -551,9 +551,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `server_settings_changed`, `no_such_nick`, `directory_*`, `invite_ack`,
    `e2e_request(_gone)`, `e2e_message`, `e2e_incoming(_lost)`, `whois_avatar_ready`.
    Un frame che c'è ed è sbagliato torna `untouched` intero (`Frame::names_nothing`).
-   **Resta**, in quest'ordine: i kind con una riga che non è un messaggio
-   (`mentions_bundle`, `links_bundle`, `server_reply`, `recover_*`, `e2e_send_dropped`,
-   `peer_away`, `away_confirmed`, `umode_changed`), `query_windows_list`, poi
+   Poi le righe che non sono un messaggio, tutte in `$server` tranne il `peer_away`
+   (che va nella DM che riguarda, o in `$server` se non c'è): `peer_away`,
+   `away_confirmed`, `e2e_send_dropped`, `recover_progress`/`recover_result`,
+   `mentions_bundle` (testata, righe, e la riga del cap quando il server ne ha
+   toccato uno), `links_bundle` (una riga per maglia, e una riga anche quando la
+   maglia è vuota), `server_reply` (le righe del server sono il corpo, non una
+   frase) e `umode_changed`/`supported_umodes_changed` sulla finestra.
+   **Resta**, in quest'ordine: `query_windows_list`, `window_invite_declined`, poi
    `core::live` (il socket
    che guida il fold), poi le due porte (`applied` emesso da Tauri, `/dev/stream` in
    `tazzina-serve`), poi la UI che si iscrive e la cancellazione di `live.ts`/`socket.ts`.
