@@ -514,6 +514,20 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 
 ## 7. Roadmap, with acceptance criteria
 
+0. **Portare la logica in Rust, lasciando a React solo ciò che è pixel.** Deciso: Rust possiede
+   stato, protocollo, persistenza e tempo; React resta componenti, focus, tastiera, scroll, i18n
+   e le API del browser (WebAuthn). Tre fasi, in ordine di rischio. *Fase 1*: i fold puri —
+   `mirc` (i codici di formattazione, che la CLI stampa ancora grezzi) e `isupport` (la tabella
+   005) sono già in `tazzina-core` con i loro test; restano `members`, `mode`, `banlist`, `whois`,
+   `who`, `systemLine`, `recover`, `watch`, `umodes`, `alias`, `quote`, `settingsPush`, `boot`,
+   `resync`, `network`, `serverFacts`, `doorError`, `complete`, `topics`, `thread`, `e2e*`.
+   *Fase 2*: preferenze, draft e settings su file in `~/.config/tazzina` invece del
+   `localStorage`. *Fase 3*: il socket e il fold degli eventi in Rust — la UI riceve stato già
+   ripiegato (`Applied`, la forma che `live.ts` produce oggi), e con lei spariscono `live.ts`,
+   `socket.ts` e il fold di `api.ts`. *Fatto quando*: la UI non ha più un secondo elenco di
+   `ERROR_TOKENS` né un fold di eventi, e le tre superfici (CLI, desktop, `tazzina-serve`)
+   chiamano lo stesso codice. *Nota*: finché la fase 3 non è fatta, un modulo portato in Rust
+   **convive** con il suo originale in TS — è debito tracciato qui, non una seconda verità.
 1. ~~**Socket in the UI.**~~ **Done in the dev shell** (`/dev/socket` relays; `live.ts` folds
    frames into windows; the composer posts to `/dev/send`; backoff to 15 s). *Proven*: logged in
    from the door as `tazzina`, the thread filled from the socket, the member list came from
