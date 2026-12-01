@@ -85,10 +85,15 @@ fn login_json(reply: &Login) -> Value {
 /// account gets `{"challenge_token": …}` instead, and answers it with
 /// `totp_verify`.
 #[tauri::command(rename_all = "snake_case")]
-async fn login(server: String, identifier: String, password: String) -> Result<Value, String> {
+async fn login(
+    server: String,
+    identifier: String,
+    password: String,
+    incognito: Option<bool>,
+) -> Result<Value, String> {
     let rest = client(&server)?;
     match rest
-        .login_step(&identifier, &password)
+        .login_step_with(&identifier, &password, incognito.unwrap_or(false))
         .await
         .map_err(|error| error.detail())?
     {

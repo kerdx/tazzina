@@ -92,8 +92,13 @@ export const login = async (
   identifier: string,
   password: string,
   signal?: AbortSignal,
+  incognito = false,
 ): Promise<LoginStep> => {
-  const reply = await call<LoginReply>('login', { server, identifier, password }, signal);
+  const reply = await call<LoginReply>(
+    'login',
+    { server, identifier, password, incognito },
+    signal,
+  );
   if (reply.challenge_token) return { kind: 'totp', challengeToken: reply.challenge_token };
   // A passkey second factor is the same 202 with options instead of a token: the
   // door runs the ceremony and comes back through `passkeySecondFactor`.

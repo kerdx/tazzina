@@ -36,6 +36,10 @@ export const it = {
   'door.passwordLabel': 'Password',
   'door.passwordPlaceholder': 'la tua password',
   'door.tokenPlaceholder': 'incolla il token',
+  'door.guest': 'Entra come ospite',
+  'door.incognito': 'Sessione effimera',
+  'door.incognitoNote':
+    'La sessione e la sua storia spariscono quando chiudi tazzina. I file caricati seguono la loro scadenza.',
   'door.passwordShow': 'Mostra la password',
   'door.passwordHide': 'Nascondi la password',
   'door.tokenShow': 'Mostra il token',
@@ -153,6 +157,10 @@ export const en: Record<keyof typeof it, string> = {
   'door.passwordLabel': 'Password',
   'door.passwordPlaceholder': 'your password',
   'door.tokenPlaceholder': 'paste the token',
+  'door.guest': 'Enter as a guest',
+  'door.incognito': 'Ephemeral session',
+  'door.incognitoNote':
+    'The session and its history go away when you close tazzina. Uploaded files follow their own expiry.',
   'door.passwordShow': 'Show the password',
   'door.passwordHide': 'Hide the password',
   'door.tokenShow': 'Show the token',

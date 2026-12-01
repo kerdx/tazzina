@@ -61,6 +61,7 @@ struct LoginArgs {
     server: String,
     identifier: String,
     password: String,
+    incognito: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -913,7 +914,7 @@ fn login_json(reply: &Login) -> Value {
 async fn login(Json(args): Json<LoginArgs>) -> Result<Json<Value>, Failure> {
     let rest = client(&args.server)?;
     match rest
-        .login_step(&args.identifier, &args.password)
+        .login_step_with(&args.identifier, &args.password, args.incognito.unwrap_or(false))
         .await
         .map_err(Failure::rest)?
     {

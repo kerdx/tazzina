@@ -3229,6 +3229,35 @@ kbd {
   margin-top: var(--space-2);
 }
 
+/* The two login choices that are not a credential: a guest session (a blank
+   password, sent as one) and an ephemeral one. Left-aligned with the fields
+   above them, because they are answers about those fields. */
+.door-options {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.door-option {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--font-13);
+  color: var(--text-primary);
+}
+
+.door-option input {
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.door-options small {
+  font-size: var(--font-12);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  max-width: 46ch;
+}
+
 .door-passkey small {
   font-size: var(--font-12);
   line-height: 1.45;

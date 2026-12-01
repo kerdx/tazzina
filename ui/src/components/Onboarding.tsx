@@ -18,6 +18,7 @@ import type { LoginReply } from '../api';
 import { passkeysAvailable, runCeremony } from '../passkeys';
 import type { PasskeyOptionsWire } from '../passkeys';
 import { conversationsFromBoot } from '../boot';
+import { signIn } from '../signin';
 import { tokenOfLink } from '../share';
 import { topicUserOf } from '../identity';
 import type { Conversation } from '../boot';
@@ -99,6 +100,12 @@ export function Onboarding({
   // The secret is written once, blind, and then never again: being able to read
   // back what the keyboard actually produced is not a preference.
   const [revealed, setRevealed] = useState(false);
+  // A guest is a blank password, and it is a choice rather than an accident: a
+  // reader who forgot to type one gets a caret, not a temporary nick.
+  const [guest, setGuest] = useState(false);
+  // An ephemeral session: the server deletes it, history and all, when this
+  // client goes away (`incognito` in the login body).
+  const [incognito, setIncognito] = useState(false);
   // The answer, not its sentence: the chip has to flip language with the door.
   const [probeResult, setProbeResult] = useState<{ version: string; protocol: number } | null>(null);
   // Which address the chip on screen describes: an answer about another address
@@ -365,7 +372,8 @@ export function Onboarding({
       identifierInput.current?.focus();
       return;
     }
-    if (secret.length === 0) {
+    // A guest has no secret to type; every other way in needs one.
+    if (secret.length === 0 && !(credential === 'password' && guest)) {
       setMissing('secret');
       secretInput.current?.focus();
       return;
@@ -386,11 +394,13 @@ export function Onboarding({
     try {
       const base = normalise(server);
       const info = await probe(base, controller.signal);
+      const sent = signIn({ credential, identifier, secret, guest, incognito });
       const step = await login(
         base,
-        credential === 'token' ? identifier || 'token' : identifier,
-        secret,
+        sent.identifier,
+        sent.password,
         controller.signal,
+        sent.incognito,
       );
       if (step.kind === 'totp') {
         // A TOTP account is a second question, not a refusal: the door asks
@@ -956,6 +966,7 @@ export function Onboarding({
                     id="door-secret"
                     aria-describedby={credential === 'token' ? 'door-token-note' : undefined}
                     aria-invalid={secretMissing || secretBad || undefined}
+                    disabled={credential === 'password' && guest}
                     type={revealed ? 'text' : 'password'}
                     value={secret}
                     onChange={(event) => setSecret(event.target.value)}
@@ -986,6 +997,34 @@ export function Onboarding({
                 )}
                 {missingNote(secretMissing)}
               </label>
+
+              {credential === 'password' && (
+                <div className="door-options">
+                  <label className="door-option">
+                    <input
+                      type="checkbox"
+                      checked={guest}
+                      onChange={(event) => {
+                        setGuest(event.target.checked);
+                        // A guest has no secret to be missing, so a caret parked
+                        // on that field would be asking for something the choice
+                        // just withdrew.
+                        setMissing(null);
+                      }}
+                    />
+                    <span>{tr('door.guest')}</span>
+                  </label>
+                  <label className="door-option">
+                    <input
+                      type="checkbox"
+                      checked={incognito}
+                      onChange={(event) => setIncognito(event.target.checked)}
+                    />
+                    <span>{tr('door.incognito')}</span>
+                  </label>
+                  <small>{tr('door.incognitoNote')}</small>
+                </div>
+              )}
               </>
               )}
 

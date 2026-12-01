@@ -885,6 +885,22 @@ pub struct ArchiveList {
     pub archive: Vec<ArchiveEntry>,
 }
 
+/// The body `POST /auth/login` takes: the credential, and the one flag beside it.
+///
+/// A **blank password is a guest**, not an omission — `{"identifier": nick,
+/// "password": ""}` answers a `visitor` subject (measured against a live grappa,
+/// 2026-12-01) — so the blank travels as an empty string, never as a missing key
+/// or a `null`. `incognito: true` asks the server to delete the session and its
+/// history when the client goes away, and the flag comes back as sent in
+/// `subject.incognito`.
+fn login_body(identifier: &str, password: &str, incognito: bool) -> Value {
+    serde_json::json!({
+        "identifier": identifier,
+        "password": password,
+        "incognito": incognito
+    })
+}
+
 /// The measured 202 shape, decoded: `two_factor_required` with a
 /// `challenge_token` is a question, not a refusal. A legacy 2xx body with an
 /// `error` token stays a refusal.
@@ -1110,11 +1126,20 @@ impl Rest {
     /// `two_factor_required: true` plus the `challenge_token` the second
     /// factor is answered against.
     pub async fn login_step(&self, identifier: &str, password: &str) -> Result<LoginStep, RestError> {
+        self.login_step_with(identifier, password, false).await
+    }
+
+    /// The same door, with the one flag the body carries beside the credential:
+    /// an **ephemeral session** the server deletes, history and all, when the
+    /// client goes away.
+    pub async fn login_step_with(
+        &self,
+        identifier: &str,
+        password: &str,
+        incognito: bool,
+    ) -> Result<LoginStep, RestError> {
         let value = self
-            .post_value(
-                "/auth/login",
-                serde_json::json!({"identifier": identifier, "password": password}),
-            )
+            .post_value("/auth/login", login_body(identifier, password, incognito))
             .await?;
         login_step_of(value)
     }
@@ -3271,6 +3296,22 @@ mod tests {
         let empty: NotifyState =
             serde_json::from_value(serde_json::json!({"entries": [], "presence": {}})).unwrap();
         assert!(empty.entries.is_empty());
+    }
+
+    #[test]
+    fn a_login_body_always_carries_the_three_keys() {
+        // The flag is not an option to omit: `false` is a session the server
+        // keeps, and that is what every caller so far asks for.
+        assert_eq!(
+            login_body("azzurra", "s3greto", false),
+            serde_json::json!({"identifier": "azzurra", "password": "s3greto", "incognito": false})
+        );
+        // A blank password is a guest, and it travels as an empty **string**:
+        // a missing key or a `null` would be a different request.
+        assert_eq!(
+            login_body("probe", "", true),
+            serde_json::json!({"identifier": "probe", "password": "", "incognito": true})
+        );
     }
 
     #[test]
