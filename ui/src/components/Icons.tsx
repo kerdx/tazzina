@@ -104,6 +104,14 @@ export const SendIcon = (p: Props) => (
   </Frame>
 );
 
+/** A key: the account's own credentials, which is what a second factor is about. */
+export const KeyIcon = (p: Props) => (
+  <Frame {...p}>
+    <circle cx="8.2" cy="15.8" r="3.6" />
+    <path d="M10.9 13.1 19 5 M16.2 7.8l2.4 2.4 M13.7 10.3l2.4 2.4" />
+  </Frame>
+);
+
 export const LockIcon = (p: Props) => (
   <Frame {...p}>
     <rect x="5.5" y="10.5" width="13" height="9.5" rx="2.4" />

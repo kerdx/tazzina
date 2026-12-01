@@ -4359,3 +4359,46 @@ kbd {
   background: var(--surface-hover);
   cursor: default;
 }
+
+/* ------------------------------------------------------- credenziali */
+
+/* The two secrets the server shows exactly once — a minted token, a list of
+ * recovery codes — are drawn as `code`, wide enough to read and copy, and never
+ * in a bubble: they are not a message and the thread is not their place. */
+
+.cred-secret,
+.cred-uri {
+  display: block;
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  background: var(--control);
+  border: 1px solid var(--divider-strong);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: var(--font-11);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.cred-uri {
+  color: var(--text-secondary);
+}
+
+.cred-codes {
+  list-style: none;
+  margin: var(--space-1) 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-11);
+}
+
+.cred-handle {
+  margin-left: var(--space-2);
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: var(--font-11);
+}

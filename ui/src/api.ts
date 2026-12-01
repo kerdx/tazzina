@@ -1310,3 +1310,88 @@ export const archive = (server: string, token: string, network: string) =>
 /** `DELETE …/archive/:target` — the target is the display name, not an id. */
 export const archivePurge = (server: string, token: string, network: string, target: string) =>
   call<unknown>('archive_purge', { server, token, network, target });
+
+/* ------------------------------------------------------------ credenziali */
+
+/**
+ * The account's own credential surfaces, in one door.
+ *
+ * They all answer a **per-client token** with `403 client_token_scope` and a
+ * session bearer with the truth (measured 2026-12-01), which is why the pane that
+ * draws them says so once instead of each row inventing a sentence.
+ */
+export interface CredentialToken {
+  handle: string;
+  label: string;
+  created_at?: string | null;
+  last_seen_at?: string | null;
+  ip?: string | null;
+  user_agent?: string | null;
+}
+
+export interface TotpStatus {
+  enabled: boolean;
+}
+
+export interface TotpEnrollment {
+  /** The signed token the confirm step takes; ten minutes at most. */
+  enrollment_token: string;
+  /** The base32 secret, for an authenticator that cannot scan the URI. */
+  secret: string;
+  /** `otpauth://totp/…` — what a QR code would carry. */
+  provisioning_uri: string;
+}
+
+export interface TotpArmed {
+  enabled: boolean;
+  /** Shown **once**, here and never again: this is the only copy the client sees. */
+  recovery_codes: string[];
+}
+
+export interface ShareLink {
+  token: string;
+  expires_at: string;
+}
+
+/**
+ * One door, one argument bag: the fields differ per kind, and a command signature
+ * that listed all of them would say nothing about which kind wants which. The
+ * `kind` travels beside them so the Rust side matches on it first.
+ */
+const credentials = <T>(server: string, token: string, kind: string, args: Record<string, unknown> = {}) =>
+  call<T>('credentials', { server, token, kind, args });
+
+/** `GET /me/totp` — is a second factor armed? */
+export const meTotp = (server: string, token: string) =>
+  credentials<TotpStatus>(server, token, 'totp_status');
+
+/** `POST /me/totp/enrollment {password}` — start arming one. */
+export const totpEnroll = (server: string, token: string, password: string) =>
+  credentials<TotpEnrollment>(server, token, 'totp_enroll', { password });
+
+/** `POST /me/totp/enrollment/confirm` — arm it; the recovery codes come back once. */
+export const totpConfirm = (server: string, token: string, enrollmentToken: string, code: string) =>
+  credentials<TotpArmed>(server, token, 'totp_confirm', { enrollment_token: enrollmentToken, code });
+
+/** `DELETE /me/totp {password}` — disarm it. */
+export const totpDisable = (server: string, token: string, password: string) =>
+  credentials<TotpStatus>(server, token, 'totp_disable', { password });
+
+/** `GET /me/client-tokens` — the rows, never the secrets. */
+export const clientTokens = (server: string, token: string) =>
+  credentials<{ tokens: CredentialToken[] }>(server, token, 'client_tokens');
+
+/** `POST /me/client-tokens {label, password}` — mint one; the token is shown once. */
+export const clientTokenCreate = (server: string, token: string, label: string, password: string) =>
+  credentials<CredentialToken & { token: string }>(server, token, 'client_token_create', {
+    label,
+    password,
+  });
+
+/** `DELETE /me/client-tokens/:handle` — revoke one (204, no body). */
+export const clientTokenDelete = (server: string, token: string, handle: string) =>
+  credentials<unknown>(server, token, 'client_token_delete', { handle });
+
+/** `POST /me/share-token` — a short-lived link that hands this session to a device. */
+export const shareTokenMint = (server: string, token: string) =>
+  credentials<ShareLink>(server, token, 'share_token');

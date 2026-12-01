@@ -15,6 +15,7 @@ import { HighlightList } from './HighlightList';
 import { DccAutoAcceptPane } from './DccAutoAcceptPane';
 import { E2eDevicesPane } from './E2eDevicesPane';
 import { PushDevicesPane } from './PushDevicesPane';
+import { CredentialsPane } from './CredentialsPane';
 import { IgnoreList } from './IgnoreList';
 import { AliasList } from './AliasList';
 import { PerformList } from './PerformList';
@@ -270,6 +271,15 @@ export function SettingsDialog({
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.network.away')}</p>
+                  )
+                ) : preference.kind === 'credentials' ? (
+                  // The account's own credentials: a session bearer reads and
+                  // writes them, a per-client token is refused (`403
+                  // client_token_scope`) and the pane says so once.
+                  session ? (
+                    <CredentialsPane server={session.server} token={session.token} />
+                  ) : (
+                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
                   )
                 ) : preference.kind === 'ignores' ? (
                   // REST, per network, read when the page opens: nothing

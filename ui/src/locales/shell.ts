@@ -45,6 +45,38 @@ export const it = {
   'shell.pref.aliases.note':
     'Parole tue che diventano comandi: si espandono prima del parser, quindi valgono per tutto ciò che scrivi con la barra.',
   'shell.pref.aliases.away': 'Si popola quando sei dentro un server.',
+  'shell.pref.credentials': 'Credenziali',
+  'shell.pref.credentials.note':
+    'Secondo fattore, token dei client e link di sessione: le cose che l\'account è, non come lo si vede.',
+  'shell.cred.note':
+    'Queste schermate chiedono una sessione vera: con un token per-client il server risponde 403 client_token_scope, che non è un problema di password.',
+  'shell.cred.password': 'Password dell\'account',
+  'shell.cred.totp.title': 'Secondo fattore (TOTP)',
+  'shell.cred.totp.unknown': 'Stato non letto: il server non ha risposto.',
+  'shell.cred.totp.on': 'Armato: all\'accesso il server chiede il codice.',
+  'shell.cred.totp.off': 'Non armato: basta la password.',
+  'shell.cred.totp.start': 'Attiva',
+  'shell.cred.totp.startNote':
+    'Serve la password dell\'account: confermare un secondo fattore revoca le altre sessioni, quindi un token preso in prestito non deve poterlo armare.',
+  'shell.cred.totp.secret': 'Segreto da dare all\'autenticatore (o la URI qui sotto):',
+  'shell.cred.totp.code': 'Codice a sei cifre',
+  'shell.cred.totp.confirm': 'Conferma',
+  'shell.cred.totp.disable': 'Disattiva',
+  'shell.cred.totp.codes':
+    'Codici di recupero: il server li manda una volta sola, e questa è l\'unica copia che vedrai. Scrivi qui e conservali.',
+  'shell.cred.tokens.title': 'Token dei client',
+  'shell.cred.tokens.note':
+    'Un token per-client vale come l\'account per leggere e scrivere, e non scade da solo: si revoca qui. Non può però toccare queste schermate.',
+  'shell.cred.tokens.empty': 'Nessun token: questo client usa la sessione del login.',
+  'shell.cred.tokens.label': 'Etichetta',
+  'shell.cred.tokens.create': 'Crea',
+  'shell.cred.tokens.once': 'Il token per «{label}», mostrato una volta sola:',
+  'shell.cred.tokens.revoke': 'Revoca',
+  'shell.cred.share.title': 'Link di sessione',
+  'shell.cred.share.note':
+    'Un link che porta questa sessione su un altro dispositivo, per pochi minuti. Chi lo apre è dentro: trattalo come una password.',
+  'shell.cred.share.mint': 'Genera',
+  'shell.cred.share.expires': 'Scade {when}: il token è qui sotto, e non si ripete.',
   'shell.pref.prefs': 'Il tuo account sul server',
   'shell.pref.prefs.note':
     'Scelte che il server conserva per te: sopravvivono a questa finestra e ti seguono su un altro dispositivo.',
@@ -524,6 +556,38 @@ export const en: Record<keyof typeof it, string> = {
   'shell.pref.aliases.note':
     'Words of your own that become commands: they expand before the parser, so they work for everything you type with a slash.',
   'shell.pref.aliases.away': 'Filled in once you are inside a server.',
+  'shell.pref.credentials': 'Credentials',
+  'shell.pref.credentials.note':
+    'Second factor, client tokens and session links: what the account *is*, not how it looks.',
+  'shell.cred.note':
+    'These screens need a real session: with a per-client token the server answers 403 client_token_scope, which is not a password problem.',
+  'shell.cred.password': 'Account password',
+  'shell.cred.totp.title': 'Second factor (TOTP)',
+  'shell.cred.totp.unknown': 'Status not read: the server did not answer.',
+  'shell.cred.totp.on': 'Armed: the server asks for the code at sign-in.',
+  'shell.cred.totp.off': 'Not armed: the password is enough.',
+  'shell.cred.totp.start': 'Arm it',
+  'shell.cred.totp.startNote':
+    'The account password is required: confirming a second factor revokes the other sessions, so a borrowed token must not be able to arm one.',
+  'shell.cred.totp.secret': 'Secret for the authenticator (or the URI below):',
+  'shell.cred.totp.code': 'Six-digit code',
+  'shell.cred.totp.confirm': 'Confirm',
+  'shell.cred.totp.disable': 'Disarm',
+  'shell.cred.totp.codes':
+    'Recovery codes: the server sends them exactly once, and this is the only copy you will see. Write them down now.',
+  'shell.cred.tokens.title': 'Client tokens',
+  'shell.cred.tokens.note':
+    'A per-client token reads and writes as the account and never expires on its own: revoke it here. It cannot touch these screens.',
+  'shell.cred.tokens.empty': 'No tokens: this client runs on the login session.',
+  'shell.cred.tokens.label': 'Label',
+  'shell.cred.tokens.create': 'Create',
+  'shell.cred.tokens.once': 'The token for «{label}», shown once:',
+  'shell.cred.tokens.revoke': 'Revoke',
+  'shell.cred.share.title': 'Session link',
+  'shell.cred.share.note':
+    'A link that carries this session to another device, for a few minutes. Whoever opens it is inside: treat it as a password.',
+  'shell.cred.share.mint': 'Mint one',
+  'shell.cred.share.expires': 'Expires {when}: the token is below, and it does not repeat.',
   'shell.pref.prefs': 'Your account on the server',
   'shell.pref.prefs.note':
     'Choices the server keeps for you: they outlive this window and follow you to another device.',

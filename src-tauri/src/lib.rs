@@ -1802,6 +1802,60 @@ async fn watchlist_push(
         .map_err(|_| "il socket si è chiuso".to_string())
 }
 
+/// The account's own credential surfaces, one door.
+///
+/// Every kind here answers a per-client token `403 client_token_scope` and a
+/// session bearer the truth (measured 2026-12-01), so the UI says that once and
+/// this side only carries the request. Nothing is stored, and the two secrets the
+/// server shows once — a minted token, a recovery-code list — travel back to the
+/// webview and no further.
+#[tauri::command(rename_all = "snake_case")]
+async fn credentials(
+    server: String,
+    token: String,
+    kind: String,
+    args: Option<Value>,
+) -> Result<Value, String> {
+    let rest = client(&server)?.with_token(token);
+    // One `Value` rather than seven parameters: the fields differ per kind, and a
+    // signature that lists all of them says nothing about which kind wants which.
+    let args = args.unwrap_or_else(|| json!({}));
+    let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
+    match kind.as_str() {
+        "totp_status" => rest.me_totp().await.map_err(|error| error.detail()),
+        "totp_enroll" => rest
+            .totp_enroll(&text("password").ok_or("arming a factor needs the account password")?)
+            .await
+            .map_err(|error| error.detail()),
+        "totp_confirm" => rest
+            .totp_confirm(
+                &text("enrollment_token").ok_or("confirming needs the enrolment token")?,
+                &text("code").ok_or("confirming needs the six-digit code")?,
+            )
+            .await
+            .map_err(|error| error.detail()),
+        "totp_disable" => rest
+            .totp_disable(&text("password").ok_or("disarming needs the account password")?)
+            .await
+            .map_err(|error| error.detail()),
+        "client_tokens" => rest.client_tokens().await.map_err(|error| error.detail()),
+        "client_token_create" => rest
+            .client_token_create(
+                &text("label").ok_or("minting a token needs a label")?,
+                &text("password").ok_or("minting a token needs the account password")?,
+            )
+            .await
+            .map_err(|error| error.detail()),
+        "client_token_delete" => rest
+            .client_token_delete(&text("handle").ok_or("revoking needs a handle")?)
+            .await
+            .map(|()| json!({ "ok": true }))
+            .map_err(|error| error.detail()),
+        "share_token" => rest.share_token_mint().await.map_err(|error| error.detail()),
+        other => Err(format!("kind sconosciuto: {other}")),
+    }
+}
+
 /// One `resolve_userhost` ask on the open socket.
 ///
 /// The answer is not returned here: it arrives as a `reply` line carrying the
@@ -2075,6 +2129,7 @@ pub fn run() {
             verb,
             watchlist_push,
             userhost_ask,
+            credentials,
             open_url,
             socket_stop
         ])

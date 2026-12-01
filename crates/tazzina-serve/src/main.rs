@@ -402,6 +402,67 @@ async fn prefs(Json(args): Json<PrefsArgs>) -> Result<Json<Value>, Failure> {
 }
 
 #[derive(Deserialize)]
+struct CredentialsArgs {
+    server: String,
+    token: String,
+    /// `totp_status`, `totp_enroll`, `totp_confirm`, `totp_disable`,
+    /// `client_tokens`, `client_token_create`, `client_token_delete`, `share_token`.
+    kind: String,
+    /// The fields each kind wants, in one bag — the shape `api.ts` sends.
+    #[serde(default)]
+    args: Option<Value>,
+}
+
+/// The account's own credential surfaces, one door.
+///
+/// Every kind here needs a **session** bearer: a per-client token answers `403
+/// client_token_scope`, which the pane says once rather than per row. Nothing is
+/// stored on this side, and the two secrets the server shows once — a minted
+/// token, a recovery-code list — travel straight back to the browser.
+async fn credentials(Json(args): Json<CredentialsArgs>) -> Result<Json<Value>, Failure> {
+    let rest = client(&args.server)?.with_token(args.token);
+    let bag = args.args.unwrap_or_else(|| json!({}));
+    let text = |key: &str| bag.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let asked = |key: &str| {
+        let value = text(key);
+        if value.is_empty() {
+            Err(Failure::blunt(format!("`{}` manca", key)))
+        } else {
+            Ok(value)
+        }
+    };
+    let reply = match args.kind.as_str() {
+        "totp_status" => rest.me_totp().await.map_err(Failure::rest)?,
+        "totp_enroll" => rest
+            .totp_enroll(&asked("password")?)
+            .await
+            .map_err(Failure::rest)?,
+        "totp_confirm" => rest
+            .totp_confirm(&asked("enrollment_token")?, &asked("code")?)
+            .await
+            .map_err(Failure::rest)?,
+        "totp_disable" => rest
+            .totp_disable(&asked("password")?)
+            .await
+            .map_err(Failure::rest)?,
+        "client_tokens" => rest.client_tokens().await.map_err(Failure::rest)?,
+        "client_token_create" => rest
+            .client_token_create(&asked("label")?, &asked("password")?)
+            .await
+            .map_err(Failure::rest)?,
+        "client_token_delete" => {
+            rest.client_token_delete(&asked("handle")?)
+                .await
+                .map_err(Failure::rest)?;
+            json!({ "ok": true })
+        }
+        "share_token" => rest.share_token_mint().await.map_err(Failure::rest)?,
+        other => return Err(Failure::blunt(format!("kind sconosciuto: {other}"))),
+    };
+    Ok(Json(reply))
+}
+
+#[derive(Deserialize)]
 struct PrefsArgs {
     server: String,
     token: String,
@@ -798,6 +859,7 @@ async fn main() -> Result<()> {
         .route("/dev/vhost", post(vhost))
         .route("/dev/aliases", post(aliases))
         .route("/dev/prefs", post(prefs))
+        .route("/dev/credentials", post(credentials))
         .route("/dev/dcc", post(dcc))
         .route("/dev/dcc_auto_accept", post(dcc_auto_accept))
         .route("/dev/push", post(push))

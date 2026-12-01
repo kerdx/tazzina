@@ -33,7 +33,8 @@ export type PreferenceId =
   | 'vhost'
   | 'aliases'
   | 'prefs'
-  | 'format';
+  | 'format'
+  | 'credentials';
 export type PreferenceGroupId =
   | 'look'
   | 'list'
@@ -55,7 +56,8 @@ export type PreferenceIcon =
   | 'list'
   | 'server'
   | 'presence'
-  | 'ignore';
+  | 'ignore'
+  | 'key';
 
 export interface PreferenceGroup {
   id: PreferenceGroupId;
@@ -99,7 +101,7 @@ export interface Preference {
     | 'vhost'
     | 'aliases'
     | 'prefs'
-  | 'format';
+    | 'credentials';
   label: Key;
   note?: Key;
   icon: PreferenceIcon;
@@ -284,6 +286,17 @@ export const PREFERENCES: Preference[] = [
     label: 'shell.pref.aliases',
     note: 'shell.pref.aliases.note',
     icon: 'list',
+  },
+  {
+    // The account's own credentials: the second factor, the tokens a client runs
+    // with, and the link that hands this session elsewhere. The first row here
+    // that is about the identity rather than what it shows.
+    id: 'credentials',
+    group: 'connection',
+    kind: 'credentials',
+    label: 'shell.pref.credentials',
+    note: 'shell.pref.credentials.note',
+    icon: 'key',
   },
   {
     // The account's own switches on the server — where they outlive this tab and

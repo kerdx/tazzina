@@ -5,6 +5,7 @@ import {
   DensityIcon,
   EyeIcon,
   GlobeIcon,
+  KeyIcon,
   LayoutIcon,
   ListIcon,
   PaletteIcon,
@@ -34,4 +35,5 @@ export const SETTING_ICONS: Record<PreferenceIcon, Glyph> = {
   server: ServerIcon,
   presence: EyeIcon,
   ignore: BellOffIcon,
+  key: KeyIcon,
 };

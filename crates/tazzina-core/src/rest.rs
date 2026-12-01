@@ -2059,6 +2059,98 @@ impl Rest {
         self.get_value("/api/server-settings").await
     }
 
+    /// `GET /me/totp` — is a second factor armed? `{enabled: bool}`, and nothing
+    /// about the secret: this route never exposes one.
+    ///
+    /// It sits in the `:full_session` scope, so a **per-client token** answers
+    /// `403 client_token_scope` while the session bearer `POST /auth/login`
+    /// answers gets through (measured 2026-12-01).
+    pub async fn me_totp(&self) -> Result<Value, RestError> {
+        self.get_value("/me/totp").await
+    }
+
+    /// `POST /me/totp/enrollment {password}` — start arming a second factor.
+    ///
+    /// Password-gated on purpose: confirming an enrolment revokes every other
+    /// bearer session and hands out the recovery codes, so a borrowed token
+    /// alone must not be able to arm a factor the owner does not hold. The
+    /// answer is `{enrollment_token, secret, provisioning_uri}` and the secret
+    /// stays **unarmed** until [`Self::totp_confirm`] answers. `409
+    /// already_enabled` when one is armed already.
+    pub async fn totp_enroll(&self, password: &str) -> Result<Value, RestError> {
+        self.post_value(
+            "/me/totp/enrollment",
+            serde_json::json!({ "password": password }),
+        )
+        .await
+    }
+
+    /// `POST /me/totp/enrollment/confirm {enrollment_token, code}` — arm it.
+    ///
+    /// The token is the one the enrolment handed out (Phoenix-signed, ten
+    /// minutes old at most) and `code` is the six digits the authenticator shows.
+    /// The answer is `{enabled: true, recovery_codes: [...]}` — **shown once**,
+    /// never readable again — and every other bearer session of the account is
+    /// revoked while this one survives (`Accounts.confirm_totp_enrollment/5`).
+    /// A wrong code or a stale token is `422 invalid_two_factor`.
+    pub async fn totp_confirm(
+        &self,
+        enrollment_token: &str,
+        code: &str,
+    ) -> Result<Value, RestError> {
+        self.post_value(
+            "/me/totp/enrollment/confirm",
+            serde_json::json!({ "enrollment_token": enrollment_token, "code": code }),
+        )
+        .await
+    }
+
+    /// `DELETE /me/totp {password}` — disarm the second factor.
+    ///
+    /// Password-gated like the enrolment, for the same reason and in the other
+    /// direction: what a borrowed token could do here is turn a protection off.
+    /// Answers `{enabled: false}`.
+    pub async fn totp_disable(&self, password: &str) -> Result<Value, RestError> {
+        self.delete_json("/me/totp", Some(serde_json::json!({ "password": password })))
+            .await
+    }
+
+    /// `GET /me/client-tokens` — the account's own tokens, `{tokens: [...]}`,
+    /// each `{handle, label, created_at, last_seen_at, ip, user_agent}` and
+    /// **never** the secret: the token itself is answered once, at creation.
+    pub async fn client_tokens(&self) -> Result<Value, RestError> {
+        self.get_value("/me/client-tokens").await
+    }
+
+    /// `POST /me/client-tokens {label, password}` — mint one.
+    ///
+    /// The password is the confirmation, not the credential being stored: the
+    /// answer is `{handle, label, token, …}` and `token` is the bearer, shown
+    /// **once**. `422 invalid_credentials` for a wrong password, `409
+    /// too_many_tokens` at the cap.
+    pub async fn client_token_create(&self, label: &str, password: &str) -> Result<Value, RestError> {
+        self.post_value(
+            "/me/client-tokens",
+            serde_json::json!({ "label": label, "password": password }),
+        )
+        .await
+    }
+
+    /// `DELETE /me/client-tokens/:handle` — revoke one. **204**, no body: the
+    /// absence of an error is the answer.
+    pub async fn client_token_delete(&self, handle: &str) -> Result<(), RestError> {
+        self.delete_value(&format!("/me/client-tokens/{}", escape_path(handle)))
+            .await
+            .map(|_| ())
+    }
+
+    /// `POST /me/share-token` — mint a short-TTL link that hands this session to
+    /// another device. `{token, expires_at}`, and the web app wraps the two in
+    /// the URL whose fragment `/auth/share/consume` reads.
+    pub async fn share_token_mint(&self) -> Result<Value, RestError> {
+        self.post_value("/me/share-token", serde_json::json!({})).await
+    }
+
     /// `POST /networks/:slug/directory/refresh` — ask the bouncer for a fresh
     /// `LIST` scan. Measured on the local grappa: `202 {}`, and the scan is a
     /// background job — the answer says it started, never that it finished. The

@@ -959,6 +959,7 @@ GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_identity     -- --i
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_userhost    -- --ignored --nocapture   # the userhost cache: a `not_cached` miss and a warm host
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_recover     -- --ignored --nocapture   # the recover door answers; this account is refused `forbidden`
 GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_oper        -- --ignored --nocapture   # `oper` is a shape the relay accepts; the ircd has the last word
+GRAPPA_PASSWORD='…' cargo test -p tazzina-core --test live_credentials -- --ignored --nocapture   # TOTP status/enrolment (a bad code arms nothing), a minted token revoked, a share link
 cargo run -p tazzina -- --server http://localhost:4000 tail --user tazzina
 
 # the verbs, against the local grappa (see §2)
