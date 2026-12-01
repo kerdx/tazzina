@@ -31,6 +31,9 @@ export interface GrappaWindow {
   kind: WindowKind;
   /** Absent until the wire says anything; `''` is «the server says: none». */
   topic?: string;
+  /** The topic with the codes gone, and split into runs: the frame's, resolved. */
+  topicPlain?: string;
+  topicRuns?: Run[];
   /** Who set it, and when, as the server spelled it. */
   topicBy?: string;
   topicAt?: string;
@@ -108,6 +111,25 @@ export interface MessageEvent {
   meta?: Record<string, unknown>;
 }
 
+/**
+ * One stretch of a body with the attributes that apply to it.
+ *
+ * Resolved in Rust (`crates/tazzina-core/src/mirc.rs`) and delivered with the row:
+ * the webview draws runs, it does not parse control codes. A colour is already a
+ * `#rrggbb`, or absent when the sender meant "the reader's own ink".
+ */
+export interface Run {
+  text: string;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  strikethrough: boolean;
+  monospace: boolean;
+  reverse: boolean;
+  fg?: string;
+  bg?: string;
+}
+
 export interface Message {
   id: string;
   windowId: string;
@@ -123,6 +145,10 @@ export interface Message {
    */
   at?: number;
   body: string;
+  /** The body with the codes gone — for copy, quote and the menu. */
+  plain?: string;
+  /** The body split into styled stretches, as the fold resolved it. */
+  runs?: Run[];
   own?: boolean;
   kind?: MessageKind;
   e2e?: boolean;

@@ -1,4 +1,3 @@
-import { mircPlainText } from './mirc';
 import type { Message } from './types';
 
 /**
@@ -14,7 +13,7 @@ import type { Message } from './types';
  */
 export function rowText(message: Message): string {
   // The clipboard wants the words, not the control bytes somebody's client sent.
-  const said = mircPlainText(message.body ?? '').trim();
+  const said = (message.plain ?? message.body ?? '').trim();
   // An attachment-only row still has something to copy: its name.
   const body = said !== '' ? said : (message.attachment?.name ?? '').trim();
   if (body === '') return '';

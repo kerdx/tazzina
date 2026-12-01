@@ -1010,12 +1010,16 @@ Measured 2026-12-01, at `106e7fc`, after the parity audit named them.
   `modeOfSigil`, `channelModes`, `takesArgument`) stay in TS because they run per rendered row.
   Replacing them is additive: the folded window would carry the derived fields (`ranks`, the mode
   table) instead of the table the readers re-derive from.
-- **`mirc` — the live copy is TS and the Rust one has no caller.** `crates/tazzina-core/src/mirc.rs`
-  (`parse`, `plain`, `has_codes`, `Run`, nine tests) is referenced by nothing except `pub mod
-  mirc;`. Rows reach both shells as **ready-made JSON strings** (`batch_payload`), so filling runs
-  in Rust means either parsing every frame in the hot path or letting the webview draw the row the
-  fold already parsed. That is a payload decision, not a deletion — and a deletion that skipped it
-  would be a per-row IPC call, which is worse than the duplicate.
+- **`mirc` — one copy now, and it is the Rust one.** `crates/tazzina-core/src/mirc.rs` was dead
+  code (nothing referenced it but `pub mod mirc;`) while the live copy was `ui/src/mirc.ts`. The
+  rows reach both shells as ready-made JSON strings, so the runs could not be filled at the socket
+  without parsing every frame; the seam found instead is `tazzina_doors::with_mirc`: it walks the
+  **boot payload** and the **`applied` value** — the two places a row becomes JSON for the webview
+  — and adds `runs` + `plain` to every row and `topicRuns` + `topicPlain` to every window. `148`
+  bodies are therefore resolved once, in Rust, where the nine tests of `mirc.rs` already pinned the
+  grammar; `ui/src/mirc.ts` and its thirteen tests are gone, and `RichText` draws runs it is
+  handed. A locally composed row (an echo, a notice) carries no runs and is drawn as one bare
+  run, which is correct: it is this client's own sentence and has no sender's codes in it.
 - **`userhost` is not a duplicate.** `ui/src/userhost.ts` speaks the `resolve_userhost` control
   line on the socket and decodes the `phx_reply`; in the browser shell that socket belongs to the
   webview, while `userhost.rs` does the same job for the CLI and the native shell. Same protocol,

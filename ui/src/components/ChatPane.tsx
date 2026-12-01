@@ -304,7 +304,12 @@ export function ChatPane({
                 {window.topic ? (
                   <>
                     {' · '}
-                    <RichText text={window.topic} onChannel={onChannel} strip={strip} />
+                    <RichText
+                      text={window.topicPlain ?? window.topic ?? ''}
+                      runs={window.topicRuns}
+                      onChannel={onChannel}
+                      strip={strip}
+                    />
                   </>
                 ) : null}
               </>

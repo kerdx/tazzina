@@ -324,7 +324,12 @@ export function MessageList({
                   <div className="notice-line">
                     <span className="notice-author">-{message.author}-</span>
                     <span className="notice-text">
-                      <RichText text={message.body} onChannel={onChannel} strip={strip} />
+                      <RichText
+                        text={message.plain ?? message.body}
+                        runs={message.runs}
+                        onChannel={onChannel}
+                        strip={strip}
+                      />
                     </span>
                     <time className="notice-time">{formatClock(message.at, message.time)}</time>
                   </div>
@@ -439,7 +444,12 @@ const Row = memo(function Row({
         <div className="bubble-line">
           {message.body && message.body !== attachment?.name && (
             <p className="bubble-text">
-              <RichText text={message.body} onChannel={onChannel} strip={strip} />
+              <RichText
+                text={message.plain ?? message.body}
+                runs={message.runs}
+                onChannel={onChannel}
+                strip={strip}
+              />
             </p>
           )}
 

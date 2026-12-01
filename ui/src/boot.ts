@@ -1,4 +1,4 @@
-import type { GrappaWindow, Message } from './types';
+import type { GrappaWindow, Message, Run } from './types';
 import { currentLocale } from './i18n';
 import { instantOf } from './displayPrefs';
 import { systemLine } from './systemLine';
@@ -34,6 +34,9 @@ export interface WireRow {
   body?: string | null;
   meta?: Record<string, unknown>;
   dm_with?: string | null;
+  /** The body with the codes gone, and split into runs: resolved in Rust. */
+  plain?: string;
+  runs?: Run[];
 }
 
 export interface WireBoot {
@@ -164,6 +167,10 @@ export function rowToMessage(row: WireRow, windowId: string, nick: string | null
     time: clockOf(row.server_time),
     at: instantOf(row.server_time),
     body: row.body ?? '',
+    // Both come from the fold (`tazzina_doors::with_mirc`): the webview draws the
+    // runs and copies the plain text, and never parses a control code itself.
+    ...(row.plain === undefined ? {} : { plain: row.plain }),
+    ...(row.runs === undefined ? {} : { runs: row.runs }),
     own,
     // An unknown kind with text is shown as text: dropping it would hide a
     // message because this build had not heard of its spelling yet.

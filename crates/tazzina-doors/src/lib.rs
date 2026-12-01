@@ -1046,7 +1046,8 @@ pub async fn prefs(server: &str, token: &str, kind: &str, upload_ttl_seconds: Op
 pub async fn boot(server: &str, token: &str) -> Answer {
     let rest = client(server)?.with_token(token);
     let reply = rest.boot().await.map_err(|error| Refusal::rest(&error))?;
-    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+    let value = serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))?;
+    Ok(with_mirc(value))
 }
 
 /// `GET /api/config` — the three numbers the shell gates on, under the names the
@@ -1237,6 +1238,48 @@ pub async fn theme(server: &str, token: &str, kind: &str, light: Option<i64>, da
     }
 }
 
+/// The two things every row must carry so the webview never parses mIRC codes:
+/// the **runs** (attributes resolved, colours already `#rrggbb`) and the **plain**
+/// text (codes gone, for copy and quote).
+///
+/// The seam is here because both shells hand rows through this crate: the boot
+/// door below, and the `applied` value each socket loop forwards. A row is an
+/// object with a `kind` and a `body`; nothing else in the wire has that pair.
+pub fn with_mirc(value: Value) -> Value {
+    match value {
+        Value::Object(mut map) => {
+            if let Some(Value::String(body)) = map.get("body").cloned() {
+                if map.contains_key("kind") {
+                    map.insert("plain".into(), Value::String(tazzina_core::mirc::plain(&body)));
+                    map.insert(
+                        "runs".into(),
+                        serde_json::to_value(tazzina_core::mirc::parse(&body))
+                            .unwrap_or(Value::Null),
+                    );
+                }
+            }
+            // A window's topic is drawn with the same renderer, so it gets the same
+            // two fields under its own names.
+            if let Some(Value::String(topic)) = map.get("topic").cloned() {
+                map.insert(
+                    "topicPlain".into(),
+                    Value::String(tazzina_core::mirc::plain(&topic)),
+                );
+                map.insert(
+                    "topicRuns".into(),
+                    serde_json::to_value(tazzina_core::mirc::parse(&topic)).unwrap_or(Value::Null),
+                );
+            }
+            let walked: serde_json::Map<String, Value> = map
+                .into_iter()
+                .map(|(key, value)| (key, with_mirc(value)))
+                .collect();
+            Value::Object(walked)
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(with_mirc).collect()),
+        other => other,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1263,4 +1306,32 @@ mod tests {
 
         assert_eq!(Refusal::blunt("block is required").status, 400);
     }
+    /// The one seam the webview relies on: a row arrives with its runs already
+    /// resolved, and its topic too. If this stops decorating, every body on screen
+    /// goes back to being parsed in the browser — silently, because a raw body still
+    /// draws, just without the attributes the sender chose.
+    #[test]
+    fn a_row_and_a_topic_arrive_with_their_runs() {
+        let payload = json!({
+            "windows": [{
+                "id": "azzurra/#tazzina",
+                "topic": "\u{2}benvenuti\u{2}",
+                "rows": [{"kind": "privmsg", "sender": "pippo", "body": "\u{2}forte\u{2} e \u{3}4rosso"}]
+            }]
+        });
+        let decorated = with_mirc(payload);
+        let window = &decorated["windows"][0];
+        let row = &window["rows"][0];
+
+        assert_eq!(row["plain"], json!("forte e rosso"));
+        let runs = row["runs"].as_array().expect("runs are an array");
+        assert_eq!(runs.iter().map(|r| r["text"].as_str().unwrap()).collect::<String>(), "forte e rosso");
+        assert_eq!(runs[0]["bold"], json!(true));
+        // The colour is resolved to a hex the renderer can paint, not to an index.
+        assert_eq!(runs.last().unwrap()["fg"], json!("#ff0000"));
+
+        assert_eq!(window["topicPlain"], json!("benvenuti"));
+        assert_eq!(window["topicRuns"][0]["bold"], json!(true));
+    }
+
 }

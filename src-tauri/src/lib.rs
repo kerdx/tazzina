@@ -969,6 +969,9 @@ fn folded_line(live: &mut tazzina_core::live::Live, frame: Frame) -> String {
         return frame_line(frame);
     }
     let applied = live.apply(&frame.topic, &frame.payload);
+    // The rows a frame folds travel already resolved: the runs and the plain text
+    // are computed here, so the webview draws attributes instead of parsing codes.
+    let applied = tazzina_doors::with_mirc(json!(applied));
     json!({
         "type": "applied",
         "topic": frame.topic,

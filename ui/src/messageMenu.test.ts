@@ -26,8 +26,14 @@ describe('rowText', () => {
   });
 
   it('copies the words, not the control bytes', () => {
-    // What somebody's client sent stays on the wire: the clipboard is for words.
-    expect(rowText(row('\x02forte\x02 e \x034rosso'))).toBe('pippo: forte e rosso');
+    // The codes are resolved in the fold (`crates/tazzina-core/src/mirc.rs`, where
+    // `plain` has nine tests): the row arrives with both, and the clipboard takes
+    // the one without them. What somebody's client sent stays on the wire.
+    const sent = '\x02forte\x02 e \x034rosso';
+    expect(rowText(row(sent, 'pippo', { plain: 'forte e rosso' }))).toBe('pippo: forte e rosso');
+    // A locally composed row has no runs and no plain text: nothing to strip,
+    // because it is this client's own sentence.
+    expect(rowText(row('ciao'))).toBe('pippo: ciao');
   });
 
   it('leaves a system row unattributed, and an empty row empty', () => {

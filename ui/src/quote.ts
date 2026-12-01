@@ -1,4 +1,3 @@
-import { mircPlainText } from './mirc';
 
 /**
  * Quoting a row into the composer.
@@ -49,6 +48,8 @@ const QUOTE_HEAD = /^<@?[A-Za-z[\]\\`_^{|}][\w[\]\\`_^{|}-]{0,29}> /;
 interface Quotable {
   author: string;
   body: string;
+  /** The body with the mIRC codes gone, as the fold resolved it. */
+  plain?: string;
   kind?: string;
 }
 
@@ -69,7 +70,7 @@ export function quoteOf(message: Quotable): string | null {
   if (message.kind === 'system') return null;
   // A quote is words: the control bytes somebody's client sent are not part of
   // what a human read, and they would land in the reader's own line.
-  const body = mircPlainText(message.body).trim();
+  const body = (message.plain ?? message.body).trim();
   if (body === '') return null;
   const author = message.author.trim();
   // `<nick>`, as the scrollback spells a line: the same head the shedding rule

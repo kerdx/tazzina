@@ -6,7 +6,12 @@ import {
   quoteOf,
 } from './quote';
 
-const said = (body: string, author = 'pippo', kind = 'message') => ({ author, body, kind });
+const said = (body: string, author = 'pippo', kind = 'message', plain?: string) => ({
+  author,
+  body,
+  kind,
+  ...(plain === undefined ? {} : { plain }),
+});
 
 describe('quoteOf', () => {
   it('heads the quote with the nick and closes it with the tail', () => {
@@ -40,8 +45,10 @@ describe('quoteOf', () => {
   });
 
   it('quotes the words, never the control bytes somebody sent', () => {
-    // `\x02` bold and `\x034` red cannot travel into the reader's own line.
-    expect(quoteOf(said('\x02forte\x02 e \x034rosso'))).toBe(
+    // `\x02` bold and `\x034` red cannot travel into the reader's own line: the
+    // fold resolves the body once (`mirc.rs`, nine tests) and the quote takes the
+    // text that has no codes in it.
+    expect(quoteOf(said('\x02forte\x02 e \x034rosso', 'pippo', 'message', 'forte e rosso'))).toBe(
       `<pippo> forte e rosso${REPLY_QUOTE_TAIL}`,
     );
   });

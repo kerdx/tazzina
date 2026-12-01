@@ -2,8 +2,7 @@ import { useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { splitChannels } from '../channels';
 import { linkHref, linkLabel } from '../links';
-import { mircPlainRuns, parseMirc } from '../mirc';
-import type { MircRun } from '../mirc';
+import type { Run } from '../types';
 import { ExternalLink } from './ExternalLink';
 
 /**
@@ -23,7 +22,15 @@ function keyed(node: ReactNode, index: number) {
 }
 
 interface Props {
+  /** The body as text, for the places with no runs (a local notice, an echo). */
   text: string;
+  /**
+   * The runs the fold already resolved, when the text came from the wire.
+   *
+   * Absent means "nothing to style": a locally composed row cannot carry the
+   * sender's codes, because it is this client's own sentence.
+   */
+  runs?: Run[];
   /** A channel name was right-clicked: the pane knows where to put the menu. */
   onChannel?: (name: string, at: { x: number; y: number }) => void;
   /** «Togli la formattazione»: the codes are still stripped, the styles are not. */
@@ -96,7 +103,7 @@ function inline(piece: string, index: number, onChannel?: Props['onChannel']) {
 }
 
 /** The CSS a run asks for, with `\x16` swapping the two colours it was given. */
-function styleOf(run: MircRun): CSSProperties | undefined {
+function styleOf(run: Run): CSSProperties | undefined {
   const fg = run.reverse ? run.bg : run.fg;
   const bg = run.reverse ? run.fg : run.bg;
   const style: CSSProperties = {};
@@ -113,13 +120,26 @@ function styleOf(run: MircRun): CSSProperties | undefined {
   return Object.keys(style).length === 0 ? undefined : style;
 }
 
-export function RichText({ text, onChannel, strip = false }: Props) {
-  // Parsed once per text: a thread that re-renders because a row arrived must not
+const bare = (text: string): Run[] => [
+  {
+    text,
+    bold: false,
+    italic: false,
+    underline: false,
+    strikethrough: false,
+    monospace: false,
+    reverse: false,
+  },
+];
+
+export function RichText({ text, runs: resolved, onChannel, strip = false }: Props) {
+  // One list per text: a thread that re-renders because a row arrived must not
   // re-walk the four hundred bodies above it.
-  const runs = useMemo(
-    () => (strip ? mircPlainRuns(text) : parseMirc(text)),
-    [text, strip],
-  );
+  const runs = useMemo(() => {
+    if (resolved === undefined) return bare(text);
+    // «Togli la formattazione»: the boundaries survive, the attributes do not.
+    return strip ? bare(resolved.map((run) => run.text).join('')) : resolved;
+  }, [text, resolved, strip]);
 
   return (
     <>

@@ -1562,6 +1562,8 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                     })
                 } else {
                     let applied = live.apply(&frame.topic, &frame.payload);
+                    // Rows travel resolved: see `tazzina_doors::with_mirc`.
+                    let applied = tazzina_doors::with_mirc(json!(applied));
                     json!({
                         "type": "applied",
                         "topic": frame.topic,
