@@ -2072,6 +2072,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tazzina-doors"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tazzina-core",
+ "url",
+]
+
+[[package]]
 name = "tazzina-serve"
 version = "0.1.0"
 dependencies = [
@@ -2082,6 +2091,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tazzina-core",
+ "tazzina-doors",
  "tokio",
  "tower-http",
  "tracing",

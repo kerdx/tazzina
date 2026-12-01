@@ -20,9 +20,17 @@ use tauri::State;
 // the name and icon from the app itself; Linux sets both explicitly.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 use tauri_plugin_notification::NotificationExt;
-use tazzina_core::rest::{Cursor, Login, LoginStep, Rest};
-use tazzina_core::wire::Subject;
+use tazzina_core::rest::{Cursor, Rest};
 use tazzina_core::{command, event, phoenix::Frame, userhost, watchlist, ws};
+// The doors themselves — everything between the arguments and the answer — are
+// written once in `tazzina-doors`, because the dev shell answers the same ones
+// over HTTP and the two copies drifted while they were apart. IPC has no
+// statuses, so the refusal's sentence is the whole of it here.
+use tazzina_doors::login_json;
+
+fn client(server: &str) -> Result<Rest, String> {
+    tazzina_doors::client(server).map_err(|refusal| refusal.message)
+}
 use tokio::sync::mpsc;
 use url::Url;
 
@@ -63,27 +71,10 @@ async fn probe(server: String) -> Result<Probe, String> {
     })
 }
 
-/// The login reply as the webview reads it. The subject is re-spelled, not
-/// serialised from the enum: the `unknown` fallback has no JSON form worth
-/// inventing.
-fn login_json(reply: &Login) -> Value {
-    let subject = match &reply.subject {
-        Some(Subject::User { id, name }) => serde_json::json!({"kind": "user", "id": id, "name": name}),
-        Some(Subject::Visitor { id, registered, incognito }) => serde_json::json!({
-            "kind": "visitor",
-            "id": id,
-            "registered": registered,
-            "incognito": incognito,
-        }),
-        _ => Value::Null,
-    };
-    serde_json::json!({ "token": reply.token, "subject": subject })
-}
-
 /// A per-client token (sent as the password, per the contract) or nick and
-/// password. The reply's token is the bearer for every later call; a TOTP
-/// account gets `{"challenge_token": …}` instead, and answers it with
-/// `totp_verify`.
+/// password, where a blank password is a guest. The door — every step of it,
+/// including the two 202 shapes — is `tazzina_doors::login`; what is left here
+/// is the IPC argument list, which is the only part this transport owns.
 #[tauri::command(rename_all = "snake_case")]
 async fn login(
     server: String,
@@ -91,23 +82,9 @@ async fn login(
     password: String,
     incognito: Option<bool>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?;
-    match rest
-        .login_step_with(&identifier, &password, incognito.unwrap_or(false))
+    tazzina_doors::login(&server, &identifier, &password, incognito.unwrap_or(false))
         .await
-        .map_err(|error| error.detail())?
-    {
-        LoginStep::Done(reply) => Ok(login_json(&reply)),
-        LoginStep::Totp { challenge_token } => {
-            Ok(serde_json::json!({ "challenge_token": challenge_token }))
-        }
-        // A passkey account answers the same 202 with the WebAuthn options in
-        // place of a challenge token: the webview hands them to
-        // `navigator.credentials.get` and comes back through `passkey_second_factor`.
-        LoginStep::Passkey { options } => {
-            Ok(serde_json::json!({ "passkey_options": options }))
-        }
-    }
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /auth/passkeys/options` — the WebAuthn options for a passwordless
@@ -2304,16 +2281,6 @@ fn silence_black_window() {
     if let Some(value) = no_dmabuf(current.as_deref()) {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", value);
     }
-}
-
-fn client(server: &str) -> Result<Rest, String> {
-    let base = Url::parse(server.trim()).map_err(|error| format!("indirizzo non valido: {error}"))?;
-    // One installation id for the whole app run: a TOTP challenge is bound to
-    // the client id that asked for it, and a fresh id per command would make
-    // `totp_verify` answer a challenge issued to another id.
-    Rest::new(base)
-        .map(|rest| rest.with_client_id(tazzina_core::rest::installation_id()))
-        .map_err(|error| error.detail())
 }
 
 #[cfg(all(test, target_os = "linux"))]

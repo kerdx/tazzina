@@ -31,6 +31,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tazzina-core = { path = "../crates/tazzina-core" }
+tazzina-doors = { path = "../crates/tazzina-doors" }
 
 # Linux and the BSDs: the notification carries the app name and its icon, which
 # the tauri plugin does not let us set (it would show the executable's name).

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/tazzina-core", "crates/tazzina", "crates/tazzina-serve"]
+members = ["crates/tazzina-core", "crates/tazzina-doors", "crates/tazzina", "crates/tazzina-serve"]
 # The Tauri shell is its own workspace: it needs the system webview at build
 # time, and the wire crates must build without one.
 exclude = ["src-tauri"]

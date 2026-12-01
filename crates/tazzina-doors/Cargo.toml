@@ -1,0 +1,11 @@
+[package]
+name = "tazzina-doors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tazzina-core = { path = "../tazzina-core" }
+serde_json.workspace = true
+url.workspace = true

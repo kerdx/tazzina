@@ -29,9 +29,10 @@ use tazzina_core::command as verb;
 use tazzina_core::phoenix::Frame;
 use tazzina_core::rest::{
     Cursor,
-    ConnectionState, IdentityChange, Login, LoginStep, ProfileChange, Rest, RestError,
+    ConnectionState, IdentityChange, ProfileChange, Rest, RestError,
 };
-use tazzina_core::wire::{Boot, Subject};
+use tazzina_core::wire::Boot;
+use tazzina_doors::login_json;
 use tower_http::cors::CorsLayer;
 use tazzina_core::event;
 use tazzina_core::userhost;
@@ -514,15 +515,15 @@ struct NetworksArgs {
 /// answers a boolean, and one door with two answer shapes is a door a caller has
 /// to guess about.
 async fn server_pass(Json(args): Json<ServerPassArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    let reply = match args.server_pass {
-        Some(secret) => rest.server_pass_set(&args.network, &secret).await,
-        None => rest.server_pass(&args.network).await,
-    }
-    .map_err(Failure::rest)?;
-    Ok(Json(
-        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
-    ))
+    let answer = tazzina_doors::server_pass(
+        &args.server,
+        &args.token,
+        &args.network,
+        args.server_pass.as_deref(),
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -894,40 +895,19 @@ async fn probe(Json(args): Json<ProbeArgs>) -> Result<Json<Value>, Failure> {
     })))
 }
 
-/// The login reply as the UI reads it. The subject is re-spelled here rather
-/// than serialised from the enum: a `#[serde(other)]` fallback has no JSON
-/// form worth inventing.
-fn login_json(reply: &Login) -> Value {
-    let subject = match &reply.subject {
-        Some(Subject::User { id, name }) => json!({"kind": "user", "id": id, "name": name}),
-        Some(Subject::Visitor { id, registered, incognito }) => json!({
-            "kind": "visitor",
-            "id": id,
-            "registered": registered,
-            "incognito": incognito,
-        }),
-        _ => Value::Null,
-    };
-    json!({ "token": reply.token, "subject": subject })
-}
 
 async fn login(Json(args): Json<LoginArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?;
-    match rest
-        .login_step_with(&args.identifier, &args.password, args.incognito.unwrap_or(false))
-        .await
-        .map_err(Failure::rest)?
-    {
-        LoginStep::Done(reply) => Ok(Json(login_json(&reply))),
-        // A TOTP account answers 202 with a challenge, not a refusal: the UI
-        // asks for the code and calls /dev/totp_verify with this token.
-        LoginStep::Totp { challenge_token } => Ok(Json(json!({ "challenge_token": challenge_token }))),
-        // A passkey account answers the same 202, carrying the WebAuthn options
-        // instead of a challenge token: the UI hands them to
-        // `navigator.credentials.get` and posts the assertion back to
-        // /dev/passkey_second_factor.
-        LoginStep::Passkey { options } => Ok(Json(json!({ "passkey_options": options }))),
-    }
+    // The door is `tazzina_doors::login`: the two 202 shapes (a TOTP challenge,
+    // a passkey ceremony) come back as JSON and the webview spends them.
+    let answer = tazzina_doors::login(
+        &args.server,
+        &args.identifier,
+        &args.password,
+        args.incognito.unwrap_or(false),
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -2311,19 +2291,23 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
 }
 
 fn client(server: &str) -> Result<Rest, Failure> {
-    let base = Url::parse(server.trim())
-        .map_err(|error| Failure::blunt(format!("indirizzo non valido: {error}")))?;
-    // One installation id for the whole shell: a TOTP challenge is bound to
-    // the client id that asked for it, and a fresh id per request would make
-    // every verify answer a challenge it never saw.
-    Rest::new(base)
-        .map(|rest| rest.with_client_id(tazzina_core::rest::installation_id()))
-        .map_err(|error| Failure::blunt(error.to_string()))
+    tazzina_doors::client(server).map_err(Failure::from)
 }
 
 /// A refusal the UI can print: the message is meant to be read, so the status
 /// distinguishes "the address is wrong" from "the server said no".
 struct Failure(StatusCode, String);
+
+impl From<tazzina_doors::Refusal> for Failure {
+    /// A door's refusal knows the status the server chose; the transport's only
+    /// job is to keep it instead of flattening every refusal into one number.
+    fn from(refusal: tazzina_doors::Refusal) -> Self {
+        Self(
+            StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::BAD_REQUEST),
+            refusal.message,
+        )
+    }
+}
 
 impl Failure {
     fn blunt(message: String) -> Self {

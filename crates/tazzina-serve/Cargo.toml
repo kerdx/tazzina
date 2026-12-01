@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 tazzina-core = { path = "../tazzina-core" }
+tazzina-doors = { path = "../tazzina-doors" }
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true
