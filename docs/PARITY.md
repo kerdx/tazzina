@@ -51,6 +51,19 @@ Dropped as out of scope, with the reason:
   386–397. What stays in perimeter is therefore the **login** half of these surfaces, under
   `/auth` (275–297, pre-auth by design): `passkeys/options`/`verify`/`second-factor`/`recover`
   (280–283) and `share/consume` (289).
+**Correction, measured 2026-12-01 (the credential decides, not the route).** The paragraph
+above is true of a **per-client token**, and false of the bearer tazzina actually holds:
+`POST /auth/login` answers a **session** token, and with it `GET /me/totp` answered `200
+{"enabled": false}`, `POST /me/client-tokens {label, password}` answered `201` with a token
+built from the account's own password, `GET /e2e/pairings/offer` answered `200 {"offer":
+null}` and `POST /e2e/pairings` answered `201` with a rendezvous id. The per-client token
+minted in the same breath answered `403 client_token_scope` on `/me/totp`,
+`/me/client-tokens`, `/me/passkeys` and both pairing routes, while `/me` stayed `200`. So
+these surfaces are **reachable from a client that signs in with a password**, which is what
+both shells of this one do: the rows below that used to say «unreachable from a client» say
+instead what is implemented, and §1's `login / tokens` row and §2's `e2e_pairing_*` rows are
+the sweep of what the door opens.
+
 - **Test-only routes** — `POST …/read-cursor/force`, `POST …/e2e/inbox/expire` (868–876),
   compile-gated to `:dev`/`:test`; the prod release does not contain them (872–873).
 - **Embedded SPA** — `GET /service-worker.js`, `GET /*path` (893–894): the reference web
