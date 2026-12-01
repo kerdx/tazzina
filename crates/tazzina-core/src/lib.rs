@@ -24,5 +24,7 @@ pub mod proto;
 pub mod rest;
 pub mod userhost;
 pub mod watchlist;
+pub mod window;
+pub mod state;
 pub mod wire;
 pub mod ws;

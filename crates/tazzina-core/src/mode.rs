@@ -11,12 +11,12 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::isupport::{self, Isupport};
 
 /// A channel's mode set: the letters it holds, and the value each carries.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeState {
     pub letters: Vec<String>,
     /// A letter with no value maps to `None` — an empty string here would be a value the
@@ -25,7 +25,7 @@ pub struct ModeState {
 }
 
 /// One row of a MODE dialog: the letter, its class, whether it is on, and its value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModeRow {
     pub letter: String,
     pub kind: String,

@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The widest rank order tazzina knows, senior first.
@@ -28,7 +28,7 @@ use serde_json::Value;
 pub const DEFAULT_RANKS: [&str; 5] = ["~", "&", "@", "%", "+"];
 
 /// The four classes of channel mode (`CHANMODES=A,B,C,D`), each a list of letters.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chanmodes {
     /// Type A: the list modes (`b`, `e`, `I`), always with a parameter.
     pub a: Vec<String>,
@@ -41,7 +41,7 @@ pub struct Chanmodes {
 }
 
 /// The table, once the payload turned out to be one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Isupport {
     pub chanmodes: Chanmodes,
