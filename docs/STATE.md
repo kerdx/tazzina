@@ -583,8 +583,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    taggata del fold sotto i nomi che i pannelli leggono, e `phrased.ts` che scrive la
    frase di ogni `event` e legge l'orologio: le righe escono dal Rust con `body` e `time`
    vuoti proprio perché quelle due cose sono del lettore.
-   **Resta**, in quest'ordine: cancellare il fold TypeScript (`applyRow`/`applyEvent` in
-   `live.ts`, 1461 righe) e i suoi test, e `socket.ts` se resta scoperto.
+   Il fold TypeScript non c'è più: `live.ts` è passato da 1606 a 521 righe e tiene solo
+   `adopt`, `applyLive` (le due cose che restano sue: un `error` e la `phx_reply` di un
+   join), gli helper dei membri e `withLine`. I sei file di test che provavano il fold
+   sono spariti con lui: quello che provavano ora è in `state.rs` — e dove mancava un
+   caso (`connection_state_changed`, `keep_nick_changed`, `archive_changed`,
+   `whois_avatar_ready`) il caso è stato aggiunto prima di cancellare il test.
+   **Fase 3 chiusa** su tutti e tre i punti: il fold, la sessione, le porte, il flip.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e
    le tre superfici (CLI, desktop, `tazzina-serve`) chiamano lo stesso codice. *Nota*: finché
    la fase 3 non è finita, la UI continua a ripiegare in TS — un kind che `state.rs` non

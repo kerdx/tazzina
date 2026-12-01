@@ -27,6 +27,16 @@ Read directly for this file, never quoted from memory:
   a file under `cicchetto/src` — and were **not** measured on a live socket unless the cell
   says so.
 
+- **Update: the fold moved, 2026-12-01.** Every cell below that names `live.ts` (or
+  `boot.ts::rowToMessage`) as the place a frame is *folded* now names `crates/
+  tazzina-core/src/state.rs` — the kinds, the digests in `digest.rs`, the session that
+  owns the subscriptions in `live.rs` — and `live.ts` is what is left of the shell's
+  side: `adopt` (the fold's answer under the names the panes read) and `phrased.ts` (the
+  sentence and the clock, which are the reader's). The behaviour each cell describes is
+  unchanged; only the file that earns it moved. Rows that name `live.ts` as the caller
+  of a REST door, of a verb, or of `foldCounts` for a `phx_join` reply are still exact —
+  replies are not folded, they are read where the subscription is made.
+
 Two rules. **"What tazzina does today" is read off the code**, and a capability that exists
 in the library with no UI path reaching it says so. **No shape is guessed**: where the
 protocol document states none, the cell says so instead of inventing one.

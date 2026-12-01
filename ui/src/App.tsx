@@ -907,12 +907,9 @@ export function App() {
           // about to hand over. The mirror lags a render, and two frames in one
           // tick would otherwise both start from it — which is how `joined`
           // used to be undone by `window_pending`.
-          const applied = applyLive(
-            frame,
-            latest.current.windows,
-            ownNickRef.current,
-            networks.current,
-          );
+          // Nothing to fold with: the door sent the answer, and the two numbers the
+          // frame used to need (`ownNick`, the network pairs) live in the session now.
+          const applied = applyLive(frame, latest.current.windows);
           if (applied.severed) {
             setStage({ at: 'door' });
             return;
@@ -1292,9 +1289,7 @@ export function App() {
           // only `/me` can make, so the read is re-armed (and coalesced) here.
           if (applied.counts) refreshBadge();
           if (!applied.changed) return;
-          setRoom((current) =>
-            withLine(current, frame, ownNickRef.current, networks.current),
-          );
+          setRoom((current) => withLine(current, frame));
         },
         // The first open is this session's own; a later one is a socket that
         // went away and came back, and the session has a hole to fill. The

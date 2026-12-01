@@ -2020,6 +2020,65 @@ mod tests {
     }
 
     #[test]
+    fn the_archive_listing_moved_and_the_settings_box_learns_it_too() {
+        let archive = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "archive_changed", "network_slug": "azzurra" }),
+            talking(),
+        );
+        let changed = archive.archive_changed.expect("a listing");
+        assert_eq!(changed.slug, "azzurra");
+        // No target: `archive_changed` says the listing moved, `purged` says which row.
+        assert!(changed.target.is_none());
+        // A frame that names no network names nothing to re-read.
+        assert!(apply("grappa:user:azzurra", &json!({ "kind": "archive_changed" }), talking())
+            .archive_changed
+            .is_none());
+
+        let keep = apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "keep_nick_changed", "network_slug": "azzurra", "keep_nick": true }),
+            talking(),
+        );
+        let keep = keep.keep_nick.expect("a switch");
+        assert!(keep.keep_nick);
+        // A value that is not a boolean is not a switch: guessing one would leave the
+        // box showing a setting the server never agreed to.
+        assert!(apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "keep_nick_changed", "network_slug": "azzurra", "keep_nick": "sì" }),
+            talking()
+        )
+        .keep_nick
+        .is_none());
+    }
+
+    #[test]
+    fn an_avatar_that_finished_caching_is_a_patch_for_a_card_already_open() {
+        let payload = json!({ "kind": "whois_avatar_ready", "network": "azzurra",
+                              "nick": "vjt", "avatar_url": "/networks/7/peer_avatar/vjt" });
+        let applied = apply("grappa:user:azzurra", &payload, talking());
+        match applied.frame.expect("a frame") {
+            crate::digest::Frame::PeerAvatar { network, nick, route } => {
+                assert_eq!(network, "azzurra");
+                assert_eq!(nick, "vjt");
+                // The route names the network by **id**, so it is carried as it came and
+                // never rebuilt from a slug.
+                assert_eq!(route, "/networks/7/peer_avatar/vjt");
+            }
+            other => panic!("expected an avatar patch, got {other:?}"),
+        }
+        // A patch with no route would be a card with a hole in it.
+        assert!(apply(
+            "grappa:user:azzurra",
+            &json!({ "kind": "whois_avatar_ready", "network": "azzurra", "nick": "vjt" }),
+            talking()
+        )
+        .frame
+        .is_none());
+    }
+
+    #[test]
     fn the_watch_list_and_a_dcc_prompt_are_handed_up_as_they_arrived() {
         // Neither is window state: the app holds the id → slug pairs a presence call
         // needs, and the banner files the offer under the window the payload names.
