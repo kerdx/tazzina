@@ -80,6 +80,7 @@ export const COMMANDS: readonly string[] = [
   'back',
   'umode',
   'banlist',
+  'recover',
   'names',
   'notice',
   'list',
@@ -204,6 +205,13 @@ export function parseSlash(input: string, context: SlashContext): Slash {
       // the name the frame has always carried (#221).
       const target = args[0] ?? context.channel;
       return verb('who', { channel: target });
+    }
+    case 'recover': {
+      // «Recover my identity» (#581): one ask, no arguments, and the answer is a
+      // sequence of rows on the user topic — `recover_progress` per step, then
+      // one `recover_result`. A visitor is refused by the server, so nothing is
+      // gated here: the refusal has a token and a sentence of its own.
+      return verb('recover', {});
     }
     case 'lusers': {
       // `/lusers`, `/lusers <mask>`, `/lusers <mask> <server>`: a server with

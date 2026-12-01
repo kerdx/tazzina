@@ -225,6 +225,12 @@ pub enum Command {
     /// (`{:noreply, socket}`), and its whole job is to let the server fire
     /// `:ws_all_hidden` now instead of after its 30 s debounce.
     ClientClosing,
+    /// `recover` — «recover my identity» (#581): `{network_id}` and nothing
+    /// else. It acks immediately and the multi-step outcome (IDENTIFY → `+r` →
+    /// NICK → RECOVER/RELEASE → NICK) arrives as `recover_progress` rows and one
+    /// terminal `recover_result` on the user topic. A visitor is refused
+    /// `not_visitor`, a session with nothing to recover `nothing_to_recover`.
+    Recover { network: i64 },
 }
 
 impl Command {
@@ -257,6 +263,7 @@ impl Command {
             Command::Away { .. } => "away",
             Command::Visibility { .. } => "visibility",
             Command::ClientClosing => "client_closing",
+            Command::Recover { .. } => "recover",
         }
     }
 
@@ -440,6 +447,8 @@ impl Command {
             // The only two payloads with no network between them.
             Command::Visibility { visible } => json!({ "visible": visible }),
             Command::ClientClosing => json!({}),
+            // The shape the `recover` clause guards on: one integer, no args.
+            Command::Recover { network } => json!({ "network_id": network }),
         }
     }
 
@@ -474,6 +483,7 @@ impl Command {
             | Command::Admin { network, .. }
             | Command::Links { network, .. }
             | Command::Away { network, .. }
+            | Command::Recover { network }
             | Command::Raw { network, .. } => Some(*network),
         }
     }
@@ -498,6 +508,9 @@ impl Command {
             // question was asked, which the caller knows and this does not.
             // An open query names the window it creates, not one to draw in.
             Command::Visibility { .. } | Command::ClientClosing => None,
+            // A recover is about the connection, not a window: its rows belong
+            // in `$server`, which the caller picks.
+            Command::Recover { .. } => None,
             Command::Whois { .. }
             | Command::Whowas { .. }
             | Command::OpenQuery { .. }
@@ -643,6 +656,9 @@ pub fn from_json(value: &Value) -> Option<Command> {
             network,
             channel: text("channel").filter(|channel| !channel.trim().is_empty())?,
         },
+        // No argument to validate beyond the guarded id: the ask is the whole
+        // verb, and the server's answer is what says whether it may start.
+        "recover" => Command::Recover { network },
         "lusers" => {
             let mask = text("mask").filter(|mask| !mask.trim().is_empty());
             // A server with no mask is refused upstream (positional framing), so
@@ -706,6 +722,12 @@ pub const ERROR_TOKENS: &[&str] = &[
     "rate_limited",
     // `banlist` with a letter this network never published (§5c, #1251).
     "unsupported_list_mode",
+    // `recover` (#581): a visitor cannot ask, an identified session has nothing
+    // to recover, and two recoveries of one session do not run at once.
+    "not_visitor",
+    "nothing_to_recover",
+    "already_identified",
+    "recovery_in_progress",
 ];
 
 /// The `error` token of a refused command, read out of a `phx_reply` payload.
@@ -1239,6 +1261,23 @@ mod tests {
             line: "VERSION".into(),
         };
         assert_eq!(raw.channel(), None);
+    }
+
+    #[test]
+    fn recover_asks_about_one_network_and_names_no_window() {
+        let recover = Command::Recover { network: 3 };
+        assert_eq!(recover.event(), "recover");
+        assert_eq!(recover.payload(), json!({ "network_id": 3 }));
+        assert_eq!(recover.network(), Some(3));
+        // Its rows are the connection's, so the caller picks `$server` for them.
+        assert_eq!(recover.channel(), None);
+        // The webview's line: no argument but the id it already carries.
+        assert_eq!(
+            from_json(&json!({ "type": "verb", "event": "recover", "network": 3, "payload": {} })),
+            Some(Command::Recover { network: 3 })
+        );
+        // A recover with no network is a guess about whose identity to recover.
+        assert!(from_json(&json!({ "type": "verb", "event": "recover", "payload": {} })).is_none());
     }
 
     #[test]

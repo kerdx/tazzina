@@ -47,6 +47,12 @@ interface Props {
    * idempotent, so a stale box is one click away from undoing a real change.
    */
   keepNick?: { slug: string; keepNick: boolean };
+  /**
+   * `recover` (#581): ask Services to give the nick back. The rows arrive on the
+   * user topic — `recover_progress` per step, then `recover_result` — and land in
+   * the network's `$server`, which is where the connection's own news goes.
+   */
+  onRecover?: (slug: string) => void;
 }
 
 /**
@@ -64,7 +70,7 @@ interface Props {
  * already up and never reconnects. The screen says so where it matters instead of
  * pretending the two are the same write.
  */
-export function NetworkPane({ server, token, networks, onAttached, keepNick }: Props) {
+export function NetworkPane({ server, token, networks, onAttached, keepNick, onRecover }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
   const [rows, setRows] = useState<NetworkRow[] | null>(null);
@@ -303,6 +309,19 @@ export function NetworkPane({ server, token, networks, onAttached, keepNick }: P
             >
               {tr('shell.network.nick.now')}
             </button>
+            {onRecover && (
+              // A ghost holds the nick: this asks Services for it back, and the
+              // steps it walks arrive in `$server` — the pane stays open, because
+              // a recovery is a sequence, not a click that ends.
+              <button
+                type="button"
+                className="perform-save"
+                disabled={slug === ''}
+                onClick={() => onRecover(slug)}
+              >
+                {tr('shell.network.recover')}
+              </button>
+            )}
             {saved === 'shell.network.saved' && (
               <span className="perform-saved">{tr('shell.network.saved')}</span>
             )}

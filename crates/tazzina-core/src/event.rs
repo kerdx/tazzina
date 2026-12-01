@@ -122,6 +122,10 @@ pub const HANDLED: &[&str] = &[
     // membership and identity
     "nick_change",
     "session_identity_changed",
+    // ghost recovery (#581): the steps of one sequence, then its outcome. Both
+    // name the network by **slug**, and neither is replayed
+    "recover_progress",
+    "recover_result",
     // the reader's own modes, per network, on the user topic
     "umode_changed",
     "supported_umodes_changed",

@@ -526,6 +526,14 @@ export function Chat({
           serverFacts={serverFacts}
           bundle={bundle}
           onStrip={onStrip}
+          onRecover={(slug) => {
+            // The verb names a network and nothing else; its rows land in that
+            // network's `$server`, so that is the window the verb travels with.
+            const target = windows.find(
+              (window) => window.network === slug && window.name === '$server',
+            );
+            if (target) onVerb(target, 'recover', {});
+          }}
         />
       )}
     </div>

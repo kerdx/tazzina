@@ -50,6 +50,11 @@ interface Props {
   bundle?: Bundle | null;
   /** Move the local half of `strip_formatting` with the server's. */
   onStrip?: (strip: boolean) => void;
+  /**
+   * `recover` (#581) for one network: the ask travels on the socket, so the app
+   * sends it and the settings pane only offers the button.
+   */
+  onRecover?: (slug: string) => void;
 }
 
 /**
@@ -84,6 +89,7 @@ export function SettingsSheet({
   serverFacts = null,
   bundle = null,
   onStrip,
+  onRecover,
 }: Props) {
   return (
     <SettingsDialog
@@ -131,6 +137,7 @@ export function SettingsSheet({
       serverFacts={serverFacts}
       bundle={bundle}
       onStrip={onStrip}
+      onRecover={onRecover}
     />
   );
 }

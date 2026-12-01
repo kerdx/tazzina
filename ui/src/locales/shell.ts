@@ -242,6 +242,7 @@ export const it = {
   'shell.dcc.accept': 'Accetta',
   'shell.dcc.refuse': 'Rifiuta',
   'shell.network.nick.now': 'Rinomina ora',
+  'shell.network.recover': 'Recupera l\'identità',
   'shell.network.nick.saved': 'rinominato',
   'shell.network.nick.note':
     '«Salva» scrive il nick sulla credenziale e vale dal prossimo collegamento; «Rinomina ora» lo cambia sulla sessione aperta, senza riconnettere.',
@@ -714,6 +715,7 @@ export const en: Record<keyof typeof it, string> = {
   'shell.dcc.accept': 'Accept',
   'shell.dcc.refuse': 'Refuse',
   'shell.network.nick.now': 'Rename now',
+  'shell.network.recover': 'Recover the identity',
   'shell.network.nick.saved': 'renamed',
   'shell.network.nick.note':
     'Save writes the nick to the credential and it takes effect at the next connect; Rename now changes it on the session that is up, without reconnecting.',

@@ -100,6 +100,10 @@ describe('parseSlash', () => {
     // `/lusers` alone is the whole request; the optional mask and server are
     // passed on positionally, and a server with no mask is not sent at all.
     expect(parseSlash('/lusers', at)).toEqual({ kind: 'verb', event: 'lusers', payload: {} });
+
+    // `/recover` is the whole ask: one network, no arguments, and the sequence
+    // that follows arrives as rows on the user topic rather than as a reply.
+    expect(parseSlash('/recover', at)).toEqual({ kind: 'verb', event: 'recover', payload: {} });
     expect(parseSlash('/lusers *', at)).toEqual({
       kind: 'verb',
       event: 'lusers',

@@ -87,6 +87,8 @@ interface Props {
    * `display.format` at boot, and a write moves both.
    */
   onStrip?: (strip: boolean) => void;
+  /** `recover` (#581) for one network: the socket carries it, so the app sends it. */
+  onRecover?: (slug: string) => void;
 }
 
 /**
@@ -122,6 +124,7 @@ export function SettingsDialog({
   serverFacts = null,
   bundle = null,
   onStrip,
+  onRecover,
 }: Props) {
   const tr = useT();
   const panel = useRef<HTMLDivElement | null>(null);
@@ -259,6 +262,7 @@ export function SettingsDialog({
                       networks={watchNetworks}
                       onAttached={onAttached}
                       keepNick={keepNick}
+                      onRecover={onRecover}
                     />
                   ) : (
                     <p className="settings-note">{tr('shell.pref.network.away')}</p>

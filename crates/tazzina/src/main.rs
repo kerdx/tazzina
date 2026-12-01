@@ -177,6 +177,12 @@ enum Command {
     /// reply is what prints here: `user` and `host`, or `not_cached` — the
     /// fail-closed refusal a ban-mask builder shows instead of guessing a host.
     Userhost { nick: String },
+    /// /recover — «recupera l'identità» (#581): `recover {network_id}`, no
+    /// arguments. It acks at once and the sequence (IDENTIFY → `+r` → NICK →
+    /// RECOVER/RELEASE → NICK) arrives as `recover_progress` rows and one
+    /// `recover_result`, both naming the network by **slug**. Watching is how a
+    /// caller sees the steps, so `--watch` is worth more here than anywhere.
+    Recover,
     /// /visibility — tell the server whether this tab is in the foreground. The
     /// one verb with no network: it is about the socket, not a connection.
     /// `--hidden` rather than a value, because the interesting case is the one a
@@ -465,6 +471,11 @@ async fn run() -> Result<()> {
 
         Command::Userhost { nick } => {
             ask_userhost(&cli, &rest, nick).await?;
+        }
+
+        Command::Recover => {
+            let command = |network: i64| Irc::Recover { network };
+            send_verb(&cli, &rest, None, command).await?;
         }
 
         Command::Visibility { hidden } => {
@@ -761,6 +772,25 @@ fn summary(event: &Event) -> String {
             _ => event.str("reason").unwrap_or("-").to_string(),
         };
         return format!("{} {what}", event.str("network").unwrap_or("-"));
+    }
+
+    // Ghost recovery: one line per step, and the terminal one says what became
+    // of it. Both name the network by slug and carry no window.
+    if event.kind == "recover_progress" {
+        return format!(
+            "{} {} {}",
+            event.str("network").unwrap_or("-"),
+            event.str("step").unwrap_or("-"),
+            event.str("status").unwrap_or("-")
+        );
+    }
+    if event.kind == "recover_result" {
+        return format!(
+            "{} {} {}",
+            event.str("network").unwrap_or("-"),
+            event.str("outcome").unwrap_or("-"),
+            event.str("reason").unwrap_or("")
+        );
     }
 
     // The ack behind an `INVITE` names a channel and a peer and carries no row,
