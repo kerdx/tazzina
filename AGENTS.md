@@ -46,6 +46,12 @@ source list, never copy the number into prose.
 - Tests derive from the contract, not from the implementation.
 - `cargo clippy --all-targets` stays silent in both workspaces; `npm --prefix ui
   test` stays green.
+- **Do not run `cargo fmt` on the workspace.** This tree is not rustfmt-shaped: under
+  the default settings it rewrites ~170 hunks across ~30 files, and no `rustfmt.toml`
+  tried (wider `max_width`, `use_small_heuristics`) gets close — the code is wrapped by
+  hand at about 100 columns. Running it churns files that are not yours, which the rule
+  below forbids anyway. Format the file you are writing, by hand, or `rustfmt <file>`
+  only when the whole file is yours.
 
 ## Git: only your own work
 

@@ -988,6 +988,11 @@ npm --prefix ui test                         # the UI cases (vitest, one file pe
 npm --prefix ui run build                    # tsc --noEmit + vite
 cat ~/.config/tazzina/prefs.json             # what this installation remembers (theme, widths, drafts, servers)
 
+# NOT a check: `cargo fmt --check` fails on ~170 hunks in ~30 files, because this tree is
+# wrapped by hand at about 100 columns and is not rustfmt-shaped — no `rustfmt.toml` tried
+# (`max_width`, `use_small_heuristics`) comes close. Format only a file you wrote; a
+# workspace-wide `cargo fmt` rewrites other people's code (AGENTS.md, house rules).
+
 # the memory §3 quotes: PSS of an app's whole process tree, 8 s after launch
 tree() { local out="$1"; for c in $(ps -o pid= --ppid "$1"); do out="$out $c"; tree "$c"; done; echo "$out"; }
 pss()  { for p in $(echo $(tree "$1") | tr ' ' '\n' | sort -u); do
