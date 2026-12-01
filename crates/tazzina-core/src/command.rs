@@ -759,9 +759,11 @@ pub const ERROR_TOKENS: &[&str] = &[
     "rate_limited",
     // `banlist` with a letter this network never published (§5c, #1251).
     "unsupported_list_mode",
-    // `recover` (#581): a visitor cannot ask, an identified session has nothing
-    // to recover, and two recoveries of one session do not run at once.
-    "not_visitor",
+    // `recover` (#581): an identified session has nothing to recover, and two
+    // recoveries of one session do not run at once. The third refusal,
+    // `:not_visitor`, is never a wire token — `grappa_channel.ex` maps it to
+    // `forbidden` before it leaves the server — so it is deliberately not here:
+    // a list of tokens the client will never see is a list that lies.
     "nothing_to_recover",
     "already_identified",
     "recovery_in_progress",

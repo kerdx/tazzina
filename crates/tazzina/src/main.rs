@@ -1252,6 +1252,11 @@ fn verb_hint(token: &str) -> &'static str {
         "forbidden" => "the server refuses this from here",
         "rate_limited" => "request budget exhausted",
         "unsupported_list_mode" => "this network publishes no such list: try b, e, I or another letter it advertises",
+        // `recover` (#581), in the order a session meets them: nothing to give back,
+        // already given back, and a sequence that is still running.
+        "nothing_to_recover" => "this session holds no identity to recover",
+        "already_identified" => "already identified to Services: there is nothing to recover",
+        "recovery_in_progress" => "a recovery is already running on this session",
         _ => "refused by the server (unknown token: read the payload)",
     }
 }
