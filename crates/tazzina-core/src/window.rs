@@ -166,6 +166,25 @@ pub struct Message {
     /// The kind the server spelled, when it is not a `privmsg`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wire: Option<String>,
+    /// Present on a system row that came from the wire, never on a local notice.
+    ///
+    /// The text in `body` is a snapshot in the language of the moment it arrived; the
+    /// event is what a thread re-reads when the reader switches language. The Rust fold
+    /// therefore leaves `body` **empty** on a phrased row and ships the event: words are
+    /// the renderer's job, and this is where that boundary is written down.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<MessageEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageEvent {
+    pub kind: String,
+    pub sender: String,
+    /// The row's own `meta`, as the server sent it: the arguments a system line needs
+    /// (`args`, `member_modes`, `modes`) and nothing this client guessed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<serde_json::Value>,
 }
 
 /// What one frame did, in the shape the UI already applies (`live.ts`'s `Applied`).
@@ -305,6 +324,7 @@ mod tests {
             e2e: None,
             mention: None,
             wire: None,
+            event: None,
         };
         let value = serde_json::to_value(&row).expect("json");
         assert_eq!(value["windowId"], "azzurra/#a");

@@ -538,8 +538,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `connection_state_changed`, `connection_progress`, i tre «rileggi le superfici»,
    `archive_changed`/`purged`, `keep_nick_changed`, `isupport_changed`, `own_nick_changed`,
    `channel_modes_changed`, `channel_created` e i sei che aprono o chiudono una finestra.
-   **Resta**, in quest'ordine: i kind con una riga o un digesto (`message`, i `*_bundle`,
-   `whois`, `names_reply`, `mentions_bundle`, `recover_*`, `e2e`), poi `core::live` (il socket
+   Poi i kind con una riga: `message` (privmsg/action/notice, join/part/quit/kick,
+   `nick_change`, `mode`, `topic`, `server_event`) più `window_counts`, `read_cursor_set`,
+   `members_seeded` e `topic_changed`. La riga esce **phrased** — `event` compilato, `body`
+   vuoto — perché la frase è i18n e l'orologio è del lettore; `own` lo decide il chiamante
+   (`apply_as` con il proprio nick), e un part proprio chiude la finestra.
+   **Resta**, in quest'ordine: i digesti (`*_bundle`, `whois`, `names_reply`, `mentions_bundle`,
+   `recover_*`, `e2e`), poi `core::live` (il socket
    che guida il fold), poi le due porte (`applied` emesso da Tauri, `/dev/stream` in
    `tazzina-serve`), poi la UI che si iscrive e la cancellazione di `live.ts`/`socket.ts`.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e
