@@ -8,16 +8,16 @@
 //! being, records the subscription it owes; `drain_joins` hands the caller the frames to
 //! write.
 //!
-//! A join carries a `ref`, and the next one is a counter this session holds rather than a
-//! number the caller invents. Nothing here touches a socket: `phoenix::Frame` is the wire
-//! shape, and the transport belongs to the shell.
+//! What comes out is **topics**, not frames: the `ref` a `phx_join` needs is a counter of
+//! the connection, and the connection is the shell's. Nothing here touches a socket.
 
 use std::collections::BTreeSet;
 
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 
 use crate::event;
-use crate::phoenix::Frame;
 use crate::state;
 use crate::window::{Applied, Window};
 
@@ -32,7 +32,6 @@ pub struct Live {
     subscribed: BTreeSet<String>,
     /// Topics owed but not yet sent, in the order they were discovered.
     pending: Vec<String>,
-    next_ref: usize,
 }
 
 impl Live {
@@ -44,7 +43,6 @@ impl Live {
             networks: Vec::new(),
             subscribed: BTreeSet::new(),
             pending: Vec::new(),
-            next_ref: 1,
         }
     }
 
@@ -94,17 +92,21 @@ impl Live {
         applied
     }
 
-    /// The first joins of a connection: the account's own topic, then every window.
+    /// The topics a connection must join, the account's own first.
     ///
     /// The user topic comes first and alone, because every other topic is nested under
     /// it — a client that subscribed bottom-up would learn nothing until the top landed.
-    pub fn hello(&mut self, windows: &[(String, String)]) -> Vec<Frame> {
-        let mut frames = vec![self.join(event::user_topic(&self.user))];
+    pub fn hello(&mut self, windows: &[(String, String)]) -> Vec<String> {
+        let user_topic = event::user_topic(&self.user);
+        // The account topic is a topic subscribed like any other, so a reconnect asks
+        // for it again instead of starting under a parent it never joined.
+        self.subscribed.insert(user_topic.clone());
+        let mut topics = vec![user_topic];
         for (network, window) in windows {
             self.subscribe(network, window);
         }
-        frames.extend(self.drain_joins());
-        frames
+        topics.extend(self.drain_topics());
+        topics
     }
 
     /// Ask for a window's topics: its `$server`, and the window itself.
@@ -124,13 +126,12 @@ impl Live {
         }
     }
 
-    /// The joins still owed, as frames ready to write to the socket.
+    /// The topics still owed, in the order they were discovered.
     ///
     /// Draining rather than reading is deliberate: a relay that re-sent every join on
     /// every pass would re-subscribe on each tick, and the server counts a join.
-    pub fn drain_joins(&mut self) -> Vec<Frame> {
-        let pending = std::mem::take(&mut self.pending);
-        pending.into_iter().map(|topic| self.join(topic)).collect()
+    pub fn drain_topics(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.pending)
     }
 
     /// The topics this session has asked for: what a reconnect must ask for again.
@@ -138,36 +139,88 @@ impl Live {
         self.subscribed.iter().cloned().collect()
     }
 
-    /// Every join a reconnect needs, and anything still owed in the same batch.
+    /// Every topic a reconnect needs, owed ones included and each named once.
     ///
     /// A reconnect is not a new session: the topics are the same ones, and forgetting
     /// them would leave the reader with windows that never speak again.
-    pub fn reconnect(&mut self) -> Vec<Frame> {
-        let mut frames = self.drain_joins();
-        let known: Vec<String> = self.topics();
-        let owed: Vec<String> = known
-            .into_iter()
-            .filter(|topic| !frames.iter().any(|frame| &frame.topic == topic))
-            .collect();
-        frames.extend(owed.into_iter().map(|topic| self.join(topic)));
-        frames
+    pub fn reconnect(&mut self) -> Vec<String> {
+        let mut topics = self.drain_topics();
+        for topic in self.topics() {
+            if !topics.contains(&topic) {
+                topics.push(topic);
+            }
+        }
+        topics
     }
+}
 
-    /// A join frame with the session's own next `ref`.
-    ///
-    /// Every topic sent is a topic subscribed, so the user topic — which no window
-    /// owns — is remembered here rather than in a second list.
-    fn join(&mut self, topic: String) -> Frame {
-        let reference = self.next_ref;
-        self.next_ref += 1;
-        self.subscribed.insert(topic.clone());
-        Frame::join(topic, json!({})).with_ref(reference.to_string())
+/// The windows a `/boot` answer says are drawn, as the pairs `Live::hello` subscribes.
+///
+/// Every network gets its `$server` by way of the first window that names it, and a DM
+/// lives nowhere but in `heads` — a client that walked only `channels` would leave every
+/// private conversation mute until somebody spoke in it.
+pub fn windows_of(boot: &crate::wire::Boot) -> Vec<(String, String)> {
+    let mut windows = Vec::new();
+    let mut slugs: Vec<String> = boot.networks.iter().map(|n| n.slug.clone()).collect();
+    for slug in boot.channels.keys().chain(boot.heads.keys()) {
+        if !slugs.contains(slug) {
+            slugs.push(slug.clone());
+        }
     }
+    for slug in slugs {
+        // A network with no window of its own still has news to carry: `$server` is where
+        // a connection hears about itself.
+        windows.push((slug.clone(), "$server".to_string()));
+        for channel in boot.channels.get(&slug).into_iter().flatten() {
+            windows.push((slug.clone(), channel.name.clone()));
+        }
+        for name in boot
+            .heads
+            .get(&slug)
+            .into_iter()
+            .flat_map(|heads| heads.keys())
+        {
+            if boot
+                .channels
+                .get(&slug)
+                .is_some_and(|channels| channels.iter().any(|channel| &channel.name == name))
+            {
+                continue;
+            }
+            windows.push((slug.clone(), name.clone()));
+        }
+    }
+    windows
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_boot_draws_is_what_a_connection_subscribes() {
+        let boot: crate::wire::Boot = serde_json::from_value(serde_json::json!({
+            "networks": [{ "id": 7, "slug": "azzurra", "nick": "tazzina" }],
+            "channels": { "azzurra": [{ "name": "#tazzina" }] },
+            "heads": { "azzurra": { "#tazzina": [], "pluto": [] },
+                       "sola": { "minni": [] } },
+        }))
+        .expect("a boot");
+        let windows = windows_of(&boot);
+        // Every network gets its `$server`, the channel is listed once and not again
+        // because its history is in `heads`, and a DM that lives only in `heads` is
+        // still a window — a client that walked only `channels` would leave it mute.
+        assert_eq!(
+            windows,
+            vec![
+                ("azzurra".to_string(), "$server".to_string()),
+                ("azzurra".to_string(), "#tazzina".to_string()),
+                ("azzurra".to_string(), "pluto".to_string()),
+                ("sola".to_string(), "$server".to_string()),
+                ("sola".to_string(), "minni".to_string()),
+            ]
+        );
+    }
 
     #[test]
     fn a_window_the_fold_brings_into_being_is_a_topic_the_relay_does_not_have() {
@@ -177,40 +230,37 @@ mod tests {
             &json!({ "kind": "window_pending", "network": "azzurra", "channel": "#nuovo" }),
         );
         assert!(applied.opened.is_some());
-        let joins = live.drain_joins();
+        let joins = live.drain_topics();
         // `$server` and the window: a network whose only window is a channel still has
         // news of its own to carry.
         assert_eq!(joins.len(), 2);
         assert_eq!(
-            joins[0].topic,
+            joins[0],
             "grappa:user:tazzina/network:azzurra/channel:$server"
         );
         assert_eq!(
-            joins[1].topic,
+            joins[1],
             "grappa:user:tazzina/network:azzurra/channel:#nuovo"
         );
-        assert_eq!(joins[0].event, "phx_join");
-        // The ref is the session's, and two joins are two refs.
-        assert_ne!(joins[0].reference, joins[1].reference);
         // Nothing owed twice: the relay would otherwise re-subscribe on every pass.
-        assert!(live.drain_joins().is_empty());
+        assert!(live.drain_topics().is_empty());
     }
 
     #[test]
     fn the_account_topic_comes_first_and_the_windows_nested_under_it_after() {
         let mut live = Live::new("tazzina");
-        let frames = live.hello(&[
+        let topics = live.hello(&[
             ("azzurra".to_string(), "#tazzina".to_string()),
             ("azzurra".to_string(), "pluto".to_string()),
         ]);
-        assert_eq!(frames[0].topic, "grappa:user:tazzina");
+        assert_eq!(topics[0], "grappa:user:tazzina");
         // `$server` is asked for once, however many windows the network has.
-        let servers = frames
+        let servers = topics
             .iter()
-            .filter(|frame| frame.topic.ends_with("channel:$server"))
+            .filter(|topic| topic.ends_with("channel:$server"))
             .count();
         assert_eq!(servers, 1);
-        assert_eq!(frames.len(), 4);
+        assert_eq!(topics.len(), 4);
     }
 
     #[test]
@@ -218,12 +268,11 @@ mod tests {
         let mut live = Live::new("tazzina");
         live.hello(&[("azzurra".to_string(), "#tazzina".to_string())]);
         let again = live.reconnect();
+        // Every topic the connection had, named once — a rejoin list that repeated one
+        // would be a second `phx_join` for a topic the server already carries.
         assert_eq!(again.len(), 3);
-        // A rejoin is a new frame, so the refs move on: two frames with the same ref are
-        // one frame to the server, and the answer to the second would never come.
-        let refs: BTreeSet<String> = again.iter().filter_map(|f| f.reference.clone()).collect();
-        assert_eq!(refs.len(), 3);
-        assert!(live.drain_joins().is_empty());
+        assert_eq!(again.iter().collect::<BTreeSet<_>>().len(), 3);
+        assert!(live.drain_topics().is_empty());
     }
 
     #[test]

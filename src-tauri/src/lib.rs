@@ -1635,33 +1635,17 @@ async fn relay(
     on_line: &Channel<String>,
 ) -> Ended {
     let mut next_ref = 1usize;
-    let mut joins: Vec<String> = vec![event::user_topic(user)];
-    // What is drawn, not what `/boot` calls a channel: a DM lives only in
-    // `heads`, and `$server` is where a connection hears about itself.
-    let mut slugs: Vec<String> = boot.networks.iter().map(|n| n.slug.clone()).collect();
-    for slug in boot.channels.keys().chain(boot.heads.keys()) {
-        if !slugs.contains(slug) {
-            slugs.push(slug.clone());
-        }
-    }
-    for slug in slugs {
-        joins.push(event::channel_topic(user, &slug, "$server"));
-        let mut wanted: Vec<String> = boot
-            .channels
-            .get(&slug)
-            .map(|channels| channels.iter().map(|c| c.name.clone()).collect())
-            .unwrap_or_default();
-        if let Some(history) = boot.heads.get(&slug) {
-            for name in history.keys() {
-                if !wanted.contains(name) {
-                    wanted.push(name.clone());
-                }
-            }
-        }
-        for name in wanted {
-            joins.push(event::channel_topic(user, &slug, &name));
-        }
-    }
+    // What is drawn, and what the relay must therefore subscribe: the join list comes
+    // from `core::live`, so the desktop shell and the dev relay cannot drift apart on
+    // which windows a connection needs.
+    let mut live = tazzina_core::live::Live::new(user);
+    live.set_networks(
+        boot.networks
+            .iter()
+            .map(|network| (network.id, network.slug.clone()))
+            .collect(),
+    );
+    let joins = live.hello(&tazzina_core::live::windows_of(boot));
     for topic in joins {
         if ws::send(
             &mut upstream,
@@ -1723,10 +1707,25 @@ async fn relay(
                         verb.frame(event::user_topic(user), reference)
                     }
                     Outgoing::Open { network, window } => {
-                        let reference = next_ref.to_string();
-                        next_ref += 1;
-                        Frame::join(event::channel_topic(user, &network, &window), json!({}))
-                            .with_ref(reference)
+                        // The session decides whether this topic is new at all: asking
+                        // twice is a join the server counts and a replay it sends again.
+                        live.subscribe(&network, &window);
+                        let owed = live.drain_topics();
+                        let mut sent = None;
+                        for topic in owed {
+                            let reference = next_ref.to_string();
+                            next_ref += 1;
+                            let frame = Frame::join(topic, json!({})).with_ref(reference);
+                            if sent.is_none() {
+                                sent = Some(frame);
+                            } else if ws::send(&mut upstream, &frame).await.is_err() {
+                                return Ended::Socket;
+                            }
+                        }
+                        match sent {
+                            Some(frame) => frame,
+                            None => continue,
+                        }
                     }
                     // The caller's ref, not the relay's: the answer has to come
                     // back to the caller that is waiting for it.

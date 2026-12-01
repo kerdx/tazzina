@@ -572,9 +572,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    `ref` che sono un contatore della sessione e non un numero inventato dal chiamante.
    `hello` fa il primo giro (topic dell'account per primo, poi ogni finestra, `$server` una
    volta per rete) e `reconnect` ripropone **gli stessi** topic: un reconnect non è una
-   sessione nuova, e dimenticarli lascerebbe finestre mute.
-   **Resta**, in quest'ordine: le due porte (`applied` emesso da Tauri, `/dev/stream` in
-   `tazzina-serve`), poi la UI che si iscrive e la cancellazione di `live.ts`/`socket.ts`.
+   sessione nuova, e dimenticarli lascerebbe finestre mute. `live::windows_of` legge
+   `/boot` una volta per entrambi i gusci: le due liste di join che Tauri e
+   `tazzina-serve` tenevano separate ora sono una sola, e la sessione ricorda i topic
+   invece di riscriverli — un `phx_join` ripetuto è un join che il server conta.
+   **Resta**, in quest'ordine: emettere l'`Applied` già ripiegato verso la UI (`applied`
+   da Tauri, `/dev/stream` in `tazzina-serve`), poi la UI che si iscrive e la
+   cancellazione di `live.ts`/`socket.ts`.
    *Fatto quando*: la UI non ha più un secondo elenco di `ERROR_TOKENS` né un fold di eventi, e
    le tre superfici (CLI, desktop, `tazzina-serve`) chiamano lo stesso codice. *Nota*: finché
    la fase 3 non è finita, la UI continua a ripiegare in TS — un kind che `state.rs` non

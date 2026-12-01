@@ -2121,39 +2121,18 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
 
     let user_topic = event::user_topic(&args.user);
     let mut next_ref = 1usize;
-    let mut joins: Vec<(String, Value)> = vec![(user_topic.clone(), json!({}))];
-    // Subscribe to what is drawn, not to what `/boot` happens to list as a
-    // channel: a DM lives only in `heads`, and `$server` is where the client
-    // hears about its own connection. A channel that has never had a line is in
-    // `channels` and must still be joined.
-    for slug in windows_of(&boot) {
-        joins.push((
-            event::channel_topic(&args.user, &slug, "$server"),
-            json!({}),
-        ));
-        let names = boot
-            .channels
-            .get(&slug)
-            .map(|channels| channels.iter().map(|c| c.name.clone()).collect::<Vec<_>>())
-            .unwrap_or_default();
-        let history = boot.heads.get(&slug);
-        let mut wanted: Vec<String> = names;
-        if let Some(history) = history {
-            for name in history.keys() {
-                if !wanted.contains(name) {
-                    wanted.push(name.clone());
-                }
-            }
-        }
-        for name in wanted {
-            joins.push((
-                event::channel_topic(&args.user, &slug, &name),
-                json!({}),
-            ));
-        }
-    }
-    for (topic, payload) in joins {
-        if ws::send(&mut upstream, &Frame::join(topic, payload).with_ref(next_ref.to_string()))
+    // The join list comes from `core::live`, so the two shells cannot drift on which
+    // windows a connection needs: `/boot`'s channels, the DMs in `heads`, and each
+    // network's `$server`, once.
+    let mut live = tazzina_core::live::Live::new(&args.user);
+    live.set_networks(
+        boot.networks
+            .iter()
+            .map(|network| (network.id, network.slug.clone()))
+            .collect(),
+    );
+    for topic in live.hello(&tazzina_core::live::windows_of(&boot)) {
+        if ws::send(&mut upstream, &Frame::join(topic, json!({})).with_ref(next_ref.to_string()))
             .await
             .is_err()
         {
@@ -2315,17 +2294,6 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
             }
         }
     }
-}
-
-/// Every network slug `/boot` mentions, in a stable order.
-fn windows_of(boot: &tazzina_core::wire::Boot) -> Vec<String> {
-    let mut slugs: Vec<String> = boot.networks.iter().map(|n| n.slug.clone()).collect();
-    for slug in boot.channels.keys().chain(boot.heads.keys()) {
-        if !slugs.contains(slug) {
-            slugs.push(slug.clone());
-        }
-    }
-    slugs
 }
 
 fn client(server: &str) -> Result<Rest, Failure> {
