@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 use tazzina_core::command as verb;
 use tazzina_core::phoenix::Frame;
 use tazzina_core::rest::{
-    ConnectionState, IdentityChange, ProfileChange, Rest, RestError,
+    Rest, RestError,
 };
 use tazzina_core::wire::Boot;
 use tazzina_doors::login_json;
@@ -515,77 +515,29 @@ struct AvatarArgs {
     filename: Option<String>,
 }
 
-/// One door for the network's settings writes, because they are one family:
-/// park/connect (`PATCH /networks/:slug`), identity, profile, keepnick. The
-/// `kind` says which body is meant, and every answer is the credential the
-/// server saved — the row `/boot` is built from, not this client's guess.
+/// The door is `tazzina_doors::network`; this is the route and its body parser.
 async fn network(Json(args): Json<NetworkArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    let reply = match args.kind.as_str() {
-        "state" => {
-            let state = match args.connection_state.as_deref() {
-                Some("parked") => ConnectionState::Parked,
-                Some("connected") => ConnectionState::Connected,
-                _ => {
-                    return Err(Failure::blunt(
-                        "connection_state must be connected or parked".into(),
-                    ))
-                }
-            };
-            rest.network_state(&args.network, state, args.reason).await
-        }
-        "identity" => {
-            rest.network_identity(
-                &args.network,
-                IdentityChange {
-                    nick: args.nick,
-                    ident: args.ident,
-                    realname: args.realname,
-                },
-            )
-            .await
-        }
-        "profile" => {
-            rest.network_profile(
-                &args.network,
-                ProfileChange {
-                    age: args.age,
-                    gender: args.gender,
-                    location: args.location,
-                    languages: args.languages,
-                    custom: args.custom,
-                },
-            )
-            .await
-        }
-        "keep_nick" => {
-            let keep = args.keep_nick.ok_or_else(|| {
-                Failure::blunt("keep_nick is required: silence is not «off»".into())
-            })?;
-            rest.network_keep_nick(&args.network, keep).await
-        }
-        "password" => {
-            // A blank password is a 400 upstream and never «clear it»: the field
-            // is write-only with no way back, so an empty one is not a request
-            // this door will make.
-            let password = args
-                .password
-                .filter(|password| !password.is_empty())
-                .ok_or_else(|| {
-                    Failure::blunt("password is required: a blank one is not «clear it»".into())
-                })?;
-            rest.password_set(&args.network, &password).await
-        }
-        other => {
-            return Err(Failure::blunt(format!(
-                "unknown network write `{other}`: state, identity, profile, keep_nick or password"
-            )))
-        }
-    }
-    .map_err(Failure::rest)?;
-    Ok(Json(
-        serde_json::to_value(reply).map_err(|error| Failure::blunt(error.to_string()))?,
-    ))
+    let answer = tazzina_doors::network(
+        &args.server,
+        &args.token,
+        &args.network,
+        &args.kind,
+        args.connection_state.as_deref(),
+        args.reason.as_deref(),
+        args.nick.as_deref(),
+        args.ident.as_deref(),
+        args.realname.as_deref(),
+        args.age.as_deref(),
+        args.gender.as_deref(),
+        args.location.as_deref(),
+        args.languages.as_deref(),
+        args.custom.as_deref(),
+        args.keep_nick,
+        args.password.as_deref(),
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 #[derive(Deserialize)]
@@ -1453,84 +1405,21 @@ struct E2eRequestArgs {
     payload: Option<String>,
 }
 
-/// The consent table of an encrypted chat (`CLIENT_PROTOCOL.md` §4i): the table,
-/// the asking, and the three ways to answer or drop one.
-///
-/// One door with a `kind`, like `theme` and `prefs`: they are one family, and the
-/// read and the writes answer the same row shape, so the pane draws what the
-/// server said rather than what it asked for.
+/// The door is `tazzina_doors::e2e_requests`; this is the route and its body parser.
 async fn e2e_requests(Json(args): Json<E2eRequestArgs>) -> Result<Json<Value>, Failure> {
-    let rest = client(&args.server)?.with_token(args.token);
-    let reply = match args.kind.as_str() {
-        "list" => {
-            let answer = rest
-                .e2e_requests(&args.network)
-                .await
-                .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "ask" => {
-            let target = args
-                .target
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("asking needs a `target`".into()))?;
-            let from = args
-                .from
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("asking needs a `from` device".into()))?;
-            let payload = args.payload.as_deref().unwrap_or("{\"v\":2}");
-            let answer = rest
-                .e2e_request_ask(&args.network, target, from, payload)
-                .await
-                .map_err(Failure::rest)?;
-            serde_json::to_value(answer)
-        }
-        "accept" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("accepting needs an `id`".into()))?;
-            let from = args
-                .from
-                .as_deref()
-                .ok_or_else(|| Failure::blunt("accepting needs a `from` device".into()))?;
-            let payload = args.payload.as_deref().unwrap_or("{\"v\":2}");
-            let answer = rest
-                .e2e_request_accept(&args.network, id, from, payload)
-                .await
-                .map_err(Failure::rest)?;
-            Ok(answer)
-        }
-        // A refuse and a dismissal are `{from, payload}` or nothing, and «nothing»
-        // is a real choice: it is grappa answering from `*` for the user, which is
-        // the only answer an account with no device can give.
-        "refuse" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("refusing needs an `id`".into()))?;
-            let answer = rest
-                .e2e_request_refuse(&args.network, id, args.from.as_deref(), args.payload.as_deref())
-                .await
-                .map_err(Failure::rest)?;
-            Ok(answer)
-        }
-        "dismiss" => {
-            let id = args
-                .id
-                .ok_or_else(|| Failure::blunt("dismissing needs an `id`".into()))?;
-            let answer = rest
-                .e2e_request_dismiss(&args.network, id, args.from.as_deref(), args.payload.as_deref())
-                .await
-                .map_err(Failure::rest)?;
-            Ok(answer)
-        }
-        other => {
-            return Err(Failure::blunt(format!(
-                "unknown e2e_requests kind `{other}`: list, ask, accept, refuse or dismiss"
-            )))
-        }
-    }
-    .map_err(|error| Failure::blunt(error.to_string()))?;
-    Ok(Json(reply))
+    let answer = tazzina_doors::e2e_requests(
+        &args.server,
+        &args.token,
+        &args.network,
+        &args.kind,
+        args.id,
+        args.target.as_deref(),
+        args.from.as_deref(),
+        args.payload.as_deref(),
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
 }
 
 /// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick.

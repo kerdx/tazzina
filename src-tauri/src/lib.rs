@@ -471,55 +471,9 @@ async fn network(
     keep_nick: Option<bool>,
     password: Option<String>,
 ) -> Result<Value, String> {
-    use tazzina_core::rest::{ConnectionState, IdentityChange, ProfileChange};
-    let rest = client(&server)?.with_token(token);
-    let reply = match kind.as_str() {
-        "state" => {
-            let state = match connection_state.as_deref() {
-                Some("parked") => ConnectionState::Parked,
-                Some("connected") => ConnectionState::Connected,
-                _ => return Err("connection_state must be connected or parked".to_string()),
-            };
-            rest.network_state(&network, state, reason).await
-        }
-        "identity" => {
-            rest.network_identity(&network, IdentityChange { nick, ident, realname })
-                .await
-        }
-        "profile" => {
-            rest.network_profile(
-                &network,
-                ProfileChange {
-                    age,
-                    gender,
-                    location,
-                    languages,
-                    custom,
-                },
-            )
-            .await
-        }
-        "keep_nick" => {
-            let keep = keep_nick
-                .ok_or_else(|| "keep_nick is required: silence is not «off»".to_string())?;
-            rest.network_keep_nick(&network, keep).await
-        }
-        "password" => {
-            let password = password
-                .filter(|password| !password.is_empty())
-                .ok_or_else(|| {
-                    "password is required: a blank one is not «clear it»".to_string()
-                })?;
-            rest.password_set(&network, &password).await
-        }
-        other => {
-            return Err(format!(
-                "unknown network write `{other}`: state, identity, profile, keep_nick or password"
-            ))
-        }
-    }
-    .map_err(|error| error.detail())?;
-    serde_json::to_value(reply).map_err(|error| error.to_string())
+    tazzina_doors::network(&server, &token, &network, &kind, connection_state.as_deref(), reason.as_deref(), nick.as_deref(), ident.as_deref(), realname.as_deref(), age.as_deref(), gender.as_deref(), location.as_deref(), languages.as_deref(), custom.as_deref(), keep_nick, password.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `POST /networks/:slug/nick` — rename the **session**, not the credential.
@@ -695,49 +649,9 @@ async fn e2e_requests(
     from: Option<String>,
     payload: Option<String>,
 ) -> Result<Value, String> {
-    let rest = client(&server)?.with_token(token);
-    match kind.as_str() {
-        "list" => serde_json::to_value(
-            rest.e2e_requests(&network)
-                .await
-                .map_err(|error| error.detail())?,
-        )
-        .map_err(|error| error.to_string()),
-        "ask" => {
-            let target = target.ok_or("asking needs a `target`")?;
-            let from = from.ok_or("asking needs a `from` device")?;
-            let payload = payload.unwrap_or_else(|| "{\"v\":2}".to_string());
-            serde_json::to_value(
-                rest.e2e_request_ask(&network, &target, &from, &payload)
-                    .await
-                    .map_err(|error| error.detail())?,
-            )
-            .map_err(|error| error.to_string())
-        }
-        "accept" => {
-            let wanted = id.ok_or("accepting needs an `id`")?;
-            let from = from.ok_or("accepting needs a `from` device")?;
-            let payload = payload.unwrap_or_else(|| "{\"v\":2}".to_string());
-            rest.e2e_request_accept(&network, wanted, &from, &payload)
-                .await
-                .map_err(|error| error.detail())
-        }
-        "refuse" => {
-            let wanted = id.ok_or("refusing needs an `id`")?;
-            rest.e2e_request_refuse(&network, wanted, from.as_deref(), payload.as_deref())
-                .await
-                .map_err(|error| error.detail())
-        }
-        "dismiss" => {
-            let wanted = id.ok_or("dismissing needs an `id`")?;
-            rest.e2e_request_dismiss(&network, wanted, from.as_deref(), payload.as_deref())
-                .await
-                .map_err(|error| error.detail())
-        }
-        other => Err(format!(
-            "unknown e2e_requests kind `{other}`: list, ask, accept, refuse or dismiss"
-        )),
-    }
+    tazzina_doors::e2e_requests(&server, &token, &network, &kind, id, target.as_deref(), from.as_deref(), payload.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
 }
 
 /// `GET /themes`, `GET /me/theme`, `PUT /me/theme` — the gallery and the pick —

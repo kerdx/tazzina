@@ -729,6 +729,119 @@ fn patch_of(entries: Option<Value>) -> Result<std::collections::BTreeMap<String,
     Ok(patch)
 }
 
+/// The consent table of an encrypted chat (`CLIENT_PROTOCOL.md` §4i): the table,
+/// the asking, and the three ways to answer or drop one.
+///
+/// One command with a `kind`. A refuse and a dismissal may go bodiless, and that is
+/// a real choice rather than a shortcut: grappa then answers from `*` for the user,
+/// which is the only answer an account with no device can give.
+#[allow(clippy::too_many_arguments)]
+pub async fn e2e_requests(server: &str, token: &str, network: &str, kind: &str, id: Option<i64>, target: Option<&str>, from: Option<&str>, payload: Option<&str>) -> Answer {
+    let rest = client(server)?.with_token(token);
+    match kind {
+        "list" => serde_json::to_value(
+            rest.e2e_requests(network)
+                .await
+                .map_err(|error| Refusal::rest(&error))?,
+        )
+        .map_err(|error| Refusal::blunt(error.to_string())),
+        "ask" => {
+            let target = target.ok_or_else(|| Refusal::blunt("asking needs a `target`"))?;
+            let from = from.ok_or_else(|| Refusal::blunt("asking needs a `from` device"))?;
+            let payload = payload.unwrap_or("{\"v\":2}");
+            serde_json::to_value(
+                rest.e2e_request_ask(network, target, from, payload)
+                    .await
+                    .map_err(|error| Refusal::rest(&error))?,
+            )
+            .map_err(|error| Refusal::blunt(error.to_string()))
+        }
+        "accept" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("accepting needs an `id`"))?;
+            let from = from.ok_or_else(|| Refusal::blunt("accepting needs a `from` device"))?;
+            let payload = payload.unwrap_or("{\"v\":2}");
+            rest.e2e_request_accept(network, wanted, from, payload)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "refuse" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("refusing needs an `id`"))?;
+            rest.e2e_request_refuse(network, wanted, from, payload)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        "dismiss" => {
+            let wanted = id.ok_or_else(|| Refusal::blunt("dismissing needs an `id`"))?;
+            rest.e2e_request_dismiss(network, wanted, from, payload)
+                .await
+                .map_err(|error| Refusal::rest(&error))
+        }
+        other => Err(Refusal::blunt(format!("unknown e2e_requests kind `{other}`: list, ask, accept, refuse or dismiss"))),
+    }
+}
+
+/// One door for the network's settings writes — park/connect, identity, profile,
+/// keepnick — because they are one family and every answer is the credential the
+/// server saved. `kind` says which body is meant.
+#[allow(clippy::too_many_arguments)]
+pub async fn network(server: &str, token: &str, network: &str, kind: &str, connection_state: Option<&str>, reason: Option<&str>, nick: Option<&str>, ident: Option<&str>, realname: Option<&str>, age: Option<&str>, gender: Option<&str>, location: Option<&str>, languages: Option<&str>, custom: Option<&str>, keep_nick: Option<bool>, password: Option<&str>) -> Answer {
+    use tazzina_core::rest::{ConnectionState, IdentityChange, ProfileChange};
+    let rest = client(server)?.with_token(token);
+    let reply = match kind {
+        "state" => {
+            let state = match connection_state {
+                Some("parked") => ConnectionState::Parked,
+                Some("connected") => ConnectionState::Connected,
+                _ => return Err(Refusal::blunt("connection_state must be connected or parked")),
+            };
+            rest.network_state(network, state, reason.map(str::to_string)).await
+        }
+        "identity" => {
+            rest.network_identity(
+                network,
+                IdentityChange {
+                    nick: nick.map(str::to_string),
+                    ident: ident.map(str::to_string),
+                    realname: realname.map(str::to_string),
+                },
+            )
+                .await
+        }
+        "profile" => {
+            rest.network_profile(
+                network,
+                ProfileChange {
+                    age: age.map(str::to_string),
+                    gender: gender.map(str::to_string),
+                    location: location.map(str::to_string),
+                    languages: languages.map(str::to_string),
+                    custom: custom.map(str::to_string),
+                },
+            )
+            .await
+        }
+        "keep_nick" => {
+            let keep = keep_nick
+                .ok_or_else(|| Refusal::blunt("keep_nick is required: silence is not «off»"))?;
+            rest.network_keep_nick(network, keep).await
+        }
+        "password" => {
+            let password = password
+                .filter(|password| !password.is_empty())
+                .ok_or_else(|| {
+                    Refusal::blunt("password is required: a blank one is not «clear it»")
+                })?;
+            rest.password_set(network, password).await
+        }
+        other => {
+            return Err(Refusal::blunt(format!("unknown network write `{other}`: state, identity, profile, keep_nick or password")))
+        }
+    }
+    .map_err(|error| Refusal::rest(&error))?;
+    serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
