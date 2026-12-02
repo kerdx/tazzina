@@ -1105,10 +1105,18 @@ So `live.ts` and `socket.ts` stay, and no longer for a reason of timing: `socket
 `WebSocket` to the relay, and `live.ts::adopt` is the translation of Rust's `Applied` into the shape
 the components read (plus `phrased`, which is the catalogue). Both are transport and copy.
 
-**What is left is not a fold.** A kind `state.rs` does not name comes back `untouched` — safe for a
-frame that changes nothing, a silent lie for one that changes something — and closing that needs the
-server's own list of kinds, which lives in `CLIENT_PROTOCOL.md` upstream and not in this tree. That is
-the one open risk in the migration, and it is a list to compare, not code to write.
+**What is left is not a fold, and it is now measured instead of hoped.** A kind `state.rs` does not
+name comes back `untouched` — safe for a frame that changes nothing, a silent lie for one that changes
+something. The list of kinds this client must know lives in `CLIENT_PROTOCOL.md`, which is **upstream
+and not in this tree** (`kerdx/grappa` is not public: `curl` to the raw file answers 404, the API
+answers 404 for the repo). So the list is produced instead of read: the fallthrough calls
+`note_unknown`, which prints «tazzina: kind … is not folded by this build», naming the kind, **once per
+kind per process** on stderr, and `state::unknown_kinds()` answers the sorted set for a test. A session against
+a live server with `cargo run` is therefore also the inventory: whatever appears in that terminal is
+the gap, named.
+
+The rest of the plan is unchanged and is written below: the four modules that remain are state, and
+they move only with the room.
 
 **The candidates, as they were, for the record.** *First round below; the list is now exhausted.*
 

@@ -14,7 +14,13 @@
 //! and carries its `event` instead (`systemLine` in the UI does the words).
 //!
 //! A kind nobody knows still comes back untouched, which is safe for a frame that changes
-//! nothing and a lie for one that does — hence the UI keeps folding in TS until the flip.
+//! nothing and a lie for one that does. The list of those kinds is not in this tree — the
+//! protocol document is upstream — so it is **measured** instead of read: [`unknown_kinds`]
+//! remembers every kind that reached the fallthrough, and the fallthrough prints it once.
+//! Run the client against a live server for a while and the list writes itself.
+
+use std::collections::BTreeSet;
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
@@ -26,6 +32,37 @@ use crate::window::{
     Applied, ArchiveChanged, KeepNick, Message, MessageEvent, NetworkState, Opened, OwnNick,
     Progress, Severity, Window, WindowKind, WindowState,
 };
+
+/// Every kind this build was handed and could not fold, in the order it first
+/// arrived.
+///
+/// The protocol document is upstream of this tree, so the set of kinds this client
+/// must know cannot be read here — and a kind that changes state while answering
+/// `untouched` fails silently, which is the worst way to find out. So the fallthrough
+/// writes the name down (and prints it once, on stderr, where a `cargo run` shows it),
+/// and a session against a live server turns «I hope we know them all» into a list.
+fn ledger() -> &'static Mutex<BTreeSet<String>> {
+    static LEDGER: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    LEDGER.get_or_init(|| Mutex::new(BTreeSet::new()))
+}
+
+/// The kind was not folded: remember it, and say so once.
+fn note_unknown(kind: &str) {
+    let Ok(mut known) = ledger().lock() else { return };
+    if known.insert(kind.to_string()) {
+        // One line per kind per process: a frame that arrives with every reconnect
+        // is not a wall of the same sentence.
+        eprintln!("tazzina: kind `{kind}` is not folded by this build: it changes nothing on screen");
+    }
+}
+
+/// What this process was handed and did not fold, sorted.
+pub fn unknown_kinds() -> Vec<String> {
+    ledger()
+        .lock()
+        .map(|known| known.iter().cloned().collect())
+        .unwrap_or_default()
+}
 
 /// The window a network talks to itself in — the channel topic the shells join as
 /// `$server`, and where a network's own news lands.
@@ -1088,9 +1125,13 @@ pub fn apply_with(
             )
         }
 
-        // A kind this slice does not fold yet comes back untouched, which is the same
-        // answer the TypeScript fold gives an unknown kind.
-        _ => Applied::untouched(windows),
+        // A kind this build does not fold comes back untouched. Safe for a frame that
+        // changes nothing, a lie for one that does — so the name is written down where
+        // a session against a live server can turn it into a list.
+        other => {
+            note_unknown(other);
+            Applied::untouched(windows)
+        }
     }
 }
 
@@ -2134,6 +2175,19 @@ mod tests {
             talking(),
         );
         assert!(!elsewhere.changed);
+    }
+
+    #[test]
+    fn a_kind_this_build_does_not_fold_is_remembered_by_name() {
+        // The list the migration cannot read (the protocol document is upstream) is
+        // measured instead: one line on stderr, and the name kept here.
+        let applied = apply(
+            "grappa:user:vjt",
+            &json!({ "kind": "a_kind_from_the_future" }),
+            talking(),
+        );
+        assert!(!applied.changed);
+        assert!(unknown_kinds().iter().any(|kind| kind == "a_kind_from_the_future"));
     }
 
     /// The windows a network's own news lands in: a channel, a DM, and `$server`.
