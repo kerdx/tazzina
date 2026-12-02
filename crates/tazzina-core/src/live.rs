@@ -54,18 +54,24 @@ impl Live {
     /// A shell that counted only what arrived on the socket would compute a cap on a
     /// thread missing its first page, and forget a row the reader is looking at.
     pub fn seed(&mut self, boot: &crate::wire::Boot) {
+        // The nick the account uses on this network, which is what `own` is a comparison
+        // with: `/boot` carries it per network and a session has one.
+        let nick = boot
+            .networks
+            .iter()
+            .find_map(|network| (!network.nick.is_empty()).then(|| network.nick.clone()));
         let mut rows = Vec::new();
         for (slug, heads) in &boot.heads {
             for (name, page) in heads {
+                let window_id = format!("{slug}/{name}");
                 for row in page {
-                    let mut held = crate::window::Message::bare(
-                        format!("{slug}/{name}"),
-                        row.id.to_string(),
-                    );
-                    // What `/boot` does say about a row it counts: who wrote it and when.
-                    held.author = row.sender.clone();
-                    held.at = Some(row.server_time * 1000);
-                    rows.push(held);
+                    // The same shaper the door uses, so a seeded row is the row the shell
+                    // draws — words, event and all. A bare row here is what a page answered
+                    // from the session looked like: a nickname and a clock, and no sentence.
+                    let Ok(value) = serde_json::to_value(row) else {
+                        continue;
+                    };
+                    rows.push(crate::state::row_to_message(&value, &window_id, nick.as_deref()));
                 }
             }
         }
@@ -323,6 +329,36 @@ mod tests {
         assert_eq!(
             live.newest_of("azzurra/#tazzina").map(|row| row.id),
             Some("11".to_string())
+        );
+    }
+
+    #[test]
+    fn what_boot_seeds_is_a_drawable_row_and_not_a_bare_id() {
+        // The page a reader scrolls back to comes from here, so a row seeded as a nickname
+        // and a clock is a thread of nicknames and clocks: `seed` shapes with the same
+        // function the door does.
+        let boot: crate::wire::Boot = serde_json::from_value(serde_json::json!({
+            "networks": [{ "id": 7, "slug": "azzurra", "nick": "vjt" }],
+            "channels": { "azzurra": [{ "name": "#tazzina" }] },
+            "heads": { "azzurra": { "#tazzina": [
+                { "id": 41, "network": "azzurra", "channel": "#tazzina", "server_time": 1_795_000_000, "kind": "privmsg", "sender": "vjt", "body": "buongiorno" },
+                { "id": 42, "network": "azzurra", "channel": "#tazzina", "server_time": 1_795_000_060, "kind": "join", "sender": "Lucy" }
+            ] } },
+        }))
+        .expect("a boot");
+        let mut live = Live::new("vjt");
+        live.seed(&boot);
+
+        let page = live.page_of("azzurra/#tazzina", None, 10);
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].body, "buongiorno");
+        assert_eq!(page[0].own, Some(true));
+        // A system row arrives as its event with an empty body: the sentence is the
+        // renderer's, and it is the renderer that must be able to write it.
+        assert_eq!(page[1].body, "");
+        assert_eq!(
+            page[1].event.as_ref().map(|event| event.kind.as_str()),
+            Some("join")
         );
     }
 

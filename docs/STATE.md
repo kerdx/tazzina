@@ -1319,6 +1319,13 @@ ordinary answer and not a miss. Two facts are the reason this is a door and not 
 shell: the anchor is a row the reader draws (an id the session minted from the server), and the
 ceiling must apply to what a page brings exactly as it applies to what the socket did.
 
+**A seeded row is shaped, not bare (bug, fixed).** `Live::seed` used to put `/boot`'s rows into the
+session as `Message::bare` — window, id, author, instant. That was enough while the shell drew `/boot`'s
+own `messages` and only the ceiling counted the session's rows; the moment `room_page` began answering
+**pages**, those bare rows became what the reader saw: a nickname and a clock, no sentences. `seed` now
+runs the same `state::row_to_message` the door does, and the pinning test is
+`live::tests::what_boot_seeds_is_a_drawable_row_and_not_a_bare_id`.
+
 **The swap, and the shape it leaves (done).** `room.messages` is no longer the room grown row by row: it
 is **the page of the window being read**, and only that. `App`'s `onRead` — which `Chat` already calls on
 every change of the active window — asks `room_page` for it, and the answer **replaces** what the room
