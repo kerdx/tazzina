@@ -188,6 +188,20 @@ export function App() {
    * bottom while «carica i precedenti» prepends above them.
    */
   const [local, setLocal] = useState<Message[]>([]);
+  /**
+   * The pages this session has already drawn, one per window.
+   *
+   * The room holds one window's page (`room_page`), so without this a click on a
+   * window the reader just left is a round trip to the archive before a single row
+   * appears — which is what «i messaggi vengono caricati molto lenti» was. A cached
+   * page paints at once and the request that follows only corrects it.
+   *
+   * Bounded by the same ceiling as everything else: a page is 50 rows, and a session
+   * that has opened forty windows holds forty pages, not the archive.
+   */
+  const pages = useRef(new Map<string, Message[]>());
+  /** Windows whose page is being asked for, so a fast double click asks once. */
+  const paging = useRef(new Set<string>());
   const keepLocal = useCallback(
     (rows: Message[]) => setLocal((current) => [...current, ...rows]),
     [],
@@ -1632,12 +1646,20 @@ export function App() {
         setBadge((count) => Math.max(0, count - window.unread));
         writeCursor(window, newestId(latest.current.messages, window.id));
       }
-      // The thread of the window being read *is* the room's rows: one page, asked
-      // when the window is opened and never at boot — `room_page` answers from the
-      // session when it still holds that page and from the archive when it does not,
-      // so opening a window back is a request the cache usually spares. Clicking the
-      // window already open changes nothing, which is what the first test says.
-      if (latest.current.messages.some((message) => message.windowId === window.id)) return;
+      // The thread of the window being read *is* the room's rows: one page per window,
+      // and the one this session drew last time is painted first. The request that
+      // follows is not what makes the rows appear, it is what keeps them true — a
+      // window that was read while the reader was elsewhere has rows this client never
+      // appended (`live.ts` only appends to the window being read).
+      const cached = pages.current.get(window.id);
+      if (cached !== undefined) {
+        setRoom((current) => ({ ...current, messages: cached }));
+      } else if (latest.current.messages.some((message) => message.windowId === window.id)) {
+        // Already on screen, and that is the same page: nothing to ask for.
+        return;
+      }
+      if (paging.current.has(window.id)) return;
+      paging.current.add(window.id);
       void roomPage(
         stage.identity.server,
         stage.token,
@@ -1649,15 +1671,19 @@ export function App() {
         selfNick(),
       )
         .then((page) => {
+          paging.current.delete(window.id);
+          pages.current.set(window.id, page.messages);
           if (pageExhausted(page, 50)) setNoOlder((current) => ({ ...current, [window.id]: true }));
-          // Replaced, not merged: the room is one window's page, and the rows of the
-          // window the reader just left are a page nobody is looking at.
+          // Only the window being read: a page that lands after the reader has moved on
+          // belongs to the cache and not to the screen.
+          if (reading.current?.id !== window.id) return;
           setRoom((current) => ({ ...current, messages: page.messages }));
           readTotal(window);
         })
         .catch(() => {
           // The thread keeps what it has: a page nobody could read is not a line to
           // invent, and the next open asks again.
+          paging.current.delete(window.id);
         });
     },
     [loadMembers, readTotal, stage, writeCursor],
@@ -1670,6 +1696,14 @@ export function App() {
     if (!window || document.hidden) return;
     writeCursor(window, newestId(room.messages, window.id));
   }, [room.messages, writeCursor]);
+  // The cache follows the room: a row that arrived live, or a page that «carica i
+  // precedenti» prepended, is what the next click on this window must paint at once.
+  useEffect(() => {
+    const window = reading.current;
+    if (window === null || room.messages.length === 0) return;
+    if (room.messages[0].windowId !== window.id) return;
+    pages.current.set(window.id, room.messages);
+  }, [room.messages]);
 
   /**
    * One page further back. The server answers newest first, so the page is
@@ -1986,6 +2020,7 @@ export function App() {
             // left over from this visit or a card about the visit before would be a
             // lie about a window that is not the one you came back to.
             cursors.current.delete(window.id);
+            pages.current.delete(window.id);
             setNoOlder((current) => {
               if (!(window.id in current)) return current;
               const next = { ...current };

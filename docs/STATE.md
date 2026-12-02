@@ -1338,6 +1338,15 @@ first `onRead` narrows it to one; and the re-`/boot` of a socket that came back 
 `mergeBoot`) merges every window's rows and is then filtered to the reading one, because a merge that
 brought back the dead pages would undo the swap on every reconnect.
 
+**And the cache the swap needs (measured as slowness, fixed).** One window's page means a click on the
+window just left is a round trip before a single row appears — which is exactly how «i messaggi vengono
+caricati molto lenti» showed up. `App` keeps a `Map` of the pages this session has already drawn (one
+page per window, 50 rows, freed when the window goes), paints from it at once, and lets the request that
+follows correct it. The request is therefore always made — a window read while the reader was elsewhere
+has rows this client never appended, because `live.ts` appends only to the window being read — and the
+`paging` set keeps a double click from asking twice. A page that lands after the reader has moved on goes
+into the cache and not onto the screen.
+
 What is left in the shell is then one array of one window, plus `local` (the client's own rows, which no
 page can bring back) joined to it at render. `historyAsked` — the set that remembered which windows had
 had their first page asked for — is gone: the room's own rows are the answer now, so the guard is
