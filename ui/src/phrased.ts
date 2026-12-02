@@ -1,4 +1,5 @@
-import { clockOf } from './boot';
+import { clockOf } from './displayPrefs';
+import { systemLine } from './systemLine';
 import { t } from './i18n';
 import type { Key } from './i18n';
 import type { Message, MessageEvent } from './types';
@@ -158,7 +159,11 @@ export function phrase(event: MessageEvent | undefined, windowName = ''): string
       return why === null ? t('recover.failedPlain') : t('recover.failed', { reason: why });
     }
     default:
-      return null;
+      // A row from history and a row from the socket are the same row, so the two
+      // catalogues are one call: what `systemLine` knows (`join`, `kick`, `who`, the
+      // lookup answers) is what a `/boot` row carries, and it is asked here instead of
+      // at the call site so a language switch re-reads both through one function.
+      return systemLine(event.kind, event.sender, meta);
   }
 }
 

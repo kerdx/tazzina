@@ -1,4 +1,4 @@
-import { readableRow, rowToMessage } from './boot';
+import { rowMessage } from './boot';
 import type { WireRow } from './boot';
 import type { Me } from './api';
 import type { GrappaWindow, Message } from './types';
@@ -79,9 +79,10 @@ export function threadPage(
     // A row with nothing to say is not a row: `$server`'s scrollback is mostly
     // bare `server_event`s, one per reconnect, and each would draw the server's
     // host name and nothing else.
-    if (!readableRow(row)) continue;
+    const message = rowMessage(row, windowId, nick);
+    if (message === null) continue;
     seen.add(id);
-    page.push(rowToMessage(row, windowId, nick));
+    page.push(message);
   }
   return page;
 }

@@ -1,3 +1,5 @@
+import { currentLocale } from './i18n';
+
 /**
  * The server's display preferences, as far as this client can honour them.
  *
@@ -129,6 +131,19 @@ export function dateFormatOf(raw: unknown): DateFormat {
   return raw === 'auto' || raw === 'dmy' || raw === 'mdy' || raw === 'ymd'
     ? raw
     : (DEFAULT_DISPLAY_PREFS.date_format as DateFormat);
+}
+
+/** Unix seconds today; some deployments stamp milliseconds. Both work. */
+export function clockOf(serverTime: number): string {
+  if (!Number.isFinite(serverTime) || serverTime <= 0) return '';
+  const millis = instantOf(serverTime);
+  // Both languages read the clock as 24 hours here: `en-GB` keeps `09:05`
+  // rather than the American `9:05 AM`, which would not fit the row.
+  const tag = currentLocale() === 'en' ? 'en-GB' : 'it-IT';
+  return new Date(millis).toLocaleTimeString(tag, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 /** The row's instant in milliseconds: `server_time` is seconds, and both come. */

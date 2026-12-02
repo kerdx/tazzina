@@ -3,7 +3,7 @@ import { useT } from '../i18n';
 import { archive as fetchArchive, archivePurge } from '../api';
 import type { ArchiveEntry } from '../api';
 import type { NetworkRef } from '../boot';
-import { clockOf } from '../boot';
+import { clockOf } from '../displayPrefs';
 import { CloseIcon } from './Icons';
 
 interface Props {

@@ -1462,7 +1462,12 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
 /// The **words** and the **clock** are not made here: a phrased row ships its event and an
 /// empty body, so the renderer can phrase it in the reader's language and re-phrase it when
 /// they switch; `at` carries the instant and `time` is left empty for the same reason.
-fn row_to_message(row: &Value, window_id: &str, own_nick: Option<&str>) -> Message {
+/// One wire row as the room holds it: id, window, `at`, and — for a kind the catalogue
+/// phrases — the `event` and an empty body.
+///
+/// Shared with `/boot` (`tazzina_doors::boot_fold`), because a row from history and a row
+/// from the socket are the same row: two shapers would drift the first time either moved.
+pub fn row_to_message(row: &Value, window_id: &str, own_nick: Option<&str>) -> Message {
     let kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
     let sender = row.get("sender").and_then(Value::as_str).unwrap_or("");
     let body = row.get("body").and_then(Value::as_str).unwrap_or("");

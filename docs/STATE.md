@@ -1144,15 +1144,26 @@ they move only with the room.
 
 **The candidates, as they were, for the record.** *First round below; the list is now exhausted.*
 
-- ~~`boot.ts` assembles `/boot`~~ **Done.** `crates/tazzina-doors/src/boot_fold.rs::with_boot` runs
-  **inside the boot door**, so the walk happens on the trip a cold start already pays for: which
-  windows exist (declared channels, DMs that only have history, the `$server` window per network),
-  what kind each is, the network id that only `/boot` holds, the order (`lastAt`, then the name
-  without regard to case), the rows grouped per window, and the `server_event` with nothing to say
-  dropped. `ui/src/boot.ts` went from 291 to 213 lines and keeps what only the machine can say: the
-  clock in the reader's locale (`clockOf`), the sentence in their language (`systemLine`, inside
-  `rowToMessage`), and `readableRow`'s last question — an empty row whose kind the catalogue can
-  phrase. `conversationsFromBoot` is now `conversationFrom(assembly)`: shaping, no decisions.
+- ~~`boot.ts` assembles `/boot`~~ **Done, and the rows are shaped by the fold too.**
+  `crates/tazzina-doors/src/boot_fold.rs::with_boot` runs **inside the boot door**, so the walk
+  happens on the trip a cold start already pays for: which windows exist (declared channels, DMs
+  that only have history, the `$server` window per network), what kind each is, the network id that
+  only `/boot` holds, the order (`lastAt`, then the name without regard to case), and the
+  `server_event` with nothing to say dropped. It answers **`messages`** — one shaped row per line,
+  through `state::row_to_message`, which is the same function the socket path uses, so a row from
+  history and a row that arrives live cannot disagree about what a row is. `plain`/`runs`, which
+  `with_mirc` resolved on the raw payload, are carried across by the shaper: `Message` has no field
+  for them and a shaper that dropped them would draw `\u{2}` in the middle of a body.
+  `conversationFrom(assembly)` is left with the half the catalogue owns — the sentence of a system
+  row and the clock of every row, written by `phrased` — and one rule that needs that catalogue: a
+  row with an empty body and an event nobody can phrase is not a row. `rowToMessage` and
+  `readableRow` are gone; `clockOf` moved to `displayPrefs.ts`, where the clock formats live, so
+  `boot.ts` and `phrased.ts` are no longer a cycle. `phrased`'s `phrase` falls through to
+  `systemLine`, so a boot row and a socket row are phrased by one call.
+- **What still hands the shell raw rows**: two doors — the history page and the echo of a send —
+  reach `App`/`thread.ts` as wire rows, and `boot.ts::rowMessage` shapes them. It needs the
+  session's own nick for `own`, which only the fold holds, so it goes when those two doors answer
+  messages shaped where the room lives.
 - **`resync.ts`, `thread.ts`, `settings.ts`, `topics.ts` are not doors.** They were listed here as
   "the parts that are pure have not been separated"; measured, the pure part is not the expensive
   part. `mergeBoot` takes the whole conversation and hands it back, `thread.ts::settle`/`trimThread`
@@ -1204,11 +1215,12 @@ answering the ids the ceiling let go, because the shell can only forget a row th
 `Live::seed` hands `/boot`'s rows in as bare rows (window, id, author, instant): the words come with
 the flip, not before.
 
-The order, then, and each step is a commit of its own: whoever reads `page` replaces the shell's
-array; `boot_fold` ships `messages` instead of `rows`, so `rowToMessage`/`readableRow` go and
-`conversationFrom` only phrases; then `thread.ts`, `resync.ts`, `settings.ts` and `topics.ts` are
-deleted. Until the first of those, the shell still draws its own copy — the two arrays hold the same
-rows, and only the fold decides which.
+The order, then, and each step is a commit of its own: ~~`boot_fold` ships `messages` instead of
+`rows`~~ **done**, so `conversationFrom` only phrases; next whoever reads `page` replaces the shell's
+array, and the two doors that still hand over raw rows (history, the echo of a send) get shaped where
+the room lives; then `thread.ts`, `resync.ts`, `settings.ts` and `topics.ts` are deleted. Until the
+first of those, the shell still draws its own copy — the two arrays hold the same rows, and only the
+fold decides which.
 
 ## 9. Commands
 

@@ -79,6 +79,31 @@ fn kept(rows: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
+/// One window's rows, shaped where the room keeps them.
+///
+/// The shape is `state::row_to_message` — the same function the socket path uses, so a
+/// row from history and one that arrives live cannot disagree. What a row *says* stays
+/// with the renderer: a system row lands here with its `event` and an empty body.
+fn rows_into(into: &mut Vec<Value>, window_id: &str, rows: &[Value], own_nick: Option<&str>) {
+    for row in rows {
+        let message = tazzina_core::state::row_to_message(row, window_id, own_nick);
+        let Ok(mut value) = serde_json::to_value(message) else {
+            continue;
+        };
+        // `with_mirc` ran on the payload before this walk, so the body's codes are already
+        // resolved into `plain` and `runs`; `Message` has no field for them (they are the
+        // renderer's) and a shaper that dropped them would put raw codes back on screen.
+        if let Value::Object(map) = &mut value {
+            for key in ["plain", "runs"] {
+                if let Some(field) = row.get(key) {
+                    map.insert(key.to_string(), field.clone());
+                }
+            }
+        }
+        into.push(value);
+    }
+}
+
 fn window(
     slug: &str,
     name: &str,
@@ -100,7 +125,7 @@ fn window(
     Value::Object(map)
 }
 
-/// The whole `/boot` walk: windows, the network refs, and the rows per window.
+/// The whole `/boot` walk: windows, the network refs, and every row the reader has.
 pub fn with_boot(value: Value) -> Value {
     let boot = value;
     let networks = networks_of(&boot);
@@ -137,7 +162,8 @@ pub fn with_boot(value: Value) -> Value {
 
     let mut refs: Vec<Value> = Vec::new();
     let mut windows: Vec<Value> = Vec::new();
-    let mut rows: Map<String, Value> = Map::new();
+    let mut messages: Vec<Value> = Vec::new();
+    let own_nick = nick.as_str();
 
     for slug in slugs {
         let network = networks
@@ -187,9 +213,7 @@ pub fn with_boot(value: Value) -> Value {
             );
             let kind = if is_window_name(&name) { "channel" } else { "dm" };
             let built = window(&slug, &name, network_id, kind, &thread);
-            if !thread.is_empty() {
-                rows.insert(format!("{slug}/{name}"), Value::Array(thread));
-            }
+            rows_into(&mut messages, &format!("{slug}/{name}"), &thread, own_nick);
             windows.push(built);
         }
 
@@ -201,9 +225,12 @@ pub fn with_boot(value: Value) -> Value {
                 .unwrap_or_default(),
         );
         windows.push(window(&slug, SERVER_WINDOW, network_id, "server", &server_rows));
-        if !server_rows.is_empty() {
-            rows.insert(format!("{slug}/{SERVER_WINDOW}"), Value::Array(server_rows));
-        }
+        rows_into(
+            &mut messages,
+            &format!("{slug}/{SERVER_WINDOW}"),
+            &server_rows,
+            own_nick,
+        );
     }
 
     // §4.6: the order is `lastAt` (the row's `server_time`), never the printed
@@ -226,7 +253,7 @@ pub fn with_boot(value: Value) -> Value {
         "nick": nick,
         "networks": refs,
         "windows": windows,
-        "rows": Value::Object(rows),
+        "messages": messages,
     })
 }
 
@@ -288,15 +315,71 @@ mod tests {
         assert_eq!(kind("azzurra/$server"), json!("server"));
     }
 
+    /// The rows of one window, in the order `/boot` keeps them.
+    fn rows_of(assembled: &Value, window: &str) -> Vec<Value> {
+        assembled["messages"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .filter(|row| row["windowId"] == json!(window))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     #[test]
-    fn carries_the_rows_of_every_window_under_its_id() {
+    fn every_row_is_shaped_here_and_names_the_window_it_is_drawn_in() {
         let assembled = with_boot(boot());
-        let rows = &assembled["rows"];
-        assert_eq!(rows["azzurra/#it-opers"].as_array().unwrap().len(), 2);
-        assert_eq!(rows["azzurra/Guest87449"].as_array().unwrap().len(), 1);
-        assert_eq!(rows["azzurra/$server"].as_array().unwrap().len(), 1);
-        // A channel with no history has no entry at all: absence is not an empty page.
-        assert!(rows.get("azzurra/#rust").is_none());
+        assert_eq!(rows_of(&assembled, "azzurra/#it-opers").len(), 2);
+        assert_eq!(rows_of(&assembled, "azzurra/Guest87449").len(), 1);
+        assert_eq!(rows_of(&assembled, "azzurra/$server").len(), 1);
+        // A channel with no history has no row at all: absence is not an empty page.
+        assert!(rows_of(&assembled, "azzurra/#rust").is_empty());
+    }
+
+    #[test]
+    fn a_row_keeps_the_runs_the_seam_already_resolved() {
+        // `with_mirc` decorates the raw payload, and the shaper must not throw that away:
+        // a body with its codes still in it is a row drawn with `\u{2}` in the middle.
+        let value = crate::with_mirc(json!({
+            "networks": [{ "id": 1, "slug": "net", "nick": "me" }],
+            "channels": { "net": [{ "name": "#c" }] },
+            "heads": { "net": { "#c": [
+                { "id": 1, "server_time": 10, "kind": "privmsg", "sender": "x", "body": "\u{2}forte\u{2}" }
+            ] } }
+        }));
+        let assembled = with_boot(value);
+        let rows = rows_of(&assembled, "net/#c");
+        assert_eq!(rows[0]["plain"], json!("forte"));
+        assert_eq!(rows[0]["runs"][0]["bold"], json!(true));
+    }
+
+    #[test]
+    fn a_row_carries_its_event_and_no_words_because_the_words_are_the_readers() {
+        let assembled = with_boot(json!({
+            "networks": [{ "id": 1, "slug": "net", "nick": "me" }],
+            "channels": { "net": [{ "name": "#c" }] },
+            "heads": {
+                "net": {
+                    "#c": [
+                        { "id": 7, "server_time": 10, "kind": "privmsg", "sender": "me", "body": "ciao" },
+                        { "id": 8, "server_time": 20, "kind": "join", "sender": "pippo" }
+                    ]
+                }
+            }
+        }));
+        let rows = rows_of(&assembled, "net/#c");
+        // The clock is `''` and the instant is epoch milliseconds: the format is a preference.
+        assert_eq!(rows[0]["time"], json!(""));
+        assert_eq!(rows[0]["at"], json!(10_000));
+        assert_eq!(rows[0]["body"], json!("ciao"));
+        assert_eq!(rows[0]["own"], json!(true));
+        // A system row is an event with an empty body; the sentence is written at render.
+        assert_eq!(rows[1]["body"], json!(""));
+        assert_eq!(rows[1]["kind"], json!("system"));
+        assert_eq!(rows[1]["event"]["kind"], json!("join"));
+        assert_eq!(rows[1]["event"]["sender"], json!("pippo"));
     }
 
     #[test]
@@ -335,7 +418,7 @@ mod tests {
     fn survives_a_payload_with_nothing_in_it() {
         let assembled = with_boot(json!({}));
         assert_eq!(assembled["windows"], json!([]));
-        assert_eq!(assembled["rows"], json!({}));
+        assert_eq!(assembled["messages"], json!([]));
         assert_eq!(assembled["nick"], Value::Null);
         assert_eq!(assembled["networks"], json!([]));
         let nulls = with_boot(json!({ "networks": null, "channels": null, "heads": null }));
@@ -371,9 +454,12 @@ mod tests {
                 }
             }
         }));
-        let rows = assembled["rows"]["net/$server"].as_array().unwrap();
+        let rows = rows_of(&assembled, "net/$server");
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0]["id"], json!(3));
+        assert_eq!(rows[0]["id"], json!("3"));
+        // The MOTD is the one row whose text *is* the row: no sentence to compose.
+        assert_eq!(rows[0]["body"], json!("benvenuto"));
+        assert_eq!(rows[0]["wire"], json!("server_event"));
         // The window still exists, and still sorts on the row that survived.
         assert_eq!(assembled["windows"][0]["id"], json!("net/$server"));
     }

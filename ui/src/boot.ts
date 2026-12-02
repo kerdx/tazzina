@@ -1,7 +1,6 @@
 import type { GrappaWindow, Message, Run } from './types';
-import { currentLocale } from './i18n';
-import { instantOf } from './displayPrefs';
-import { systemLine } from './systemLine';
+import { phrase, phrased } from './phrased';
+import { clockOf, instantOf } from './displayPrefs';
 
 export interface WireRow {
   id: number;
@@ -51,8 +50,15 @@ export interface BootAssembly {
   networks?: NetworkRef[];
   /** Sorted by `lastAt`, then by name without regard to case. */
   windows?: AssembledWindow[];
-  /** The rows of each window, in the order the server keeps them. */
-  rows?: Record<string, WireRow[]>;
+  /**
+   * Every row the reader has, shaped by the fold — `state::row_to_message`, the same
+   * function the socket path uses — in the order the server keeps them per window.
+   *
+   * A row arrives with its `event` and, when the server's words *are* the row, its
+   * `body`; the sentence and the clock are written by `phrased` at render, in the
+   * reader's language and locale.
+   */
+  messages?: Message[];
 }
 
 export interface AssembledWindow {
@@ -65,9 +71,6 @@ export interface AssembledWindow {
   lastAt?: number;
 }
 
-/** Rows a human wrote. Everything else is a membership or state change. */
-const SPEECH = new Set(['privmsg', 'notice', 'action']);
-
 /**
  * The window a network talks to itself in.
  *
@@ -78,111 +81,74 @@ const SPEECH = new Set(['privmsg', 'notice', 'action']);
  */
 export const SERVER_WINDOW = '$server';
 
+/** Rows a human wrote. Everything else is a membership or state change. */
+const SPEECH = new Set(['privmsg', 'notice', 'action']);
+
+/** The name of a window from its id: `azzurra/#tazzina` is `#tazzina`. */
+export function nameOf(windowId: string): string {
+  return windowId.slice(windowId.indexOf('/') + 1);
+}
+
 /**
- * Whether a row is worth drawing.
+ * A wire row shaped for a thread, or `null` when it has nothing to say.
  *
- * `server_event` is how the server records what happened to the connection, and
- * the row carries the server's own host with no text at all: drawn, it puts the
- * host's name in the network's window once per connect — and a year of reconnects
- * is a wall of the same line, with the connect-time MOTD buried thousands of rows
- * behind it. A row with nothing to say is not a message; everything else, text or
- * a kind `systemLine` can read, is kept.
+ * `/boot` does not come through here any more: the fold shapes its rows
+ * (`state::row_to_message`) and this machine writes the sentence. Two doors still
+ * answer with the server's own rows — the history page and the echo of a send — and
+ * shaping them needs the session's nick, which only the fold holds. Until those two
+ * answer messages, this is that half, and it mirrors `state::row_to_message` line for
+ * line: if the two ever disagree, this function is the one that is wrong.
  */
-export function readableRow(row: WireRow): boolean {
+export function rowMessage(
+  row: WireRow,
+  windowId: string,
+  nick: string | null,
+): Message | null {
   const kind = row.kind ?? '';
-  if ((row.body ?? '').trim() !== '') return true;
-  if (kind === 'server_event') return false;
-  return SPEECH.has(kind) || systemLine(kind, row.sender ?? '', row.meta ?? {}) !== null;
-}
-
-/** Unix seconds today; some deployments stamp milliseconds. Both work. */
-export function clockOf(serverTime: number): string {
-  if (!Number.isFinite(serverTime) || serverTime <= 0) return '';
-  const millis = serverTime > 1e12 ? serverTime : serverTime * 1000;
-  // Both languages read the clock as 24 hours here: `en-GB` keeps `09:05`
-  // rather than the American `9:05 AM`, which would not fit the row.
-  const tag = currentLocale() === 'en' ? 'en-GB' : 'it-IT';
-  return new Date(millis).toLocaleTimeString(tag, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-export function rowToMessage(row: WireRow, windowId: string, nick: string | null): Message {
   const sender = row.sender ?? '';
-  const kind = row.kind ?? '';
-  const own = nick !== null && sender === nick;
-  const meta = (row.meta ?? {}) as Record<string, unknown>;
+  const body = row.body ?? '';
+  const base = { id: String(row.id), windowId, at: instantOf(row.server_time) };
 
-  // `server_event` is where the server files its own words: the connect-time MOTD
-  // arrives here, one row per line, with the server's host as `sender` and the
-  // line in `body` (measured: `history '$server'` on a live grappa — the 36 rows
-  // of the MOTD, sender `ergo.test`, kind `server_event`). There is no sentence to
-  // compose for it: the text *is* the row. Reading it through `systemLine` put the
-  // host's name on screen once per MOTD line and threw the words away, which is
-  // why the window looked like a wall of `ruby.azzurra.chat` and never showed a
-  // MOTD.
-  if (kind === 'server_event' && (row.body ?? '').trim() !== '') {
-    return {
-      id: String(row.id),
-      windowId,
-      author: '',
-      time: clockOf(row.server_time),
-      at: instantOf(row.server_time),
-      body: row.body ?? '',
-      kind: 'system',
-      wire: kind,
-    };
+  // `server_event` is where the server files its own words: there is no sentence to
+  // compose, the text *is* the row (measured: `history '$server'` on a live grappa —
+  // the 36 rows of the MOTD, sender `ergo.test`, kind `server_event`).
+  if (kind === 'server_event' && body.trim() !== '') {
+    return { ...base, author: '', time: '', body, kind: 'system', wire: kind };
   }
-
-  const line = systemLine(kind, sender, meta);
-  const isSystem = line !== null || (!SPEECH.has(kind) && (row.body ?? '').trim() === '');
-
-  if (isSystem) {
-    return {
-      id: String(row.id),
-      windowId,
-      author: '',
-      time: clockOf(row.server_time),
-      at: instantOf(row.server_time),
-      body: line ?? sender,
-      kind: 'system',
-      // The sentence above is a snapshot in the language of this moment. The
-      // event it came from is what `MessageList` re-reads when the reader
-      // switches language; a bare sender has nothing to re-read.
-      ...(line !== null ? { event: { kind, sender, meta } } : {}),
-    };
+  if (!SPEECH.has(kind) && body.trim() === '') {
+    // A `server_event` with no text is the host's name once per reconnect: nothing to
+    // draw, and the fold drops it before it is ever a row.
+    if (kind === 'server_event') return null;
+    const event = { kind, sender, meta: (row.meta ?? {}) as Record<string, unknown> };
+    // The catalogue is the only thing that can say whether an empty body has a
+    // sentence: a row with nothing to draw is not a row.
+    if (phrase(event) === null) return null;
+    return phrased({ ...base, author: '', time: '', body: '', kind: 'system', event });
   }
-
   return {
-    id: String(row.id),
-    windowId,
+    ...base,
     author: sender,
-    time: clockOf(row.server_time),
-    at: instantOf(row.server_time),
-    body: row.body ?? '',
-    // Both come from the fold (`tazzina_doors::with_mirc`): the webview draws the
-    // runs and copies the plain text, and never parses a control code itself.
+    time: '',
+    body,
+    own: nick !== null && sender === nick,
+    kind: 'message',
+    // An empty kind is not a wire word worth carrying.
+    ...(kind !== '' && kind !== 'privmsg' ? { wire: kind } : {}),
+    // Both come from the fold (`tazzina_doors::with_mirc`): the webview draws the runs
+    // and copies the plain text, and never parses a control code itself.
     ...(row.plain === undefined ? {} : { plain: row.plain }),
     ...(row.runs === undefined ? {} : { runs: row.runs }),
-    own,
-    // An unknown kind with text is shown as text: dropping it would hide a
-    // message because this build had not heard of its spelling yet.
-    kind: 'message',
-    // The wire's own word travels with the row. A notice is not something somebody
-    // in the channel said — the server says it, or a client answers with it — and
-    // `MessageList` draws it as a line instead of a bubble.
-    ...(kind !== '' && kind !== 'privmsg' ? { wire: kind } : {}),
   };
 }
 
 /**
  * The assembled `/boot` → the conversation list and the threads behind it.
  *
- * Shaping only: every decision (which windows, their order, which rows) came
- * back from `with_boot`. What is written here is what only this machine can say —
- * the clock of each row in the reader's locale (`clockOf`) and the sentence of a
- * system row in their language (`systemLine`, inside `rowToMessage`).
+ * Shaping only: every decision (which windows, their order, which rows, and the shape
+ * of each row) came back from `with_boot`. What is written here is the half the
+ * catalogue owns — the sentence of a system row and the clock of every row, in the
+ * reader's language and locale — and the one rule that needs that catalogue: a row
+ * with an empty body and an event nobody can phrase is not a row.
  */
 export function conversationFrom(assembly: BootAssembly): Conversation {
   const nick = assembly.nick ?? null;
@@ -205,8 +171,14 @@ export function conversationFrom(assembly: BootAssembly): Conversation {
   }));
 
   const messages: Message[] = [];
-  for (const [windowId, rows] of Object.entries(assembly.rows ?? {})) {
-    for (const row of rows) if (readableRow(row)) messages.push(rowToMessage(row, windowId, nick));
+  for (const row of assembly.messages ?? []) {
+    const name = row.windowId.slice(row.windowId.indexOf('/') + 1);
+    const said = row.body === '' ? phrase(row.event, name) : null;
+    // Nothing to draw is not a row: `server_event` with no text never reaches here (the
+    // fold drops it), and an empty body whose kind the catalogue cannot phrase is the
+    // same silence wearing another name.
+    if (row.body === '' && row.event !== undefined && said === null) continue;
+    messages.push(phrased(row, name));
   }
 
   return { windows, messages, nick, networks: (assembly.networks ?? []) as NetworkRef[] };

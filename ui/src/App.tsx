@@ -47,7 +47,7 @@ import { applyLive, blankWindow, membersFrom, withLine } from './live';
 
 import { storage } from './storage';
 import type { E2eLine } from './e2eLines';
-import { conversationFrom, rowToMessage, SERVER_WINDOW } from './boot';
+import { conversationFrom, rowMessage, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
 import { mergeBoot } from './resync';
 import {
@@ -1670,7 +1670,7 @@ export function App() {
       void sendMessage(stage.identity.server, stage.token, window.network, window.name, body)
         .then((reply) => {
           const echoed = reply?.row
-            ? rowToMessage(reply.row, window.id, selfNick())
+            ? rowMessage(reply.row, window.id, selfNick())
             : null;
           setRoom((current) => ({ ...current, messages: settle(current.messages, echoed) }));
         })
@@ -2026,7 +2026,7 @@ export function App() {
           parsed.body,
         )
           .then((reply) => {
-            const row = reply?.row ? rowToMessage(reply.row, window.id, selfNick()) : null;
+            const row = reply?.row ? rowMessage(reply.row, window.id, selfNick()) : null;
             setRoom((current) => ({ ...current, messages: settle(current.messages, row) }));
           })
           .catch((problem: unknown) => {

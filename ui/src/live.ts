@@ -1,4 +1,4 @@
-import { clockOf } from './boot';
+import { clockOf } from './displayPrefs';
 import { phrased } from './phrased';
 import { DEFAULT_RANKS } from './isupport';
 import { settle } from './thread';
