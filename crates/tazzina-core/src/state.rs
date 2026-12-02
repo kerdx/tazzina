@@ -1704,6 +1704,26 @@ mod tests {
     }
 
     #[test]
+    fn a_quit_with_no_channel_lands_in_the_network_window_as_a_row() {
+        // A quit is news about the network, not about one channel: grappa files it without a
+        // `channel`, and the only place it can be drawn is the window the network owns.
+        // Nothing to invent — the sentence is the catalogue's (`rows.quit`).
+        let applied = apply(
+            "grappa:network:7/azzurra",
+            &json!({
+                "kind": "message",
+                "message": { "id": 91, "kind": "quit", "sender": "pippo", "network": "azzurra" }
+            }),
+            windows(),
+        );
+        let row = applied.row.expect("a row for the network window");
+        assert_eq!(row.window_id, "azzurra/*");
+        assert_eq!(row.body, "");
+        assert_eq!(row.event.as_ref().map(|event| event.kind.as_str()), Some("quit"));
+        assert_eq!(row.event.as_ref().map(|event| event.sender.as_str()), Some("pippo"));
+    }
+
+    #[test]
     fn a_topic_says_which_user_network_and_window_a_frame_belongs_to() {
         let topic = parse_topic("grappa:user:tazzina/azzurra").expect("a topic");
         assert_eq!(topic.user, "tazzina");
