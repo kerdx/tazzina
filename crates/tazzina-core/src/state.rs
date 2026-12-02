@@ -332,8 +332,12 @@ pub fn apply_with(
                 ..window.clone()
             })
         }
-        "joined" | "window_pending" | "window_invited" | "join_failed" | "kicked" | "parted"
-        | "closed" => {
+        // The five window states the wire pushes, and only those. `parted` is not one
+        // of them, and `CLIENT_PROTOCOL.md` §9a says so twice: an own-PART archives the
+        // window by **removing** it from the window-state map — absence is the signal,
+        // and the `:part` row beside it is the feed line. The arm this used to carry
+        // was drawn from a regex over the server's own comments.
+        "joined" | "window_pending" | "window_invited" | "join_failed" | "kicked" => {
             let Some(state) = state_of(kind) else {
                 return Applied::untouched(windows);
             };
@@ -1127,7 +1131,8 @@ pub fn apply_with(
 
         // A kind this build does not fold comes back untouched. Safe for a frame that
         // changes nothing, a lie for one that does — so the name is written down where
-        // a session against a live server can turn it into a list.
+        // a session against a live server can turn it into a list (and `inventory`
+        // below is the list the protocol document gives, checked against the arms).
         other => {
             note_unknown(other);
             Applied::untouched(windows)
@@ -1527,7 +1532,6 @@ fn state_of(kind: &str) -> Option<WindowState> {
         "window_invited" => Some(WindowState::Invited),
         "join_failed" => Some(WindowState::Failed),
         "kicked" => Some(WindowState::Kicked),
-        "parted" | "closed" => Some(WindowState::Closed),
         _ => None,
     }
 }
@@ -1821,16 +1825,20 @@ mod tests {
     }
 
     #[test]
-    fn leaving_ends_the_traffic_but_keeps_the_thread() {
-        let payload = json!({"kind": "parted", "network": "azzurra", "channel": "#tazzina"});
-        let applied = apply("grappa:channel:azzurra/#tazzina", &payload, windows());
-        assert!(applied.changed);
-        let window = applied
-            .windows
-            .iter()
-            .find(|window| window.name == "#tazzina")
-            .expect("the channel is still there");
-        assert_eq!(window.state, Some(WindowState::Closed));
+    fn a_part_is_not_a_frame_and_this_fold_does_not_imagine_one() {
+        // `CLIENT_PROTOCOL.md` §9a: an own-PART archives the window by **removing** it
+        // from the window-state map, absence is the signal, and there is no
+        // `kind: "parted"`. The client leaves a channel through its own door
+        // (`thread.ts::dropWindow`), not by a frame — so a frame claiming otherwise is a
+        // kind this build does not know, and the ledger says so instead of guessing.
+        let applied = apply(
+            "grappa:channel:azzurra/#tazzina",
+            &json!({"kind": "parted", "network": "azzurra", "channel": "#tazzina"}),
+            windows(),
+        );
+        assert!(!applied.changed);
+        assert_eq!(applied.windows.len(), 2);
+        assert!(unknown_kinds().iter().any(|kind| kind == "parted"));
     }
 
     #[test]
@@ -2188,6 +2196,53 @@ mod tests {
         );
         assert!(!applied.changed);
         assert!(unknown_kinds().iter().any(|kind| kind == "a_kind_from_the_future"));
+    }
+
+    /// The kinds `CLIENT_PROTOCOL.md` §9 says the server can push.
+    ///
+    /// Transcribed from `docs/CLIENT_PROTOCOL.md` of `vjt/grappa-irc` (the event kind
+    /// inventory, issue 2260 — a table a CI gate keeps honest: a kind emitted with no
+    /// row there fails their build). It is here so that the one thing this tree cannot
+    /// derive — the server's vocabulary — is checked instead of hoped, and so that a
+    /// kind added upstream fails a test in this repo the next time the list is updated.
+    ///
+    /// `parted` is deliberately absent, and the document says so twice: an own-PART
+    /// archives a window by **removing** it from the window-state map, absence is the
+    /// signal, and «there is no `kind: "parted"` and there never was».
+    const INVENTORY: [&str; 68] = [
+        "archive_changed", "archive_purged", "auto_away_debounce_changed", "auto_away_reason_changed",
+        "away_confirmed", "away_nick_suffix_changed", "banlist_bundle", "bundle_hash",
+        "channel_created", "channel_modes_changed", "channels_changed", "connection_progress",
+        "connection_state_changed", "dcc_offer", "dcc_offer_resolved", "directory_complete",
+        "directory_failed", "directory_progress", "e2e_incoming", "e2e_incoming_lost", "e2e_message",
+        "e2e_pairing_closed", "e2e_pairing_message", "e2e_pairing_offered", "e2e_request",
+        "e2e_request_gone", "e2e_send_dropped", "invite_ack", "isupport_changed", "join_failed",
+        "joined", "keep_nick_changed", "kicked", "links_bundle", "lusers_bundle", "members_seeded",
+        "mentions_bundle", "message", "names_reply", "network_attached", "network_detached",
+        "no_such_nick", "notify_list", "own_nick_changed", "peer_away", "presence_changed",
+        "presence_error", "presence_snapshot", "query_windows_list", "quit_part_reason_changed",
+        "read_cursor_set", "recover_progress", "recover_result", "server_reply",
+        "server_settings_changed", "session_identity_changed", "supported_umodes_changed",
+        "topic_changed", "umode_changed", "web_session_severed", "who_reply", "whois_avatar_ready",
+        "whois_bundle", "whowas_bundle", "window_counts", "window_invite_declined", "window_invited",
+        "window_pending"
+    ];
+
+    #[test]
+    fn every_kind_the_protocol_document_lists_is_named_by_the_fold() {
+        for kind in INVENTORY {
+            let _ = apply("grappa:user:vjt", &json!({ "kind": kind }), talking());
+        }
+        let unknown = unknown_kinds();
+        let missing: Vec<&str> = INVENTORY
+            .iter()
+            .copied()
+            .filter(|kind| unknown.iter().any(|seen| seen == kind))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "these kinds reach the fallthrough instead of an arm: {missing:?}"
+        );
     }
 
     /// The windows a network's own news lands in: a channel, a DM, and `$server`.

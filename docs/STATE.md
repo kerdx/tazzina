@@ -156,6 +156,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 `bundle_hash`, `server_settings_changed`,
 `isupport_changed`, `notify_list`, `members_seeded`, `read_cursor_set`,
 `window_counts`, `joined`, `channel_modes_changed`, `message`.
+| the server's whole event vocabulary is **68 kinds**, and `parted` is not one of them: an own-PART archives a window by **removing** it from the window-state map, so absence is the signal and the `:part` row beside it is the feed line. `CLIENT_PROTOCOL.md` §9 lists them (issue 2260, held by a CI gate: a kind emitted with no row fails their build) and §9a says «there is no `kind: "parted"` and there never was» — issue 2260 had taken it from a regex over the server's own comments | read in `vjt/grappa-irc`, `docs/CLIENT_PROTOCOL.md` §9 + §9a (fetched 2026-12-02); the arm that folded `parted`/`closed` was drawn from the old TypeScript fold and is gone | `state::apply`; the list is `state::tests::INVENTORY` | `state::tests::every_kind_the_protocol_document_lists_is_named_by_the_fold`, `state::tests::a_part_is_not_a_frame_and_this_fold_does_not_imagine_one` |
 
 ## 4. Decisions, and the reasoning that survives
 
@@ -1105,15 +1106,17 @@ So `live.ts` and `socket.ts` stay, and no longer for a reason of timing: `socket
 `WebSocket` to the relay, and `live.ts::adopt` is the translation of Rust's `Applied` into the shape
 the components read (plus `phrased`, which is the catalogue). Both are transport and copy.
 
-**What is left is not a fold, and it is now measured instead of hoped.** A kind `state.rs` does not
-name comes back `untouched` — safe for a frame that changes nothing, a silent lie for one that changes
-something. The list of kinds this client must know lives in `CLIENT_PROTOCOL.md`, which is **upstream
-and not in this tree** (`kerdx/grappa` is not public: `curl` to the raw file answers 404, the API
-answers 404 for the repo). So the list is produced instead of read: the fallthrough calls
-`note_unknown`, which prints «tazzina: kind … is not folded by this build», naming the kind, **once per
-kind per process** on stderr, and `state::unknown_kinds()` answers the sorted set for a test. A session against
-a live server with `cargo run` is therefore also the inventory: whatever appears in that terminal is
-the gap, named.
+**What is left is not a fold, and the vocabulary is checked.** A kind `state.rs` does not name comes
+back `untouched` — safe for a frame that changes nothing, a silent lie for one that changes something.
+The list of kinds lives in `vjt/grappa-irc`, `docs/CLIENT_PROTOCOL.md` §9 (68 kinds, held by their CI
+gate), and it is now **in this tree** as `state::tests::INVENTORY`: every one of the 68 reaches an arm,
+asserted by `every_kind_the_protocol_document_lists_is_named_by_the_fold`. When upstream adds a kind,
+that test is where the list gets updated.
+
+The measurement stays as the second line of defence: the fallthrough calls `note_unknown`, which prints
+«tazzina: kind … is not folded by this build» — naming the kind — **once per kind per process** on
+stderr, and `state::unknown_kinds()` answers the sorted set. A session against a live server with
+`cargo run` therefore also reports what the document forgot.
 
 The rest of the plan is unchanged and is written below: the four modules that remain are state, and
 they move only with the room.
