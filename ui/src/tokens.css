@@ -465,6 +465,10 @@
   --font-20: calc(20px * var(--type-scale));
   --font-24: calc(24px * var(--type-scale));
   --font-28: calc(28px * var(--type-scale));
+  /* One step above 28, and one surface uses it: the door's tagline. The door is the
+     only screen whose job is to persuade, and at 28 the promise sat at the same
+     height as the form's own label — a label doing the talking. */
+  --font-40: calc(40px * var(--type-scale));
 
   --leading-tight: 1.28;
   --leading-body: 1.45;

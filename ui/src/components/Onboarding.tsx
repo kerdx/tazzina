@@ -33,7 +33,6 @@ import {
   GlobeIcon,
   LockIcon,
   SlidersIcon,
-  UsersIcon,
 } from './Icons';
 import { LanguagePicker } from './LanguagePicker';
 import { ThemePicker } from './ThemePicker';
@@ -704,16 +703,14 @@ export function Onboarding({
             <em>grappa</em>
             {tr('door.pitch.after')}
           </p>
-          <ul className="door-points">
-            <li>
-              <UsersIcon size={16} />
-              <span>{tr('door.point.stay')}</span>
-            </li>
-            <li>
-              <GlobeIcon size={16} />
-              <span>{tr('door.point.nets')}</span>
-            </li>
-          </ul>
+          {/* The two claims, said the way the product says everything else: as a
+              conversation. Same sentences, one incoming and one outgoing, drawn with
+              the thread's own bubble — so the first thing a reader sees on the door
+              is the thing they are being sold, in the shape it will arrive in. */}
+          <div className="door-say">
+            <p className="door-bubble">{tr('door.point.stay')}</p>
+            <p className="door-bubble is-out">{tr('door.point.nets')}</p>
+          </div>
         </section>
 
         <div className="door-side">

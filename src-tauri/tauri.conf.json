@@ -40,6 +40,6 @@
     ],
     "resources": ["icons/icon.png"],
     "shortDescription": "grappa desktop client",
-    "longDescription": "IRC a bolle, sempre connesso: il client desktop per un bouncer grappa."
+    "longDescription": "IRC, sempre connesso: il client desktop per un bouncer grappa."
   }
 }

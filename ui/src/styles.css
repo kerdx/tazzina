@@ -3020,16 +3020,22 @@ kbd {
   padding: clamp(var(--space-4), 3vh, 48px) var(--space-6) var(--space-5);
 }
 
-/* The brand half: the icon, one line at the size of a headline, and three facts
-   about where the data is. Left-aligned inside itself — a wall of centred text
-   is a brochure. */
+/* The brand half: the icon, one sentence at the size of a headline, one of proof,
+   and the two claims drawn as a conversation. Left-aligned inside itself — a wall
+   of centred text is a brochure. */
 .door-art {
   display: grid;
+  /* Four rows and no filler, read top to bottom: icon, promise, one sentence of
+     proof, and the conversation as its figure. A 1fr row under the promise put the
+     bubbles on the card's baseline instead, and left a 220px hole in the middle of
+     the column at 1440x900 — the air belongs under the block, not inside it. */
   align-content: start;
   justify-items: start;
-  gap: var(--space-4);
+  gap: var(--space-5);
   min-height: 0;
-  overflow-y: auto;
+  /* Same as `.door-side`: the two breakpoints above and below own the scroller,
+     and a base `overflow-y: auto` here would win over both and clip. */
+  overflow: visible;
 }
 
 /* The program's own icon, not a drawing of one: the door and the dock show the
@@ -3040,14 +3046,16 @@ kbd {
 }
 
 .door-tagline {
-  /* The same size as the card's own heading, and the first thing on the page:
-     at 24 against its 28 the sentence a reader is meant to remember whispered
-     while «Accedi al tuo bouncer» — which is a label — did the talking. */
-  font-size: var(--font-28);
+  /* The one place the display step is used. Everything else on this page tops out
+     at 28 — the card's heading, the wordmark — so the sentence a reader is meant
+     to remember is the only thing speaking at 40, and the form underneath reads as
+     the errand it is. Tracking stays inside -0.04em: at 40px the default gap
+     between letters is the difference between a display line and a large label. */
+  font-size: var(--font-40);
   font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
-  max-width: 17ch;
+  letter-spacing: -0.035em;
+  line-height: 1.06;
+  max-width: 14ch;
   text-wrap: balance;
 }
 
@@ -3063,34 +3071,52 @@ kbd {
   max-width: 42ch;
 }
 
-.door-points {
+/* The two claims, as the thread would draw them: the same radius with one corner
+   taken in, the same two bubble fills, the same shadow. A reader who has used the
+   app recognises the shape before reading a word; a reader who has not has already
+   seen what the product is. */
+.door-say {
+  /* 28px under the paragraph: one grid gap plus 8, so the pair reads as the next
+     block and not as a fourth paragraph of the pitch above it. */
+  margin-top: var(--space-2);
   display: grid;
   gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  max-width: 38ch;
+}
+
+.door-bubble {
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.door-points li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  /* The chat's own padding is optical for a one-line message in a dense thread;
+     two sentences on a door want air, and the token grid is where it comes from. */
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) 4px;
+  background: var(--bubble-in);
+  box-shadow: var(--bubble-shadow);
   font-size: var(--font-13);
-  color: var(--text-secondary);
+  line-height: var(--leading-body);
+  color: var(--text-primary);
+  text-wrap: pretty;
 }
 
-.door-points svg {
-  flex: none;
-  color: var(--accent-ink);
+.door-bubble.is-out {
+  justify-self: end;
+  border-radius: var(--radius-lg) var(--radius-lg) 4px var(--radius-lg);
+  background: var(--bubble-out);
+  color: var(--text-on-outgoing);
 }
 
-/* The form half scrolls on its own: a card taller than the window has to move,
-   and the brand half has no reason to move with it. */
+/* The form half, in the page's own scroller — see the 1001px rule above, whose
+   `overflow: visible` this declaration used to undo: written after it in the
+   file, it won, and the card kept cutting its own shadow. The band under the card
+   in the light palettes was the shadow of a 26/64 blur ending on a straight edge
+   27px below the card. Nothing here clips: the page and `.door-panels` scroll. */
 .door-side {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
+  overflow: visible;
 }
 
 .door-card {
@@ -3122,7 +3148,9 @@ kbd {
 }
 
 .door-head h1 {
-  font-size: var(--font-28);
+  /* 24, not 28: this is a label over two fields, and the promise beside it now has
+     the display step. Two headings at 28 was the flat original — neither won. */
+  font-size: var(--font-24);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.2;
@@ -3611,7 +3639,7 @@ kbd {
     font-size: var(--font-15);
   }
   .door-lead,
-  .door-points {
+  .door-say {
     display: none;
   }
   .door-top {

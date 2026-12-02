@@ -1,7 +1,7 @@
 // The door: server address, credential, and the three things that can go wrong.
 export const it = {
   'door.wordmark': 'tazzina',
-  'door.tagline': 'IRC a bolle, sempre connesso.',
+  'door.tagline': 'IRC, sempre connesso.',
   'door.point.stay': 'Con un bouncer resti dentro anche quando chiudi.',
   'door.point.nets': 'Tutte le tue reti in una finestra sola.',
   'door.title': 'Accedi al tuo bouncer',
@@ -122,7 +122,7 @@ export const it = {
 
 export const en: Record<keyof typeof it, string> = {
   'door.wordmark': 'tazzina',
-  'door.tagline': 'IRC in bubbles, always connected.',
+  'door.tagline': 'IRC, always connected.',
   'door.point.stay': 'Your bouncer keeps you in after you close.',
   'door.point.nets': 'Every network in one window.',
   'door.title': 'Sign in to your bouncer',
