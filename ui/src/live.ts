@@ -3,6 +3,7 @@ import { phrased } from './phrased';
 import { DEFAULT_RANKS } from './isupport';
 import { settle } from './thread';
 import type { GrappaWindow, Member, Message, Room } from './types';
+import type { Roster } from './members';
 import type { SettingsPush } from './settingsPush';
 import type { Arriving, Lost } from './e2eTraffic';
 import type { Bundle, ServerFacts } from './serverFacts';
@@ -260,9 +261,17 @@ export interface Applied {
   archiveChanged?: { slug: string; target: string | null };
   /**
    * A `/names` answer (`names_reply`): the roster the server holds for one
-   * channel, which is the only thing that can correct a client's own ledger.
+   * channel, which is the only thing that can correct a client's own ledger. The
+   * rows arrive ordered and runged, with the spans and the gate the window is
+   * drawn with — this answer replaces a list whole, so it needs the same delivery
+   * a window gets (`roster::with_roster`).
    */
-  names?: { network: string; channel: string; members: Record<string, unknown>[] };
+  names?: {
+    network: string;
+    channel: string;
+    members: Record<string, unknown>[];
+    roster?: Roster;
+  };
   /**
    * A `/WHO` answer: the target asked about (a channel, or a mask) and the
    * roster it holds. A set, not a person, so it is drawn as one row per member.

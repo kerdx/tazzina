@@ -107,7 +107,7 @@ export interface GrappaWindow {
    * The roster as the session ordered it (`tazzina_doors::roster`): the members in
    * the column's order, the three headings as spans of that order, the `NAMES`
    * reading, and the member menu's policy. Absent on a window the seam has not
-   * visited — a list written by a REST read carries no rungs.
+   * visited — a window with nobody in it, or one whose list the webview rewrote.
    */
   roster?: Roster;
   /**

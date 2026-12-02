@@ -151,9 +151,10 @@ describe('rosterOf', () => {
   });
 
   it('refuses a roster that no longer describes the members beside it', () => {
-    // The webview writes `members` too (the REST read at cold start, a `/names`
-    // answer): those rows carry no rung and no order, so the spans beside them name
-    // other people. Refused whole, rather than drawn one heading off.
+    // The webview writes `members` too — a blank window, a window whose join failed —
+    // and a list that did not come back through the walk carries no rung and no
+    // order: the spans beside it would name other people. Refused whole, rather than
+    // drawn one heading off.
     const rewritten = window_({
       members: [{ nick: 'alfa', mode: '' }, { nick: 'bob', mode: '' }],
       roster: delivered,

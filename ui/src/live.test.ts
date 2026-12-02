@@ -116,6 +116,28 @@ describe('adopt', () => {
     const applied = adopt({ windows: [], changed: false, frame: { kind: 'from_the_future' } });
     expect(applied).toEqual({ windows: [], row: null, changed: false });
   });
+
+  it('hands a names answer over with the order and the rungs the door wrote', () => {
+    // `/names` replaces one window's list whole, so the frame arrives decorated —
+    // rows in the column's order each with its rung, and the spans the rail draws
+    // with (`roster::with_roster`). The fold here only takes the tag off.
+    const roster = { groups: [{ bucket: 'staff', from: 0, to: 1 }], names: [], menu: [] };
+    const applied = adopt({
+      windows: [window()],
+      changed: false,
+      frame: {
+        kind: 'names',
+        network: 'azzurra',
+        channel: '#tazzina',
+        members: [{ nick: 'alfa', modes: ['@'], rank: 2 }],
+        roster,
+      },
+    });
+    expect(applied.names?.members).toEqual([{ nick: 'alfa', modes: ['@'], rank: 2 }]);
+    expect(applied.names?.roster).toEqual(roster);
+    // The tag is the frame's, not the digest's.
+    expect(applied.names).not.toHaveProperty('kind');
+  });
 });
 
 describe('applyLive', () => {

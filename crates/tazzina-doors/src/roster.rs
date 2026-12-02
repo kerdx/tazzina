@@ -357,8 +357,11 @@ pub fn actions_for(my_rank: u32, target_rank: u32) -> Vec<(&'static str, bool, b
 ///
 /// The seam is here because both shells hand their windows through this crate: the
 /// boot door, and the `applied` value each socket loop forwards. A window is an
-/// object with an `id` and a `members` array — nothing else in the wire is that pair,
-/// and a `/names` answer (a `members` list with no `id`) is left alone.
+/// object with an `id` and a `members` array — nothing else in the wire is that pair
+/// — and a `/names` answer is the other carrier of a list: an object with a
+/// `channel` and a `members` array, which the webview folds over one window whole,
+/// so it needs the same order, the same rungs and the same headings as the window
+/// it replaces.
 ///
 /// What is added, per window:
 ///
@@ -373,11 +376,13 @@ pub fn actions_for(my_rank: u32, target_rank: u32) -> Vec<(&'static str, bool, b
 pub fn with_roster(value: Value) -> Value {
     match value {
         Value::Object(mut map) => {
-            // A window is an object with an `id` and a `members` array; nothing else
-            // in the wire is called that. A `/names` answer carries a `members` list
-            // of its own and is deliberately not a window here: the fold owns the
-            // roster it replaces, not this walk.
-            if map.contains_key("id") {
+            // Two shapes carry a member list and both are a window's roster: a
+            // window (an `id` and a `members` array — nothing else in the wire is
+            // called that) and a `/names` answer (`channel` + `members`), which
+            // replaces one window's list whole. The second has no `id` to be walked
+            // by, and it travels inside `frame`, where this walk finds it anyway.
+            let carries_members = map.contains_key("id") || map.contains_key("channel");
+            if carries_members {
                 if let Some(Value::Array(members)) = map.get("members").cloned() {
                     let ladder = ladder_of(&map);
                     decorate(&mut map, members, &ladder);
@@ -432,6 +437,25 @@ fn strings(items: &[Value]) -> Vec<String> {
     items.iter().filter_map(|item| item.as_str().map(str::to_string)).collect()
 }
 
+/// The prefix a member row carries, whichever spelling the wire used for it.
+///
+/// A window frame has already been folded (`state::members_from`) and says `mode`;
+/// a `/names` answer and a `members` read say `modes`, the seals the `353` put on
+/// the nick — a set, because voice plus half-op is two letters and one rung. The two
+/// spellings are one fact, and this is the only place that has to know it:
+/// `prefix_in` picks the highest of the set in the network's own order, so both
+/// sort into the same column.
+fn mode_of(fields: &Map<String, Value>, ladder: &[String]) -> String {
+    if let Some(mode) = fields.get("mode").and_then(Value::as_str) {
+        return mode.to_string();
+    }
+    let modes: Vec<String> = match fields.get("modes") {
+        Some(Value::Array(items)) => strings(items),
+        _ => Vec::new(),
+    };
+    isupport::prefix_in(&modes, ladder)
+}
+
 fn decorate(map: &mut Map<String, Value>, members: Vec<Value>, ladder: &[String]) {
     // A member is a nick. An entry that is not one is parked after the roster
     // instead of being dropped: it is not ours to lose.
@@ -444,7 +468,7 @@ fn decorate(map: &mut Map<String, Value>, members: Vec<Value>, ladder: &[String]
         };
         match fields.get("nick").and_then(Value::as_str) {
             Some(nick) if !nick.trim().is_empty() => {
-                let mode = fields.get("mode").and_then(Value::as_str).unwrap_or("").to_string();
+                let mode = mode_of(fields, ladder);
                 let rank = rank_of(&mode);
                 let bucket = bucket_of(&mode).index();
                 ranked.push((bucket, Ranked { nick: nick.to_string(), mode, rank }, entry));
@@ -956,19 +980,87 @@ mod tests {
         assert_eq!(window["roster"]["groups"], json!([{"bucket": "staff", "from": 0, "to": 1}]));
     }
 
-    /// A `/names` answer carries a `members` list too, and it is not a window: the
-    /// fold owns the roster it replaces, and a gate bolted onto a digest would be a
-    /// gate nobody reads.
+    /// A `/names` answer carries a `members` list too, and it replaces one window's
+    /// list whole — so it is decorated like a window: ordered, each row with its rung,
+    /// and the headings and the menu the window that adopts it draws from.
+    ///
+    /// The rows spell their prefix as `modes`, the seals of the `353`, never as the
+    /// folded window's `mode`. A walk that read only `mode` ranked the whole channel
+    /// `PLAIN` and drew one alphabetical heading — the column with no order at all.
     #[test]
-    fn a_names_answer_is_not_a_window() {
+    fn a_names_answer_is_ordered_by_its_seals_like_a_window() {
         let payload = json!({
-            "names": {
+            "frame": {
+                "kind": "names",
                 "network": "azzurra",
                 "channel": "#tazzina",
-                "members": [{"nick": "alfa", "modes": ["@"]}]
+                "members": [
+                    {"nick": "zeta", "modes": [], "gender": null},
+                    {"nick": "nina", "modes": ["+", "%"], "gender": null},
+                    {"nick": "alfa", "modes": ["@"], "gender": null},
+                    {"nick": "Bob", "modes": ["~"], "gender": null}
+                ]
             }
         });
-        assert_eq!(with_roster(payload.clone()), payload);
+        let answer = &with_roster(payload)["frame"];
+        let members = answer["members"].as_array().expect("members are an array");
+        let rungs: Vec<(String, u32)> = members
+            .iter()
+            .map(|row| {
+                (
+                    row["nick"].as_str().expect("a nick").to_string(),
+                    row["rank"].as_u64().expect("a rung") as u32,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rungs,
+            [
+                ("Bob".to_string(), 0),
+                ("alfa".to_string(), 2),
+                ("nina".to_string(), 3),
+                ("zeta".to_string(), PLAIN)
+            ]
+        );
+        // The headings are spans of that order, and two seals on one nick are one rung.
+        assert_eq!(
+            answer["roster"]["groups"],
+            json!([
+                {"bucket": "staff", "from": 0, "to": 2},
+                {"bucket": "voice", "from": 2, "to": 3},
+                {"bucket": "member", "from": 3, "to": 4}
+            ])
+        );
+        // The seals stay where the webview reads them, and the gate rides along
+        // because the window that adopts this answer offers its clicks.
+        assert_eq!(members[3]["modes"], json!([]));
+        assert!(answer["roster"]["menu"].as_array().is_some_and(|rows| !rows.is_empty()));
+    }
+
+    /// The `members` door answers the same rows in the same spelling, so the cold
+    /// start opens on a column ordered by rung instead of an alphabetical list under
+    /// one heading.
+    #[test]
+    fn a_members_read_is_ranked_from_its_seals() {
+        let answer = json!({
+            "members": [
+                {"nick": "zeta", "modes": [], "gender": null},
+                {"nick": "alfa", "modes": ["@"], "gender": null}
+            ]
+        });
+        let mut lent = answer.as_object().cloned().expect("an object");
+        lent.insert("id".into(), json!(0));
+        let walked = with_roster(Value::Object(lent));
+        let members = walked["members"].as_array().expect("members are an array");
+        assert_eq!(members[0]["nick"], json!("alfa"));
+        assert_eq!(members[1]["rank"], json!(PLAIN));
+        assert_eq!(
+            walked["roster"]["groups"],
+            json!([
+                {"bucket": "staff", "from": 0, "to": 1},
+                {"bucket": "member", "from": 1, "to": 2}
+            ])
+        );
     }
 
     /// The user-mode switches ride on the window that carries them, which is the

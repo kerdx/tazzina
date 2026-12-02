@@ -84,12 +84,14 @@ export function rankedOf(window: GrappaWindow): RankedMember[] {
  * The roster the session put on this window, or `null` when it is not there — or no
  * longer describes the list beside it.
  *
- * The second half is the point: `members` is also written in the webview — the REST
- * read at cold start and a `/names` answer (`App.tsx`) — and a list that did not go
- * through `with_roster` carries neither the rungs nor the order, so the spans beside
- * it would index rows that are no longer the same people. Drawing them would put a
+ * The second half is the point: `members` is also written in the webview — a blank
+ * window, a window that failed to join — and a list that did not go through
+ * `with_roster` carries neither the rungs nor the order, so the spans beside it
+ * would index rows that are no longer the same people. Drawing them would put a
  * nickname under the wrong heading and a rank on a stranger, so the delivery is
  * refused whole and the rail draws one plain list under a single heading instead.
+ * Both reads that *replace* a list — the cold start's `GET …/members` and a
+ * `/names` answer — are decorated by the door, so they arrive with their rungs.
  */
 export function rosterOf(window: GrappaWindow): Roster | null {
   const delivered = window.roster;

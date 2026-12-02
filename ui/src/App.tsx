@@ -1016,27 +1016,30 @@ export function App() {
             // The roster the server answered with, in the window that asked. The
             // member list is this client's ledger, and this is the one moment it
             // is replaced rather than patched: a `/names` is a question about the
-            // present, and an answer that disagreed wins.
-            const { network, channel, members } = applied.names;
+            // present, and an answer that disagreed wins. The order and the rungs
+            // are the door's (`roster::with_roster` decorates a names answer like a
+            // window), so the spans the column draws with arrive with the rows.
+            const { network, channel, members, roster } = applied.names;
             const asked = latest.current.windows.find(
               (window) =>
                 window.network === network &&
                 window.name.toLowerCase() === channel.toLowerCase(),
             );
             if (asked) {
-              const roster = membersFrom(
+              const list = membersFrom(
                 members.map((row) => ({
                   nick: typeof row.nick === 'string' ? row.nick : '',
                   modes: Array.isArray(row.modes) ? row.modes.map(String) : undefined,
+                  rank: typeof row.rank === 'number' ? row.rank : undefined,
                 })),
               );
               setRoom((current) => ({
                 ...current,
                 windows: current.windows.map((window) =>
-                  window.id === asked.id ? { ...window, members: roster } : window,
+                  window.id === asked.id ? { ...window, members: list, roster } : window,
                 ),
               }));
-              const nicks = roster.map((member) => `${member.mode}${member.nick}`).join(' ');
+              const nicks = list.map((member) => `${member.mode}${member.nick}`).join(' ');
               say(
                 asked,
                 nicks === ''
