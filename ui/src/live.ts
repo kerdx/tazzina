@@ -2,7 +2,6 @@ import { clockOf } from './boot';
 import { phrased } from './phrased';
 import { DEFAULT_RANKS } from './isupport';
 import { settle } from './thread';
-import { severityOf } from './severity';
 import type { GrappaWindow, Member, Message, Room } from './types';
 import type { SettingsPush } from './settingsPush';
 import type { Arriving, Lost } from './e2eTraffic';
@@ -93,16 +92,6 @@ export function membersFrom(
  * carries the same snapshot for free at subscribe time. Same reader, so the two
  * can never disagree about what a count is.
  */
-export function foldCounts(counters: Record<string, unknown>): Partial<GrappaWindow> {
-  const mentions = Number(counters.mentions ?? 0);
-  return {
-    unread: Number(counters.messages ?? 0),
-    mentions,
-    mention: mentions > 0,
-    severity: severityOf(counters.severity),
-  };
-}
-
 export interface Applied {
   windows: GrappaWindow[];
   /** A row to append, when the frame was traffic rather than state. */
@@ -515,23 +504,10 @@ export function applyLive(line: LiveLine, windows: GrappaWindow[]): Applied {
           : {},
       };
     }
-    // A channel topic's join reply carries the window's snapshot (#267): the
-    // counters and the rank, at subscribe time, for one frame this client used to
-    // drop because it read replies only for refusals. No request — a reconnect
-    // re-subscribes everything it draws, so the badges are seeded by the same
-    // joins that carry the traffic.
-    const counters = reply?.response?.window_counts;
-    const where = parseTopic(line.topic);
-    if (reply?.status === 'ok' && counters && where?.network && where.window) {
-      const folded = where.window.toLowerCase();
-      const at = windows.findIndex(
-        (window) => window.network === where.network && window.name.toLowerCase() === folded,
-      );
-      if (at < 0) return untouched(windows);
-      const copy = windows.slice();
-      copy[at] = { ...copy[at], ...foldCounts(counters) };
-      return { windows: copy, row: null, changed: true, counts: true };
-    }
+    // A channel topic's join reply carries the window's snapshot (#267), and that
+    // half is not read here any more: the relay folds it into an `applied` line
+    // (`tazzina_core::state::join_reply`) that arrives beside the reply. What is
+    // left of a reply in this shell is the refusal, which is a sentence.
     return untouched(windows);
   }
 

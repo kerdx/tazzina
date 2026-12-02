@@ -1600,6 +1600,24 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                 // snapshot of a join — travels as it came. Every other frame is folded
                 // here and the browser gets the answer: two folds of one frame would
                 // double every count.
+                // A reply travels as it came — it answers a `ref` somebody waits on —
+                // but a channel subscription's `window_counts` snapshot is folded here,
+                // beside it, and sent as its own `applied` line: the counters are the
+                // session's and the webview no longer derives them.
+                if frame.reply().is_some() {
+                    if let Some(snapshot) = live.reply(&frame.topic, &frame.payload) {
+                        let snapshot = tazzina_doors::dress(json!(snapshot));
+                        let line = json!({
+                            "type": "applied",
+                            "topic": frame.topic,
+                            "event": frame.event,
+                            "applied": snapshot,
+                        });
+                        if browser.send(say(line)).await.is_err() {
+                            break;
+                        }
+                    }
+                }
                 let line = if frame.reply().is_some() {
                     json!({
                         "type": "reply",

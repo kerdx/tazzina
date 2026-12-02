@@ -992,27 +992,46 @@ fn frame_line(frame: Frame) -> String {
     .to_string()
 }
 
-/// One frame as the line the reducer reads.
+/// One frame as the lines the reducer reads.
 ///
-/// A reply is passed as it came — it answers a `ref` the caller is waiting on, and
-/// its `window_counts` snapshot is read where the subscription was made. Everything
-/// else is folded here, by the session, and the webview receives the **answer**:
-/// a frame and its fold both travelling would double every count.
-fn folded_line(live: &mut tazzina_core::live::Live, frame: Frame) -> String {
+/// A reply is passed as it came — it answers a `ref` the caller is waiting on — but a
+/// channel subscription's `window_counts` snapshot is folded here, beside it: the
+/// counters are the session's, and the webview used to derive them for itself. Two
+/// lines, because the reply is also the refusal a caller may have to print.
+///
+/// Everything else is folded here and the webview receives the **answer**: a frame and
+/// its fold both travelling would double every count.
+fn folded_lines(live: &mut tazzina_core::live::Live, frame: Frame) -> Vec<String> {
     if frame.reply().is_some() {
-        return frame_line(frame);
+        let mut lines = Vec::with_capacity(2);
+        if let Some(snapshot) = live.reply(&frame.topic, &frame.payload) {
+            let snapshot = tazzina_doors::dress(json!(snapshot));
+            lines.push(
+                json!({
+                    "type": "applied",
+                    "topic": frame.topic,
+                    "event": frame.event,
+                    "applied": snapshot,
+                })
+                .to_string(),
+            );
+        }
+        lines.push(frame_line(frame));
+        return lines;
     }
     let applied = live.apply(&frame.topic, &frame.payload);
     // The rows a frame folds travel already resolved: the runs and the plain text
     // are computed here, so the webview draws attributes instead of parsing codes.
     let applied = tazzina_doors::dress(json!(applied));
-    json!({
-        "type": "applied",
-        "topic": frame.topic,
-        "event": frame.event,
-        "applied": applied,
-    })
-    .to_string()
+    vec![
+        json!({
+            "type": "applied",
+            "topic": frame.topic,
+            "event": frame.event,
+            "applied": applied,
+        })
+        .to_string(),
+    ]
 }
 
 /// The most frames one channel crossing carries. A bound, so one wakeup hands
@@ -1080,7 +1099,7 @@ async fn relay(
             }
             frame = ws::next_frame(&mut frames) => {
                 let Some(Ok(frame)) = frame else { return Ended::Socket };
-                let mut lines = vec![folded_line(&mut live, frame)];
+                let mut lines = folded_lines(&mut live, frame);
                 // One crossing per wakeup, not one per frame: a replay can
                 // hold hundreds of rows that all arrived while the reader was
                 // not looking, and each of them used to cost the webview a
@@ -1089,7 +1108,7 @@ async fn relay(
                 // a lone row still travels alone and nothing gains latency.
                 while lines.len() < BATCH_LIMIT {
                     match tokio::time::timeout(Duration::ZERO, ws::next_frame(&mut frames)).await {
-                        Ok(Some(Ok(frame))) => lines.push(folded_line(&mut live, frame)),
+                        Ok(Some(Ok(frame))) => lines.extend(folded_lines(&mut live, frame)),
                         Ok(_) => {
                             // The socket ended or broke with lines unsent: say
                             // them, then end the run as the lone frame did.
@@ -1680,7 +1699,7 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 64, "the handler list changed size");
+        assert_eq!(commands.len(), 65, "the handler list changed size");
     }
 
     /// The other side of the same gate as `links.ts`: a message is somebody

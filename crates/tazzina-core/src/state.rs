@@ -1094,6 +1094,56 @@ pub fn apply_with(
     }
 }
 
+/// A channel subscription's answer, when it carries the window's snapshot (#267).
+///
+/// The join reply for a channel topic is `{"status": "ok", "response":
+/// {"window_counts": {…}}}`, and the counters are the ones the server has at
+/// subscribe time — which is what gives a reconnected client a right badge without
+/// asking `/me` per window. The window is the one the topic names; a reply that names
+/// none, or names a window this client does not draw, changes nothing.
+///
+/// A refusal is not here: that is a sentence for the reader, and it travels as the
+/// reply itself.
+pub fn join_reply(topic: &str, payload: &Value, windows: Vec<Window>) -> Applied {
+    if payload.get("status").and_then(Value::as_str) != Some("ok") {
+        return Applied::untouched(windows);
+    }
+    let Some(counters) = payload
+        .get("response")
+        .and_then(|response| response.get("window_counts"))
+        .filter(|counters| counters.is_object())
+    else {
+        return Applied::untouched(windows);
+    };
+    let Some(parsed) = crate::event::parse_topic(topic) else {
+        return Applied::untouched(windows);
+    };
+    let (Some(slug), Some(name)) = (parsed.network, parsed.window) else {
+        return Applied::untouched(windows);
+    };
+    let folded = name.to_lowercase();
+    let Some(at) = windows
+        .iter()
+        .position(|window| window.network == slug && window.name.to_lowercase() == folded)
+    else {
+        return Applied::untouched(windows);
+    };
+    let mentions = number(counters, "mentions");
+    let mut next = windows;
+    next[at] = Window {
+        unread: number(counters, "messages"),
+        mentions: Some(mentions),
+        mention: mentions > 0,
+        severity: severity_of(counters.get("severity")),
+        ..next[at].clone()
+    };
+    let mut applied = Applied::changed(next);
+    // The same news a `window_counts` frame carries: the subject's total is a sum only
+    // the server can make, so the caller re-reads `/me` once the burst is over.
+    applied.counts = Some(true);
+    applied
+}
+
 /// The name a frame names, when it names one: the payload's `channel` first, then the
 /// channel topic's last segment.
 fn name<'a>(payload: &'a Value, parsed: Option<&'a Topic<'_>>) -> Option<&'a str> {
@@ -2033,6 +2083,57 @@ mod tests {
         assert_eq!(window.unread, 0);
         assert!(!window.mention);
         assert_eq!(window.severity, Some(Severity::None));
+    }
+
+    #[test]
+    fn a_join_reply_seeds_the_windows_counters_from_the_topic_it_answered() {
+        // Measured shape (#267): `{"status": "ok", "response": {"window_counts": {…}}}`
+        // on the channel topic, and the window is the one the topic names.
+        let mut start = talking();
+        start[0].unread = 0;
+        let applied = join_reply(
+            "grappa:user:vjt/network:azzurra/channel:#tazzina",
+            &json!({
+                "status": "ok",
+                "response": { "window_counts": { "messages": 12, "mentions": 2, "severity": "mention" } }
+            }),
+            start,
+        );
+        assert!(applied.changed);
+        // A join snapshot is the same news a `window_counts` frame carries: the
+        // subject's total is the server's to count.
+        assert_eq!(applied.counts, Some(true));
+        let window = &applied.windows[0];
+        assert_eq!(window.unread, 12);
+        assert_eq!(window.mentions, Some(2));
+        assert!(window.mention);
+        assert_eq!(window.severity, Some(Severity::Mention));
+    }
+
+    #[test]
+    fn a_join_reply_that_is_a_refusal_or_names_nothing_changes_nothing() {
+        let refusal = join_reply(
+            "grappa:user:vjt/network:azzurra/channel:#tazzina",
+            &json!({ "status": "error", "response": { "error": "forbidden" } }),
+            talking(),
+        );
+        assert!(!refusal.changed);
+
+        // An `ok` with no counters — a user topic's answer — is not a snapshot.
+        let no_counters = join_reply(
+            "grappa:user:vjt/network:azzurra",
+            &json!({ "status": "ok", "response": {} }),
+            talking(),
+        );
+        assert!(!no_counters.changed);
+
+        // A window this client does not draw: nothing to seed, and nothing invented.
+        let elsewhere = join_reply(
+            "grappa:user:vjt/network:azzurra/channel:#altrove",
+            &json!({ "status": "ok", "response": { "window_counts": { "messages": 3 } } }),
+            talking(),
+        );
+        assert!(!elsewhere.changed);
     }
 
     /// The windows a network's own news lands in: a channel, a DM, and `$server`.

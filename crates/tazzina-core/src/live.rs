@@ -92,6 +92,17 @@ impl Live {
         applied
     }
 
+    /// The snapshot a reply carries, folded against the windows this session holds.
+    ///
+    /// A reply is not a frame: it answers a `ref` somebody is waiting on, and only a
+    /// channel subscription's answer carries state (`window_counts`, the counters at
+    /// subscribe time). `None` means «nothing to apply», which is every other reply.
+    pub fn reply(&mut self, topic: &str, payload: &Value) -> Option<Applied> {
+        let applied = state::join_reply(topic, payload, std::mem::take(&mut self.windows));
+        self.windows = applied.windows.clone();
+        applied.changed.then_some(applied)
+    }
+
     /// The topics a connection must join, the account's own first.
     ///
     /// The user topic comes first and alone, because every other topic is nested under

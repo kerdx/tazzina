@@ -1093,7 +1093,24 @@ theme layer, `displayPrefs.ts`'s date and clock formatting (the reader's locale)
 `e2eRequests.ts` (there is no clock and no RFC3339 parser in this workspace). The buffer — draft,
 caret, the alias map between two reads — is state, not a derivation.
 
-**The candidates left, in the order they pay.** *Updated after the first round (below).*
+**The candidates are closed, and the flip is in place.** Measured after the two rounds below:
+`boot.ts` walks nothing, `rejoin.ts` is gone, and every frame — on both transports — is folded by
+`tazzina-core::state`; the webview receives an `applied` line and `src-tauri/src/lib.rs::folded_lines`
+/ `tazzina-serve`'s relay are the only places a frame is read. The last derivation that was still in
+the webview, the `window_counts` snapshot of a channel subscription's **reply**, is
+`state::join_reply` now, and `live.ts::foldCounts` went with it: a reply reaches the shell only for
+the refusal it may carry, which is a sentence.
+
+So `live.ts` and `socket.ts` stay, and no longer for a reason of timing: `socket.ts` is the browser's
+`WebSocket` to the relay, and `live.ts::adopt` is the translation of Rust's `Applied` into the shape
+the components read (plus `phrased`, which is the catalogue). Both are transport and copy.
+
+**What is left is not a fold.** A kind `state.rs` does not name comes back `untouched` — safe for a
+frame that changes nothing, a silent lie for one that changes something — and closing that needs the
+server's own list of kinds, which lives in `CLIENT_PROTOCOL.md` upstream and not in this tree. That is
+the one open risk in the migration, and it is a list to compare, not code to write.
+
+**The candidates, as they were, for the record.** *First round below; the list is now exhausted.*
 
 - ~~`boot.ts` assembles `/boot`~~ **Done.** `crates/tazzina-doors/src/boot_fold.rs::with_boot` runs
   **inside the boot door**, so the walk happens on the trip a cold start already pays for: which
