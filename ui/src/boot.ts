@@ -3,27 +3,6 @@ import { currentLocale } from './i18n';
 import { instantOf } from './displayPrefs';
 import { systemLine } from './systemLine';
 
-/**
- * The `/boot` payload, spelled as the server's generated types spell it
- * (`BootJSONBootJson`, `NetworksWireChannelJson`, `ScrollbackWireT` in
- * grappa's `cicchetto/src/lib/wireTypes.ts`). Field names are not a guess:
- * that file is generated from the Elixir wire modules.
- */
-export interface WireChannel {
-  name: string;
-  joined?: boolean;
-  source?: string | null;
-}
-
-export interface WireNetwork {
-  /** Present on `/boot`; the REST paths use `slug`, the WS verbs this. */
-  id?: number;
-  slug: string;
-  nick?: string;
-  connection_state?: string | null;
-  connection?: { server?: string; port?: number; tls?: boolean; registered?: boolean } | null;
-}
-
 export interface WireRow {
   id: number;
   network: string;
@@ -37,12 +16,6 @@ export interface WireRow {
   /** The body with the codes gone, and split into runs: resolved in Rust. */
   plain?: string;
   runs?: Run[];
-}
-
-export interface WireBoot {
-  networks?: WireNetwork[] | WireNetwork | null;
-  channels?: Record<string, WireChannel[]> | null;
-  heads?: Record<string, Record<string, WireRow[]>> | null;
 }
 
 /**
@@ -63,6 +36,35 @@ export interface Conversation {
   networks: NetworkRef[];
 }
 
+/**
+ * What the `boot` door answers: `/boot` already walked.
+ *
+ * The walk itself — which windows exist, what kind each one is, the network id
+ * that only `/boot` holds, and the order of the list — is
+ * `crates/tazzina-doors/src/boot_fold.rs::with_boot`, done on the trip the cold
+ * start already pays for. A `server_event` with nothing to say is not here at
+ * all: nothing to draw is not a row, and that is the session's rule (`readable`,
+ * beside the walk), not the screen's.
+ */
+export interface BootAssembly {
+  nick?: string | null;
+  networks?: NetworkRef[];
+  /** Sorted by `lastAt`, then by name without regard to case. */
+  windows?: AssembledWindow[];
+  /** The rows of each window, in the order the server keeps them. */
+  rows?: Record<string, WireRow[]>;
+}
+
+export interface AssembledWindow {
+  id: string;
+  name: string;
+  network: string;
+  networkId?: number;
+  kind: 'channel' | 'dm' | 'server';
+  /** The `server_time` of the window's newest row, when it has one. */
+  lastAt?: number;
+}
+
 /** Rows a human wrote. Everything else is a membership or state change. */
 const SPEECH = new Set(['privmsg', 'notice', 'action']);
 
@@ -75,8 +77,6 @@ const SPEECH = new Set(['privmsg', 'notice', 'action']);
  * there. A window named after the network would receive none of it.
  */
 export const SERVER_WINDOW = '$server';
-
-const isWindowName = (name: string) => /^[#&]/.test(name);
 
 /**
  * Whether a row is worth drawing.
@@ -106,12 +106,6 @@ export function clockOf(serverTime: number): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-}
-
-function networkList(boot: WireBoot): WireNetwork[] {
-  const networks = boot.networks;
-  if (!networks) return [];
-  return Array.isArray(networks) ? networks : [networks];
 }
 
 export function rowToMessage(row: WireRow, windowId: string, nick: string | null): Message {
@@ -183,109 +177,37 @@ export function rowToMessage(row: WireRow, windowId: string, nick: string | null
 }
 
 /**
- * `/boot` → the conversation list and the threads behind it.
+ * The assembled `/boot` → the conversation list and the threads behind it.
  *
- * Deliberately total: a payload missing `heads`, or a channel with no history,
- * yields a window with an empty thread rather than an exception. Unread counts
- * and read cursors are not here — they are `/me`'s job, and inventing them
- * would put a badge on a window nobody has read.
+ * Shaping only: every decision (which windows, their order, which rows) came
+ * back from `with_boot`. What is written here is what only this machine can say —
+ * the clock of each row in the reader's locale (`clockOf`) and the sentence of a
+ * system row in their language (`systemLine`, inside `rowToMessage`).
  */
-export function conversationsFromBoot(boot: WireBoot): Conversation {
-  const networks = networkList(boot);
-  const nick = networks.find((network) => network.nick)?.nick ?? null;
-  const channels = boot.channels ?? {};
-  const heads = boot.heads ?? {};
+export function conversationFrom(assembly: BootAssembly): Conversation {
+  const nick = assembly.nick ?? null;
+  const windows: GrappaWindow[] = (assembly.windows ?? []).map((window) => ({
+    id: window.id,
+    name: window.name,
+    network: window.network,
+    ...(window.networkId === undefined ? {} : { networkId: window.networkId }),
+    kind: window.kind,
+    // No unread count and no member is invented here: they are `/me`'s and the
+    // roster's, and a badge on a window nobody has read is a lie with a colour.
+    unread: 0,
+    mention: false,
+    muted: false,
+    e2e: false,
+    presence: null,
+    lastActivity: window.lastAt === undefined ? '' : clockOf(window.lastAt),
+    ...(window.lastAt === undefined ? {} : { lastAt: window.lastAt }),
+    members: [],
+  }));
 
-  const slugs = Array.from(
-    new Set([...networks.map((n) => n.slug), ...Object.keys(channels), ...Object.keys(heads)]),
-  );
-
-  const windows: GrappaWindow[] = [];
   const messages: Message[] = [];
-  const refs: NetworkRef[] = [];
-  for (const network of networks) {
-    if (typeof network.id === 'number') refs.push({ id: network.id, slug: network.slug });
+  for (const [windowId, rows] of Object.entries(assembly.rows ?? {})) {
+    for (const row of rows) if (readableRow(row)) messages.push(rowToMessage(row, windowId, nick));
   }
 
-  for (const slug of slugs) {
-    const network = networks.find((entry) => entry.slug === slug);
-    const declared = channels[slug] ?? [];
-    const history = heads[slug] ?? {};
-    const names = new Set<string>(declared.map((channel) => channel.name));
-
-    // A DM has no channel entry: it exists because it has history.
-    for (const target of Object.keys(history)) {
-      if (!isWindowName(target) && !names.has(target)) names.add(target);
-    }
-    // `$server` is a window like the others upstream — the shell subscribes to its
-    // channel topic (`lib.rs`) and `live.ts` looks it up by this name — but it is
-    // not a conversation: it gets its own kind below, with the history `/boot`
-    // keeps for it.
-    names.delete(SERVER_WINDOW);
-
-    for (const name of names) {
-      const id = `${slug}/${name}`;
-      const rows = history[name] ?? [];
-      const last = rows[rows.length - 1];
-      const isChannel = isWindowName(name);
-
-      windows.push({
-        id,
-        name,
-        network: slug,
-        ...(network?.id === undefined ? {} : { networkId: network.id }),
-        kind: isChannel ? 'channel' : 'dm',
-        unread: 0,
-        mention: false,
-        muted: false,
-        e2e: false,
-        presence: null,
-        lastActivity: last ? clockOf(last.server_time) : '',
-        ...(last ? { lastAt: last.server_time } : {}),
-        members: [],
-      });
-
-      for (const row of rows) if (readableRow(row)) messages.push(rowToMessage(row, id, nick));
-    }
-
-    // Every network has one window of its own, and it is the only place the
-    // server's own rows can land: they carry no channel, so the routing in
-    // `live.ts` used to drop them. It is named `$server` because that is the
-    // name the shell subscribes to and the key `/boot` keeps its history under.
-    // It is not in the list (`Sidebar` leaves it out — the heading is its door),
-    // it has no cursor to write, and it has no composer: a network is not a
-    // channel, and there is nobody in there to answer.
-    const serverRows = history[SERVER_WINDOW] ?? [];
-    const serverLast = serverRows[serverRows.length - 1];
-    const serverId = `${slug}/${SERVER_WINDOW}`;
-    windows.push({
-      id: serverId,
-      name: SERVER_WINDOW,
-      network: slug,
-      ...(network?.id === undefined ? {} : { networkId: network.id }),
-      kind: 'server',
-      unread: 0,
-      mention: false,
-      muted: false,
-      e2e: false,
-      presence: null,
-      lastActivity: serverLast ? clockOf(serverLast.server_time) : '',
-      ...(serverLast ? { lastAt: serverLast.server_time } : {}),
-      members: [],
-    });
-    for (const row of serverRows) {
-      if (readableRow(row)) messages.push(rowToMessage(row, serverId, nick));
-    }
-  }
-
-  windows.sort((left, right) => {
-    // §4.6: the order is `lastAt` (the row's `server_time`), never the printed
-    // clock — 23:59 yesterday must not outrank 00:01 today, which a sort on
-    // the printed `HH:MM` cannot even see. The tie-break matches
-    // `settings.ts::orderWindows`.
-    const at = (right.lastAt ?? 0) - (left.lastAt ?? 0);
-    return at !== 0 ? at : left.name.localeCompare(right.name, 'it', { sensitivity: 'base' });
-  });
-
-  return { windows, messages, nick, networks: refs };
+  return { windows, messages, nick, networks: (assembly.networks ?? []) as NetworkRef[] };
 }

@@ -18,6 +18,7 @@ use tazzina_core::rest::{Cursor, Login, LoginStep, Rest, RestError};
 use tazzina_core::wire::Subject;
 use url::Url;
 
+pub mod boot_fold;
 pub mod e2e_lines;
 pub mod compose;
 pub mod numerics;
@@ -1115,7 +1116,9 @@ pub async fn boot(server: &str, token: &str) -> Answer {
     let rest = client(server)?.with_token(token);
     let reply = rest.boot().await.map_err(|error| Refusal::rest(&error))?;
     let value = serde_json::to_value(reply).map_err(|error| Refusal::blunt(error.to_string()))?;
-    Ok(with_mirc(value))
+    // Assembled where it enters: the row's codes are resolved and the window walk
+    // is done once, on the trip the cold start already pays for.
+    Ok(boot_fold::with_boot(with_mirc(value)))
 }
 
 /// `GET /api/config` — the three numbers the shell gates on, under the names the

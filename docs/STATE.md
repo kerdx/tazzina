@@ -1093,16 +1093,28 @@ theme layer, `displayPrefs.ts`'s date and clock formatting (the reader's locale)
 `e2eRequests.ts` (there is no clock and no RFC3339 parser in this workspace). The buffer — draft,
 caret, the alias map between two reads — is state, not a derivation.
 
-**The candidates left, in the order they pay.**
+**The candidates left, in the order they pay.** *Updated after the first round (below).*
 
-- `boot.ts` (291 lines) assembles `/boot`: it is a reader, but a cold start is two requests and this
-  is where the fan-out would creep back in. The seam is `with_*` on the `/boot` answer — `dress`
-  already runs there, so what is missing is only the assembly, not a door.
-- `thread.ts` (297) and `settings.ts` (257) were classified as touching the browser (`window`,
-  `document`); the parts that are pure have not been separated yet, and that separation is the work.
-- `serverBook.ts` (77) and `directoryScan.ts` (56) are small and self-contained.
-- `menu.ts`, `watch.ts`, `rejoin.ts`, `upload.ts`, `recover.ts` are each under 100 lines and each
-  decides something that ends on the wire: worth one round together, not one door each.
+- ~~`boot.ts` assembles `/boot`~~ **Done.** `crates/tazzina-doors/src/boot_fold.rs::with_boot` runs
+  **inside the boot door**, so the walk happens on the trip a cold start already pays for: which
+  windows exist (declared channels, DMs that only have history, the `$server` window per network),
+  what kind each is, the network id that only `/boot` holds, the order (`lastAt`, then the name
+  without regard to case), the rows grouped per window, and the `server_event` with nothing to say
+  dropped. `ui/src/boot.ts` went from 291 to 213 lines and keeps what only the machine can say: the
+  clock in the reader's locale (`clockOf`), the sentence in their language (`systemLine`, inside
+  `rowToMessage`), and `readableRow`'s last question — an empty row whose kind the catalogue can
+  phrase. `conversationsFromBoot` is now `conversationFrom(assembly)`: shaping, no decisions.
+- **`resync.ts`, `thread.ts`, `settings.ts`, `topics.ts` are not doors.** They were listed here as
+  "the parts that are pure have not been separated"; measured, the pure part is not the expensive
+  part. `mergeBoot` takes the whole conversation and hands it back, `thread.ts::settle`/`trimThread`
+  run on every commit, `settings.ts::orderWindows` on every render, `topics.ts` on every
+  `topic_changed`. A door for any of them is a second copy of the room across IPC — the cost the
+  migration exists to remove. Their home is **the flip**, where the state itself moves and the
+  operation disappears with it.
+- `menu.ts` (57), `watch.ts` (90), `rejoin.ts` (59), `upload.ts` (79), `recover.ts` (89),
+  `directoryScan.ts` (56): each runs once per interaction and each decides something that ends on
+  the wire. One round together, not one door each. `serverBook.ts` (77) is a `localStorage` address
+  book and stays.
 
 The rule that held across both rounds, and that the next one should keep: a seam decorates the
 frame where it enters (one walk, no per-render cost), a door is for the reader's own input (which

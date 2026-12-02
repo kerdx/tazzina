@@ -46,7 +46,7 @@ import { applyLive, blankWindow, membersFrom, withLine } from './live';
 
 import { storage } from './storage';
 import type { E2eLine } from './e2eLines';
-import { conversationsFromBoot, rowToMessage, SERVER_WINDOW } from './boot';
+import { conversationFrom, rowToMessage, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
 import { rejoin } from './rejoin';
 import { mergeBoot } from './resync';
@@ -724,7 +724,7 @@ export function App() {
     const token = stage.token;
     void Promise.all([fetchBoot(base, token), fetchMe(base, token)])
       .then(([payload, state]) => {
-        const fresh = conversationsFromBoot(payload);
+        const fresh = conversationFrom(payload);
         networks.current = fresh.networks;
         if (topics.current === null) topics.current = parseBook(storage.getItem(TOPIC_KEY));
         setRoom((current) => {

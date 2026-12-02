@@ -1,4 +1,4 @@
-import type { WireBoot, WireRow } from './boot';
+import type { BootAssembly, WireRow } from './boot';
 import type { DisplayPrefs } from './displayPrefs';
 import type { PasskeyAssertionWire, PasskeyOptionsWire } from './passkeys';
 import type { E2ePassRows } from './e2eLines';
@@ -1147,8 +1147,16 @@ export const serverPass = (
 export const nickSet = (server: string, token: string, network: string, nick: string) =>
   call<{ ok: boolean }>('nick', { server, token, network, nick });
 
+/**
+ * `GET /boot`, walked: the windows, their network ids and their rows.
+ *
+ * The assembly is Rust's (`tazzina_doors::boot_fold`), so this is the shape the
+ * door answers and not the shape the server sends. `ui/src/boot.ts::conversationFrom`
+ * adds the two things only this machine can say: the clock in the reader's locale
+ * and the sentence of a system row in their language.
+ */
 export const boot = (server: string, token: string) =>
-  call<WireBoot>('boot', { server, token });
+  call<BootAssembly>('boot', { server, token });
 
 /**
  * `POST /session/networks` — attach an additional network to this identity.

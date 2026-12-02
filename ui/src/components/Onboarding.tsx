@@ -17,7 +17,7 @@ import {
 import type { LoginReply } from '../api';
 import { passkeysAvailable, runCeremony } from '../passkeys';
 import type { PasskeyOptionsWire } from '../passkeys';
-import { conversationsFromBoot } from '../boot';
+import { conversationFrom } from '../boot';
 import { signIn } from '../signin';
 import { tokenOfLink } from '../share';
 import { topicUserOf } from '../identity';
@@ -588,7 +588,7 @@ export function Onboarding({
       }
     }
     try {
-      conversation = conversationsFromBoot(await boot(base, reply.token));
+      conversation = conversationFrom(await boot(base, reply.token));
       const subjectNick = reply.subject?.kind === 'user' ? reply.subject.name : undefined;
       note = t('door.noteBoot', {
         windows: tc('door.noteWindows', conversation.windows.length),
