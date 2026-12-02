@@ -18,6 +18,7 @@ import {
   notify as raiseNotification,
   setLocale as tellShell,
   join as joinChannel,
+  rejoin as rejoinChannel,
   members as fetchMembers,
   me as fetchMe,
   part as partChannel,
@@ -48,7 +49,6 @@ import { storage } from './storage';
 import type { E2eLine } from './e2eLines';
 import { conversationFrom, rowToMessage, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
-import { rejoin } from './rejoin';
 import { mergeBoot } from './resync';
 import {
   TOPIC_KEY,
@@ -1965,11 +1965,9 @@ export function App() {
         }
         const server = stage.identity.server;
         const token = stage.token;
-        void rejoin(
-          {
-            part: (network, channel) => partChannel(server, token, network, channel),
-            join: (network, channel, key) => joinChannel(server, token, network, channel, key),
-          },
+        void rejoinChannel(
+          server,
+          token,
           window.network,
           window.name,
           parsed.key,

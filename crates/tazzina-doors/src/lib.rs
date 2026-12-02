@@ -174,6 +174,39 @@ pub async fn part(server: &str, token: &str, network: &str, channel: &str, reaso
         .map_err(|error| Refusal::rest(&error))
 }
 
+/// Out of a channel and straight back into it — two requests, in this order.
+///
+/// Measured on the local grappa: `POST /networks/:slug/channels` for a channel
+/// the session is *already* in is answered `202 {"ok":true}` and does nothing,
+/// which is why the menu row looked like a button that is not connected. A PART
+/// is answered `202` too, and the channel is gone from `/boot` by the time that
+/// answer is read; the JOIN asked after it is back within 200 ms. Sent together
+/// they race the ircd, and the reader ends up outside a channel they asked to
+/// stay in.
+///
+/// The answer names the step that was refused instead of being one refusal: the
+/// caller prints the server's words under its own sentence, and «non ti ho
+/// fatto uscire» is different news from «non ti ho fatto rientrare».
+pub async fn rejoin(
+    server: &str,
+    token: &str,
+    network: &str,
+    channel: &str,
+    key: Option<&str>,
+) -> Answer {
+    let rest = client(server)?.with_token(token);
+    if let Err(error) = rest.part_channel(network, channel, None).await {
+        // Nothing was left, so nothing is asked back: one message, one request.
+        let step = Refusal::rest(&error);
+        return Ok(json!({ "ok": false, "step": "part", "text": step.message }));
+    }
+    if let Err(error) = rest.join_channel(network, channel, key).await {
+        let step = Refusal::rest(&error);
+        return Ok(json!({ "ok": false, "step": "join", "text": step.message }));
+    }
+    Ok(json!({ "ok": true }))
+}
+
 /// `DELETE /auth/logout` — revoke the session and close the socket.
 ///
 /// 204 with no body, so the command answers `{ok: true}` of its own making

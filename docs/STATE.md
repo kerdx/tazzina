@@ -1111,10 +1111,20 @@ caret, the alias map between two reads — is state, not a derivation.
   `topic_changed`. A door for any of them is a second copy of the room across IPC — the cost the
   migration exists to remove. Their home is **the flip**, where the state itself moves and the
   operation disappears with it.
-- `menu.ts` (57), `watch.ts` (90), `rejoin.ts` (59), `upload.ts` (79), `recover.ts` (89),
-  `directoryScan.ts` (56): each runs once per interaction and each decides something that ends on
-  the wire. One round together, not one door each. `serverBook.ts` (77) is a `localStorage` address
-  book and stays.
+- ~~`rejoin.ts`~~ **Done**, and it was the only door left in that list. `tazzina_doors::rejoin`
+  holds the order (PART answers, then JOIN): the JOIN races the ircd otherwise, and that is a fact
+  about the server, not a preference of the webview. The answer names the step that was refused
+  (`{ok: false, step, text}`) instead of being one refusal, because the caller prints two different
+  sentences. Its four TypeScript tests went with the module; the order they pinned is now the line
+  order of one `async fn`, and only a live server can exercise it.
+- **The other six stay, and each for a reason that is not «not yet».** `menu.ts` (57) is layout
+  arithmetic on numbers the caller measured — presentation, like `theme.ts`'s palettes.
+  `upload.ts` (79) recognises a file link in a body and runs on every render that draws one.
+  `directoryScan.ts` (56) folds `directory_progress`/`_complete`/`_failed` and `watch.ts` (90) folds
+  `notify_list`/`presence_*`: per frame, so they are the same story as `topics.ts` and belong to the
+  flip. `recover.ts` (89) is «the copy and only the copy» — steps and reasons are the server's, the
+  words are the catalogue's, and the catalogue stays. `serverBook.ts` (77) is a `localStorage`
+  address book.
 
 The rule that held across both rounds, and that the next one should keep: a seam decorates the
 frame where it enters (one walk, no per-render cost), a door is for the reader's own input (which

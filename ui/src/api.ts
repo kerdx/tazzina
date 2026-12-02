@@ -1394,6 +1394,29 @@ export const part = (
   call<unknown>('part', { server, token, network, channel, ...(reason ? { reason } : {}) });
 
 /**
+ * Out of a channel and straight back in — two requests, and the order is the
+ * feature (`tazzina_doors::rejoin` holds it): a JOIN while the session still
+ * holds the channel is a `202` that does nothing.
+ *
+ * The answer names the step that was refused, so the caller can print «non ti
+ * ho fatto uscire» for one and «non ti ho fatto rientrare» for the other.
+ */
+export const rejoin = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  key?: string,
+) =>
+  call<{ ok: true } | { ok: false; step: 'part' | 'join'; text: string }>('rejoin', {
+    server,
+    token,
+    network,
+    channel,
+    ...(key ? { key } : {}),
+  });
+
+/**
  * `DELETE …/invites/:channel` — refuse an invitation. Nothing goes upstream:
  * IRC has no DECLINE, so this only drops the server's own `:invited` key.
  */

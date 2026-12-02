@@ -270,6 +270,21 @@ async fn join(
         .map_err(|refusal| refusal.message)
 }
 
+/// Out of a channel and back in: the PART has to answer before the JOIN is
+/// asked, or the JOIN races the ircd and does nothing.
+#[tauri::command(rename_all = "snake_case")]
+async fn rejoin(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    key: Option<String>,
+) -> Result<Value, String> {
+    tazzina_doors::rejoin(&server, &token, &network, &channel, key.as_deref())
+        .await
+        .map_err(|refusal| refusal.message)
+}
+
 /// `DELETE /networks/:slug/channels/:id` — the PART, and off the autojoin list.
 #[tauri::command(rename_all = "snake_case")]
 async fn part(
@@ -1566,6 +1581,7 @@ pub fn run() {
             logout,
             join,
             part,
+            rejoin,
             invite_decline,
             upload,
             upload_encrypted,

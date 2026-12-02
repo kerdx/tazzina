@@ -161,6 +161,15 @@ struct JoinArgs {
 }
 
 #[derive(Deserialize)]
+struct RejoinArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    key: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct PartArgs {
     server: String,
     token: String,
@@ -621,6 +630,7 @@ async fn main() -> Result<()> {
         .route("/dev/read_cursor", post(read_cursor))
         .route("/dev/join", post(join))
         .route("/dev/part", post(part))
+        .route("/dev/rejoin", post(rejoin))
         .route("/dev/invite_decline", post(invite_decline))
         .route("/dev/upload", post(upload))
         .route("/dev/upload_encrypted", post(upload_encrypted))
@@ -933,6 +943,20 @@ async fn message_count(Json(args): Json<MessageCountArgs>) -> Result<Json<Value>
 /// The door is `tazzina_doors::join`; this is the route and its body parser.
 async fn join(Json(args): Json<JoinArgs>) -> Result<Json<Value>, Failure> {
     let answer = tazzina_doors::join(
+        &args.server,
+        &args.token,
+        &args.network,
+        &args.channel,
+        args.key.as_deref(),
+    )
+    .await
+    .map_err(Failure::from)?;
+    Ok(Json(answer))
+}
+
+/// The door is `tazzina_doors::rejoin`; this is the route and its body parser.
+async fn rejoin(Json(args): Json<RejoinArgs>) -> Result<Json<Value>, Failure> {
+    let answer = tazzina_doors::rejoin(
         &args.server,
         &args.token,
         &args.network,
