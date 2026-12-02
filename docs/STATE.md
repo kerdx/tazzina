@@ -1253,6 +1253,17 @@ registry keyed by login (with a `Drop` guard that removes the entry only if it i
 a reconnect registers a new room before the old task ends). The lock is held for one fold, or one
 page, and never across an await.
 
+**The one thing that blocks the swap, measured.** The rows in the shell's array are of two kinds, and
+only one of them is the server's. Five sites append this client's own sentences — the WHOIS card, the
+banlist/mentions cards, the e2e and DCC offers, `systemRow`'s `rifiutato:` lines — with an id of the
+form `local-<ms>-<what>`, the asking window's id, `kind: 'system'` and an `event`. They are in no
+archive: a window's page comes back from `room_page` without them, so a shell that swapped
+`room.messages` for a page would watch its cards disappear on the next window switch. That is why
+decision B (above) says the card is a row too: until local rows live where the room lives, the sweep
+of the eleven write sites is not mechanical. Two commits, in this order: first the local rows get a
+home of their own (the shell's for now, one list per window, merged at render after the server's
+rows — they are always written *now*, so the end of the thread is their place), then the swap.
+
 `room_page` (a Tauri command and a `/dev/room_page` route) answers a full page from the session when
 it holds one and asks the archive — then **keeps** what came back, through `Live::keep`, where the
 ceiling counts it — when it does not. A short page is the signal, so the cache running out is an
