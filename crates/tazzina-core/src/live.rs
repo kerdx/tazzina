@@ -58,7 +58,14 @@ impl Live {
         for (slug, heads) in &boot.heads {
             for (name, page) in heads {
                 for row in page {
-                    rows.push((format!("{slug}/{name}"), row.id.to_string()));
+                    let mut held = crate::window::Message::bare(
+                        format!("{slug}/{name}"),
+                        row.id.to_string(),
+                    );
+                    // What `/boot` does say about a row it counts: who wrote it and when.
+                    held.author = row.sender.clone();
+                    held.at = Some(row.server_time * 1000);
+                    rows.push(held);
                 }
             }
         }
@@ -111,10 +118,14 @@ impl Live {
         // The scrollback is a cache, and the ceiling is this side's to keep: the row
         // that arrives is counted, and what the cap forgets is named back so the shell
         // can let go of the same rows it still draws.
-        let landed: Vec<&crate::window::Message> =
-            applied.row.iter().chain(applied.rows.iter().flatten()).collect();
+        let landed: Vec<crate::window::Message> = applied
+            .row
+            .iter()
+            .chain(applied.rows.iter().flatten())
+            .cloned()
+            .collect();
         for row in landed {
-            self.thread.append(&row.window_id, &row.id);
+            self.thread.append(row);
         }
         let trimmed = self.thread.trim();
         if !trimmed.is_empty() {

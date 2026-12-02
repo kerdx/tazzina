@@ -187,6 +187,30 @@ pub struct MessageEvent {
     pub meta: Option<serde_json::Value>,
 }
 
+impl Message {
+    /// A row with its identity and nothing else.
+    ///
+    /// What `/boot` tells this side about a row is an id in a window; the words are
+    /// `phrased.rs`'s at render time, and a row the session only has to *count* needs no
+    /// more than this.
+    pub fn bare(window_id: impl Into<String>, id: impl Into<String>) -> Message {
+        Message {
+            id: id.into(),
+            window_id: window_id.into(),
+            author: String::new(),
+            time: String::new(),
+            at: None,
+            body: String::new(),
+            own: None,
+            kind: None,
+            e2e: None,
+            mention: None,
+            wire: None,
+            event: None,
+        }
+    }
+}
+
 /// What one frame did, in the shape the UI already applies (`live.ts`'s `Applied`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

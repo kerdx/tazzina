@@ -246,6 +246,16 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     pages back from there. In the tabs layout there is
     no heading, so the window is reachable only from the grouped one — the open end.
 
+17. **The door says its promise at the display step, and says it in a bubble.** `--font-40`
+    exists for one line — the tagline, 14ch wide, `line-height` 1.06, tracking -0.035em — and the
+    card's heading dropped to 24 in the same breath: two headings at 28 tied, and a page whose
+    label and whose promise are the same size has no hierarchy. The two claims below the pitch are
+    `<p class="door-bubble">`, one `--bubble-in` and one `--bubble-out` with the thread's own
+    corner-and-shadow, instead of a bulleted `<ul>`: same sentences, in the shape they will arrive
+    in. In the two log palettes the bubble is not painted at all (§4.9) and the pair degrades to
+    two indented lines — what that skin does to every message. The copy is «IRC, sempre connesso.»:
+    the bubbles are on the screen, they do not need to be in the sentence.
+
 ## 5. Bugs already paid for — do not re-introduce them
 
 1. **Smooth scroll plus a programmatic jump** lands mid-animation; and `justify-content: flex-end`
@@ -484,7 +494,16 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     travels as locals, and the nullable callback is read through an indirection that
     returns the declared type.
 
-
+44. **A base rule written after a media query wins over it.** `@media (min-width: 1001px)` said
+    `.door-side, .door-art { overflow: visible }` — the wide door is one scroller, the page, so
+    the card stays whole — but the base rules further down the same file still said
+    `overflow-y: auto`, and being later they won. The door therefore kept three scrollers, and the
+    card carried a scroll container exactly its own width: the `--shadow-3` blur (26 offset, 64
+    blur) was cut on a straight edge 27px under the card, which every palette that paints a shadow
+    showed as a ~1cm band of a slightly different colour. Fix: the base rules no longer clip, and
+    the two breakpoints are the only places that name a scroller. The lesson is the tool:
+    `scripts/door-shot.py` (§9) asks the engine who owns a pixel — reading a stack of `overflow`
+    rules in source order is what missed this.
 
 ## 6. What the tests protect
 
@@ -1161,6 +1180,35 @@ frame where it enters (one walk, no per-render cost), a door is for the reader's
 cannot be decorated in advance), and anything that would need a *synchronous* answer at mount stays
 where it is — that is exactly why the six palettes of `theme.ts` never moved.
 
+### The room: one array, and the cards are rows too
+
+Decided 2026-12-01, after the fold was done and `thread.ts` was the last thing standing.
+
+The webview holds the room itself (`App.tsx`'s `room.messages`), read at thirty-five places, and
+five of them *append* a row this client composes: the WHOIS card, the banlist, a mentions reply, an
+e2e request, a DCC offer. Two ways to move the room into Rust, and the difference is where the seam
+lands:
+
+- an **overlay** — Rust keeps the rows, the shell draws its own array plus the session's — leaves a
+  merge between two sources at the hottest render point there is, and it stays there for ever;
+- **the card is a row** — one `Message` with an `event` and an empty `body`, walked to Rust like
+  every other row, the sentence written by `phrased` at render — keeps **one** array, so paging,
+  search, unread counts and the language switch at runtime (a card re-read when the reader switches
+  language) all have a single source.
+
+The second, and it is the rule already written above: a row carries the event, the words are the
+catalogue's. `core::thread::Thread` therefore holds the rows themselves and not only their ids:
+`push`/`append`/`prepend` (a page asked twice is one page), `rows_of(window)` and
+`page(window, before, limit)` — the anchor is a row id the shell already draws — while `trim` keeps
+answering the ids the ceiling let go, because the shell can only forget a row the session names.
+`Live::seed` hands `/boot`'s rows in as bare rows (window, id, author, instant): the words come with
+the flip, not before.
+
+The order, then, and each step is a commit of its own: whoever reads `page` replaces the shell's
+array; `boot_fold` ships `messages` instead of `rows`, so `rowToMessage`/`readableRow` go and
+`conversationFrom` only phrases; then `thread.ts`, `resync.ts`, `settings.ts` and `topics.ts` are
+deleted. Until the first of those, the shell still draws its own copy — the two arrays hold the same
+rows, and only the fold decides which.
 
 ## 9. Commands
 
@@ -1170,6 +1218,18 @@ cargo clippy --all-targets                   # no warnings, keep it that way
 npm --prefix ui test                         # the UI cases (vitest, one file per module)
 npm --prefix ui run build                    # tsc --noEmit + vite
 cat ~/.config/tazzina/prefs.json             # what this installation remembers (theme, widths, drafts, servers)
+
+# looking at the UI, in the engine the app ships (WebKitGTK, the WebView Tauri uses on
+# Linux; there is no Chrome here). Needs `python3-gi` and `gir1.2-webkit2-4.1`, and
+# `tazzina-serve` must be up on 4173 (`?theme=dark|light|irssi-dark|…` picks a palette).
+# `--scale 2` renders the same CSS layout at twice the pixels: that is how the 2880x1800
+# files in `docs/screenshots/` are made, and the layout does not move to do it.
+WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
+  python3 scripts/door-shot.py shot http://127.0.0.1:4173/ 1440 900 /tmp/door.png --scale 2
+# «who owns this pixel»: the element, its box, its paint — JSON on stdout, same engine
+WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
+  python3 scripts/door-shot.py js http://127.0.0.1:4173/ 1180 780 \
+  "JSON.stringify(document.querySelector('.door-side').getBoundingClientRect())"
 
 # the live suite, one file at a time; two of them need the harness to be in a state:
 #   live_invite  needs a second nick (`ospite`) connected to the local ircd
