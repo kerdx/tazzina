@@ -77,7 +77,6 @@ import {
   pageExhausted,
   settle,
   threadPage,
-  trimThread,
   withUnread,
 } from './thread';
 import type { Connection } from './socket';
@@ -1612,17 +1611,6 @@ export function App() {
     if (!window || document.hidden) return;
     writeCursor(window, newestId(room.messages, window.id));
   }, [room.messages, writeCursor]);
-
-  // The scrollback stays a cache, not an archive: a session left open for days
-  // must not keep every page it ever loaded. `trimThread` returns the same array
-  // when the ceiling is not crossed, and React bails out on the same state — so
-  // this costs a per-window count per commit and nothing else.
-  useEffect(() => {
-    setRoom((current) => {
-      const messages = trimThread(current.messages);
-      return messages === current.messages ? current : { ...current, messages };
-    });
-  }, [room.messages]);
 
   /**
    * One page further back. The server answers newest first, so the page is

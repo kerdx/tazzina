@@ -49,6 +49,8 @@ export interface RustApplied {
   dcc?: Record<string, unknown>;
   opened?: { network: string; window: string };
   frame?: RustFrame;
+  /** Ids the session's scrollback ceiling forgot: the shell lets go of the same rows. */
+  trimmed?: string[];
 }
 
 /** The prefix order a grappa network advertises, most senior first. */
@@ -112,6 +114,14 @@ export interface Applied {
   counts?: boolean;
   /** The bearer was severed (§6): the caller goes back to the door. */
   severed?: boolean;
+  /**
+   * The ids the session forgot when the scrollback passed its ceiling.
+   *
+   * The room is the shell's array and the ceiling is Rust's (`core::thread`), because
+   * the count has to include the page `/boot` brought. So the fold names what it let
+   * go, and `withLine` drops exactly those.
+   */
+  trimmed?: string[];
   /** A `/whowas` answer: the nick asked about, and the bundle as grappa sent it. */
   whowas?: { target: string; bundle: Record<string, unknown> };
   /**
@@ -470,6 +480,7 @@ export function adopt(rust: RustApplied): Applied {
     ...(rust.watch === undefined ? {} : { watch: rust.watch }),
     ...(rust.dcc === undefined ? {} : { dcc: rust.dcc }),
     ...(rust.opened === undefined ? {} : { opened: rust.opened }),
+    ...(rust.trimmed === undefined ? {} : { trimmed: rust.trimmed }),
   };
   return withFrame(base, rust.frame);
 }
@@ -531,9 +542,18 @@ export function applyLive(line: LiveLine, windows: GrappaWindow[]): Applied {
 export function withLine(room: Room, line: LiveLine): Room {
   const applied = applyLive(line, room.windows);
   const rows = [...(applied.row ? [applied.row] : []), ...(applied.rows ?? [])];
-  if (!applied.changed && rows.length === 0) return room;
+  const forgotten = applied.trimmed ?? [];
+  if (!applied.changed && rows.length === 0 && forgotten.length === 0) return room;
+  const kept = forgotten.length === 0 ? room.messages : without(room.messages, forgotten);
   return {
     windows: applied.windows,
-    messages: rows.reduce((messages, row) => settle(messages, row), room.messages),
+    messages: rows.reduce((messages, row) => settle(messages, row), kept),
   };
+}
+
+/** The room without the rows the session's ceiling let go. */
+function without(messages: Message[], ids: string[]): Message[] {
+  const gone = new Set(ids);
+  const kept = messages.filter((message) => !gone.has(message.id));
+  return kept.length === messages.length ? messages : kept;
 }

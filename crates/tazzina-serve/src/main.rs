@@ -1570,6 +1570,9 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
             .map(|network| (network.id, network.slug.clone()))
             .collect(),
     );
+    // The ceiling counts the thread the reader has, and its first page came from
+    // `/boot` (see `folded_lines` in `src-tauri`).
+    live.seed(&boot);
     for topic in live.hello(&tazzina_core::live::windows_of(&boot)) {
         if ws::send(&mut upstream, &Frame::join(topic, json!({})).with_ref(next_ref.to_string()))
             .await

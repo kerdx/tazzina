@@ -203,6 +203,20 @@ describe('withLine', () => {
     expect(next.messages.map((message) => message.id)).toEqual(['1', '2']);
   });
 
+  it('lets go of the rows the session’s ceiling named, and of nothing else', () => {
+    // The cap lives in Rust (`core::thread`) because the count has to include the page
+    // `/boot` brought; what arrives here is the list of ids it forgot.
+    const start = room({
+      messages: [row({ id: '1' }), row({ id: '2' }), row({ id: '3' })],
+    });
+    const line: LiveLine = {
+      type: 'applied',
+      applied: { windows: [window()], changed: false, row: row({ id: '4' }), trimmed: ['1', '2'] },
+    };
+    const next = withLine(start, line);
+    expect(next.messages.map((message) => message.id)).toEqual(['3', '4']);
+  });
+
   it('answers the same room when the frame changed nothing, so React does not re-render', () => {
     const before = room();
     expect(withLine(before, applied(undefined, undefined, false))).toBe(before);

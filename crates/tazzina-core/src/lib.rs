@@ -25,6 +25,7 @@ pub mod prefs;
 pub mod proto;
 pub mod rest;
 pub mod state;
+pub mod thread;
 pub mod userhost;
 pub mod watchlist;
 pub mod window;

@@ -1071,6 +1071,10 @@ async fn relay(
             .map(|network| (network.id, network.slug.clone()))
             .collect(),
     );
+    // The ceiling counts the thread the reader has, and its first page came from
+    // `/boot`: a cap computed on the socket's rows alone would forget a row the shell
+    // is drawing.
+    live.seed(boot);
     let joins = live.hello(&tazzina_core::live::windows_of(boot));
     for topic in joins {
         if ws::send(

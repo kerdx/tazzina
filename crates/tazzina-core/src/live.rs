@@ -32,6 +32,8 @@ pub struct Live {
     subscribed: BTreeSet<String>,
     /// Topics owed but not yet sent, in the order they were discovered.
     pending: Vec<String>,
+    /// What the room holds, by id: the scrollback ceiling lives here (`thread`).
+    thread: crate::thread::Thread,
 }
 
 impl Live {
@@ -43,7 +45,24 @@ impl Live {
             networks: Vec::new(),
             subscribed: BTreeSet::new(),
             pending: Vec::new(),
+            thread: crate::thread::Thread::new(),
         }
+    }
+
+    /// The rows `/boot` brought, so the scrollback ceiling counts the whole thread.
+    ///
+    /// A shell that counted only what arrived on the socket would compute a cap on a
+    /// thread missing its first page, and forget a row the reader is looking at.
+    pub fn seed(&mut self, boot: &crate::wire::Boot) {
+        let mut rows = Vec::new();
+        for (slug, heads) in &boot.heads {
+            for (name, page) in heads {
+                for row in page {
+                    rows.push((format!("{slug}/{name}"), row.id.to_string()));
+                }
+            }
+        }
+        self.thread.seed(rows);
     }
 
     /// The windows to draw. Never handed out mutably: every change goes through a frame.
@@ -73,7 +92,7 @@ impl Live {
     /// The answer is the fold's own `Applied`, unchanged: a caller that only draws does
     /// not have to know this type exists.
     pub fn apply(&mut self, topic: &str, payload: &Value) -> Applied {
-        let applied = state::apply_with(
+        let mut applied = state::apply_with(
             topic,
             payload,
             std::mem::take(&mut self.windows),
@@ -88,6 +107,18 @@ impl Live {
         // ones it knew at connect time and would never carry a line for this one.
         if let Some(opened) = applied.opened.clone() {
             self.subscribe(&opened.network, &opened.window);
+        }
+        // The scrollback is a cache, and the ceiling is this side's to keep: the row
+        // that arrives is counted, and what the cap forgets is named back so the shell
+        // can let go of the same rows it still draws.
+        let landed: Vec<&crate::window::Message> =
+            applied.row.iter().chain(applied.rows.iter().flatten()).collect();
+        for row in landed {
+            self.thread.append(&row.window_id, &row.id);
+        }
+        let trimmed = self.thread.trim();
+        if !trimmed.is_empty() {
+            applied.trimmed = Some(trimmed);
         }
         applied
     }

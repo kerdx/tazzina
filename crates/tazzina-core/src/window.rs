@@ -245,6 +245,10 @@ pub struct Applied {
     /// time, so it has to be told about this one or it would never carry a line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened: Option<Opened>,
+    /// Ids the scrollback ceiling forgot (`thread::Thread`): the shell draws from its
+    /// own array, so it can only let go of a row this session names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trimmed: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
