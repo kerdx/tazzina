@@ -1,11 +1,10 @@
 # tazzina
 
-The desktop client for [grappa](https://grappa.chat) — IRC as conversations, always connected.
-
-![the door](docs/screenshots/door.png)
+The desktop client for [grappa](https://grappa.chat) — IRC, always connected.
 
 | | |
 |---|---|
+| ![the door](docs/screenshots/door.png) | ![the door, macOS light](docs/screenshots/door-macos-light.png) |
 | ![the chat, dark](docs/screenshots/chat-dark.png) | ![the chat, light](docs/screenshots/chat-light.png) |
 | ![the chat, irssi dark](docs/screenshots/chat-irssi-dark.png) | ![the chat, irssi light](docs/screenshots/chat-irssi-light.png) |
 | ![the chat, macOS dark](docs/screenshots/chat-macos-dark.png) | ![the chat, macOS light](docs/screenshots/chat-macos-light.png) |
@@ -20,7 +19,7 @@ client that shows a bouncer's windows as conversations.
 | piece | state |
 |---|---|
 | `crates/tazzina-core` | Phoenix Channels v2 codec, permissive event decoding, REST client, WebSocket upgrade, typed wire models — **verified end-to-end against a local grappa** |
-| `crates/tazzina` | the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `send`, and the IRC verbs — `op`, `deop`, `halfop`, `dehalfop`, `voice`, `devoice`, `kick`, `ban`, `unban`, `mode`, `topic`, `invite`, `raw` |
+| `crates/tazzina` | the inspection binary — the wire on the wire: `config`, `login`, `me`, `boot`, `tail`, `history`, `count`, `send`, and every IRC verb the channel accepts. The verbs are the `Command` enum in `crates/tazzina-core/src/command.rs`, each variant carrying the server clause it was read from, so the count cannot go stale here |
 | `crates/tazzina-serve` | development shell: serves the built UI and is the browser's network stack (grappa sends no CORS headers) — one `/dev/*` door per UI call, the list being the router in `crates/tazzina-serve/src/main.rs` rather than a copy here, among them `/dev/socket`, a relay that joins the user topic and every window the session draws, and takes an `open` control line for a window it did not know at connect time |
 | `ui/` | React 19 + Vite, its own design system — **six themes** (three skins, each in light and dark) plus a **theme editor** whose palettes, fonts and backgrounds grappa keeps for the account, **two languages** (Italian and English, every string in `ui/src/locales/`), no CSS framework, one reducer fed by one socket for both transports, paging back through the scrollback. The feature list is not kept here: [`docs/PARITY.md`](docs/PARITY.md) §1 is the matrix, row by row against grappa |
 | `src-tauri/` | Tauri 2 shell, **built and driven daily** (on Linux it turns off WebKit's DMABUF renderer, which paints a black window on several drivers — see `docs/STATE.md` §5.24): a Rust command per UI call, the list being `invoke_handler` in `src-tauri/src/lib.rs` where it cannot drift, and a socket task that streams frames into a `tauri::ipc::Channel` — one crossing per wakeup, frames already sitting in the socket's buffer travelling as one array |
@@ -62,9 +61,11 @@ The visual grammar is Telegram Desktop's, declared as tokens instead of improvis
   background through grappa's own themes door, so a theme is data the account carries between
   clients rather than a CSS file on one machine (`ThemeEditor.tsx`).
 - **Typography** — Inter Variable, self-hosted in the bundle (no runtime network), an
-  11/12/13/14/15/20/28 scale.
-- **Spacing** — a 4px grid (`--space-1…8`): conversation row 60px, avatar 42px, sidebar 400px,
-  rail 340px.
+  11/12/13/14/15/20/24/28 scale plus one display step at 40, which only the door's tagline
+  uses: a screen whose promise and whose label are the same size has no hierarchy.
+- **Spacing** — a 4px grid (`--space-1…8`), the two columns as tokens (`--sidebar` 400,
+  `--rail` 340), the thread row at three heights (`data-density`: 30, 34, 40) and the avatar
+  at 42.
 - **Icons** — one SVG set drawn on a 24px grid with a 1.6 stroke, `currentColor`. No emoji
   standing in for glyphs.
 - **Avatars** — eight curated gradient pairs (not a hash into 360° of hue), squircle for windows,
@@ -74,11 +75,11 @@ The visual grammar is Telegram Desktop's, declared as tokens instead of improvis
   picture, actions appear on hover.
 - **Members in rank order** — `~ & @ % +` then everybody else, under three headings with counts;
   an unknown prefix is neither hidden nor promoted, and your own row carries a `TU` chip. The rule
-  lives in `ui/src/members.ts` with seven tests.
+  lives in `ui/src/members.ts`, tested beside it.
 - **A list that can be read two ways** — settings (⌘,) pick the order (*latest message first*, or
   *alphabetical*) and the shape (*per-network tabs*, or *one column with a heading per network*).
-  Both live in `ui/src/settings.ts` with ten tests; the stored choice is read before the first
-  paint and written on every change.
+  Both live in `ui/src/settings.ts`; the stored choice is read before the first paint and written
+  on every change.
 - **Resizable columns** — handles on the seams: drag, double-click to reset, arrow keys (Shift for
   a coarse step) and `Home`. `role="separator"` with `aria-valuenow`, widths persisted, and a
   clamp in `ui/src/layout.ts` that never lets the conversation fall below 420px.
@@ -96,7 +97,9 @@ cargo run -p tazzina-serve      # http://127.0.0.1:4173
 
 - `http://127.0.0.1:4173/` — the door: type **your server's address** (a LAN
   `http://IP:PORT` is fine), check it, then log in with a per-client token or nick and password;
-- `⌘,` (or the sliders button) — settings: order of the list and its shape;
+- `⌘,` (or the sliders button) — settings, seven sections deep: themes and language, the order
+  and the shape of the list, notifications, the watch list, ignores, the server book, and the
+  rows that hang off a connection;
 - `http://127.0.0.1:4173/?theme=light` — pin a theme: `dark`, `light`, `irssi-dark`,
   `irssi-light`, `macos-dark`, `macos-light`.
 
@@ -155,7 +158,7 @@ directory, not `src-tauri/`: `npm --prefix ui run dev`, not `../ui`.
 
 ## The contract
 
-The contract is grappa's `docs/CLIENT_PROTOCOL.md`. Two rules shape this code:
+The contract is grappa's `docs/CLIENT_PROTOCOL.md`. Three rules shape this code:
 
 1. **two doors, one network, two keys** — every REST path carries the network **slug**, every
    socket verb carries its **integer id**, and `/boot` hands out both. A client that guesses here
@@ -183,8 +186,11 @@ fold, and window state on the **user** topic.
 
 Against the live instance `irc.sindro.me`:
 
-- `GET /api/config` → `1.7.0`, `protocol_version 68`, `min_protocol_version 1`;
+- `GET /api/config` answers what the server is — `1.7.0`, `protocol_version 68`, floor `1`;
 - a WebSocket upgrade with no bearer → **403**; with a bad bearer → **403**, as documented.
+
+Those three numbers are the server's, not this file's: they and the command that reads them live in
+`docs/STATE.md` §3.
 
 Against a local grappa (see above), the whole loop:
 
@@ -193,7 +199,7 @@ Against a local grappa (see above), the whole loop:
 | `POST /auth/login` | token, `subject` decoded into `Subject::User { name: "tazzina" }` |
 | `GET /boot` | parsed by `wire.rs`: one network, `#tazzina` autojoin, a real `join` row |
 | `GET /me` | `home_data`, `badge_count`, `unread_counts`, `read_cursors` |
-| `POST …/channels/#tazzina/messages` | **201** with the `privmsg` row back (id 42 on the local instance), and the same row arrives on the channel topic as a `message` event |
+| `POST …/channels/#tazzina/messages` | **201** with the `privmsg` row back, and the same row arrives on the channel topic as a `message` event |
 | `op` / `halfop` / `voice` / `deop` / `devoice` / `dehalfop` | accepted, then `MODE +h tazzina → tazzina [%@]`, `MODE +v → [+%@]`, `MODE -h → [@]` — the row carries the resulting prefixes |
 | `ban` / `unban` | `MODE +b *!*@evil.example` and `MODE -b` come back on the channel topic |
 | `kick #tazzina tazzina "…"` | accepted; the row reads `[kick] prova di kick dal CLI`, and `raw "JOIN #tazzina"` gets the window back |
@@ -214,21 +220,24 @@ limits that are architecture rather than a missing row.
 - **No `/me`.** grappa's `POST …/messages` takes a body and nothing else, so an action would be
   posted as the literal text `/me …`. The client says so instead of pretending. (An *incoming*
   `action` row is drawn as one — the limit is the door, not the display.)
-- **No `/raw` from the browser.** The relay executes the verbs `command::from_json` allows
-  and nothing else; the rest is the CLI's job, and the composer answers with the command
-  that would do it.
+- **No `/raw` from the composer.** A line this client does not model is not invented on the
+  spot: the composer answers with the CLI invocation that would send it, which is also the
+  honest answer for a verb this build has not learned yet.
 - **An invite row is answered by typing** — `/join` to take it, `/decline` to refuse it
   server-side; the banner carries no button.
-- **No keyring**: the token lives in `localStorage` for now.
+- **No keyring**: the bearer is a `0600` file next to the preferences (`~/.config/tazzina/token`),
+  not an entry in the system keychain.
 - **No local media cache**: uploads work — paperclip, paste, and the encrypted door — and the
   body's `/uploads/<slug>` link draws the card, but the card opens the file in a new tab:
   grappa strips metadata and serves the original, so there is no thumbnail to cache and no
   `media://` preview to write.
-- **E2E is an engine waiting for its socket.** The identity, session, trust and framing layers
-  are built and tested on `vodozemac` (`crates/tazzina-core/src/e2e.rs`, pinned), and the
-  settings read the account's devices beside their signed list. What is missing is the live fold
-  from events into the engine, the pairing ceremonies, and the UI that would show an encrypted
-  thread — PARITY §1's `e2e` row is the map.
+- **E2E is a thread waiting for a peer.** The identity, session, trust and framing layers are
+  built and tested on `vodozemac` (`crates/tazzina-core/src/e2e.rs`, pinned); the socket path is
+  in as well — `e2e_message` reaches `e2e_engine`, which verifies the certificate, opens the body
+  and answers a line, acking what it read and nacking what it could not — and the shell lands
+  that line in the thread and marks the window `e2e`. What is missing is the part that needs a
+  second person: registering this device and publishing its keys, the consent requests, SAS and
+  the ECIES pairing, and the `t:file`/`t:chal` inner types. PARITY §1's `e2e` row is the map.
 
 ## Repository layout
 
@@ -239,8 +248,8 @@ crates/tazzina/        the inspection binary
 crates/tazzina-serve/  dev shell: static UI, the /dev/* doors and the ws relay, loopback only
 ui/                    React app: tokens.css (the six palettes), styles.css, theme.css (three skins), theme.ts, components/
 src-tauri/             Tauri 2 shell (own workspace): the commands, the socket task, icons/
-docs/screenshots/      rendered from the real build, not mockups
-scripts/               local-grappa.sh
+docs/screenshots/      rendered from the real build, not mockups (scripts/door-shot.py, --scale 2)
+scripts/               local-grappa.sh, door-shot.py
 ```
 
 ## Where to read more
