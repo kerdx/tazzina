@@ -638,7 +638,10 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
    schermate a 640×390, 1180×780, 1280×800 e 1440×900 — a 640×390 il titolo è in cima e il campo
    indirizzo legge `https://irc.sindro.me`, a 1180×780 la card chiude a 732 su 780; `servers.test.ts`
    e `doorError.test.ts` portano il nuovo contratto (il seme è uno, e un guasto sconosciuto non cita
-   il trasporto).
+   il trasporto). *Aggiunta*: le due scelte che non sono una credenziale — «Entra come ospite» e
+   «Sessione effimera» — stanno su una riga sola e la loro conseguenza (`door.incognitoNote`) compare
+   quando la scelta è presa, non prima: da impilate erano 85px di card in più, cioè la porta di nuovo
+   fuori dalla finestra a 1180×780, dove la card chiude di nuovo a 770 su 780.
 
 2b. ~~**The nick menu, complete.**~~ **Done**: op/deop/halfop/voice/kick/ban, the two host rows,
    WHOIS and Query, all in one fixed list (`members.ts`), with the WHOIS card the host rows feed on.

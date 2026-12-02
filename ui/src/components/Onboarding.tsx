@@ -1022,7 +1022,10 @@ export function Onboarding({
                     />
                     <span>{tr('door.incognito')}</span>
                   </label>
-                  <small>{tr('door.incognitoNote')}</small>
+                  {/* The consequence arrives with the choice, not before it: two
+                      lines of small print about a session that does not exist yet
+                      cost 35px of a card that has none to give. */}
+                  {incognito && <small>{tr('door.incognitoNote')}</small>}
                 </div>
               )}
               </>

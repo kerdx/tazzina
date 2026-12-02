@@ -3231,11 +3231,17 @@ kbd {
 
 /* The two login choices that are not a credential: a guest session (a blank
    password, sent as one) and an ephemeral one. Left-aligned with the fields
-   above them, because they are answers about those fields. */
+   above them, because they are answers about those fields — and on one row,
+   because a checkbox does not need a line of its own. */
 .door-options {
   display: grid;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.door-options small {
+  grid-column: 1 / -1;
 }
 
 .door-option {
