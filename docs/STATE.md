@@ -1260,9 +1260,19 @@ form `local-<ms>-<what>`, the asking window's id, `kind: 'system'` and an `event
 archive: a window's page comes back from `room_page` without them, so a shell that swapped
 `room.messages` for a page would watch its cards disappear on the next window switch. That is why
 decision B (above) says the card is a row too: until local rows live where the room lives, the sweep
-of the eleven write sites is not mechanical. Two commits, in this order: first the local rows get a
-home of their own (the shell's for now, one list per window, merged at render after the server's
-rows — they are always written *now*, so the end of the thread is their place), then the swap.
+of the eleven write sites is not mechanical.
+
+~~Two commits, in this order: first the local rows get a home of their own, then the swap.~~ **The
+first one is done**: `App` holds two lists — `room.messages` (the archive's rows, what a page will
+replace) and `local` (this client's own: the five cards, `say`'s refusals, the line typed before the
+server answers) — and one `useMemo` joins them for the thread, server rows first. The order is the
+merge's, not each call site's, which is the point: the local rows are always written *now*, so the
+end of the thread is their place, and «carica i precedenti» prepending above them is what keeps them
+there. A window that goes takes its local rows with it (`local.filter(... windowId ...)`), because a
+channel joined again later has the same id and a card about the visit before would be a row about a
+conversation that no longer exists. `sendText` is the one place that touches both: the optimistic
+line is local, the server's echo is not, so the reply settles the room's rows and forgets the local
+one — and a `202` (no row) leaves the local line where it is, which is what the reader typed.
 
 `room_page` (a Tauri command and a `/dev/room_page` route) answers a full page from the session when
 it holds one and asks the archive — then **keeps** what came back, through `Live::keep`, where the

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chat } from './components/Chat';
 import { DirectoryDialog } from './components/DirectoryDialog';
 import type { Scan } from './directoryScan';
@@ -176,6 +176,25 @@ export function App() {
   const [server, setServer] = useState(() => openingServer(display.startup));
   const [stage, setStage] = useState<Stage>({ at: 'door' });
   const [room, setRoom] = useState<Room>({ windows: [], messages: [] });
+  /**
+   * The rows this client wrote itself: cards, refusals, the line the reader just
+   * typed before the server answered for it.
+   *
+   * They are kept apart from the server's because they are not the archive's: no
+   * `room_page` will ever answer them back, and a page that replaced
+   * `room.messages` would take them with it. Written *now*, so their place in a
+   * thread is after the server's rows — which is also what keeps them at the
+   * bottom while «carica i precedenti» prepends above them.
+   */
+  const [local, setLocal] = useState<Message[]>([]);
+  const keepLocal = useCallback(
+    (rows: Message[]) => setLocal((current) => [...current, ...rows]),
+    [],
+  );
+  const forgetLocal = useCallback(
+    (id: string) => setLocal((current) => dropRow(current, id)),
+    [],
+  );
   /** `/me`'s badge: the number the server counts, not one this client adds up. */
   const [badge, setBadge] = useState(0);
   /**
@@ -1110,7 +1129,7 @@ export function App() {
                 kind: 'system',
                 event: { kind: 'whois', sender: target, meta: bundle },
               };
-              setRoom((current) => ({ ...current, messages: [...current.messages, card] }));
+              keepLocal([card]);
             }
           }
           if (applied.peerAvatar) {
@@ -1152,7 +1171,7 @@ export function App() {
             if (at) {
               const { target, bundle } = applied.whowas;
               const card = answerRow(at.id, 'whowas', 'whowas', target, bundle);
-              setRoom((current) => ({ ...current, messages: [...current.messages, card] }));
+              keepLocal([card]);
             }
           }
           if (applied.banlist) {
@@ -1184,7 +1203,7 @@ export function App() {
                         ...(index === 0 ? { first: true, letters } : {}),
                       }),
                     );
-              setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
+              keepLocal(cards);
             }
           }
           if (applied.e2eArriving) {
@@ -1241,7 +1260,7 @@ export function App() {
                         { user },
                       ),
                     );
-              setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
+              keepLocal(cards);
               // …and the same answer as a table, which is the shape it has:
               // columns, sortable, and closed once it has been read.
               setWhoAnswer({ target, users });
@@ -1261,7 +1280,7 @@ export function App() {
               const cards = LUSERS_SECTIONS.map((section) =>
                 answerRow(to, `lusers-${section}`, 'lusers', section, { section, counts }),
               );
-              setRoom((current) => ({ ...current, messages: [...current.messages, ...cards] }));
+              keepLocal(cards);
             }
           }
           if (applied.error) {
@@ -1368,12 +1387,22 @@ export function App() {
     resyncSoon,
   ]);
 
-  const say = useCallback((window: GrappaWindow, body: string) => {
-    setRoom((current) => ({
-      ...current,
-      messages: [...current.messages, systemRow(window.id, body)],
-    }));
-  }, []);
+  /**
+   * What the thread draws: the archive's rows, then this client's own.
+   *
+   * Merging here and not at each call site is the point of keeping them apart — one
+   * place knows the order, and it is the one that also knows the two lists.
+   */
+  const threadRows = useMemo(() => [...room.messages, ...local], [room.messages, local]);
+
+  const say = useCallback(
+    (window: GrappaWindow, body: string) => {
+      // A sentence this client writes — a refusal, a note — is a local row: nothing
+      // asked the server for it, and no page will bring it back.
+      keepLocal([systemRow(window.id, body)]);
+    },
+    [keepLocal],
+  );
 
   /**
    * Ask the wire again for a channel's topic.
@@ -1677,13 +1706,14 @@ export function App() {
       // and drops the server's second copy if both doors answer.
       const drawn = optimisticRow(window.id, selfNick(), body, clock());
       setRoom((current) => ({
+        ...current,
         windows: current.windows.map((candidate) =>
           candidate.id === window.id
             ? { ...candidate, lastActivity: drawn.time, lastAt: Date.now() }
             : candidate,
         ),
-        messages: [...current.messages, drawn],
       }));
+      keepLocal([drawn]);
 
       void sendMessage(
         stage.identity.server,
@@ -1697,12 +1727,15 @@ export function App() {
           // Already shaped by the door (`room::echo`): this side only decides whether to
           // draw it, and a `null` row is the server saying nothing worth drawing.
           const echoed = reply?.row ?? null;
+          // The server's row replaces the line drawn a moment ago: it belongs to the
+          // archive, so it lands in the room's rows and the local one goes.
           setRoom((current) => ({ ...current, messages: settle(current.messages, echoed) }));
+          if (echoed !== null) forgetLocal(drawn.id);
         })
         .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
           // A line that never left must not stay on screen as if it had.
-          setRoom((current) => ({ ...current, messages: dropRow(current.messages, drawn.id) }));
+          forgetLocal(drawn.id);
           say(window, t('app.sendFailed', { text }));
         });
     },
@@ -1924,6 +1957,10 @@ export function App() {
               ...current,
               ...dropWindow(current.windows, current.messages, window.id),
             }));
+            // The client's own rows of that window go too: a channel joined again
+            // later has the same id, and a card about the visit before would be a
+            // row about a conversation that no longer exists.
+            setLocal((current) => current.filter((row) => row.windowId !== window.id));
             // The three caches keyed by window id go with the window: a channel
             // joined again later has the same id, and «niente più righe vecchie»
             // or a cursor left over from this visit would be a lie about a window
@@ -2155,7 +2192,7 @@ export function App() {
       }
       token={stage.token}
       windows={room.windows}
-      messages={room.messages}
+      messages={threadRows}
       slashCommands={slashWords}
       note={stage.note}
       theme={theme}
