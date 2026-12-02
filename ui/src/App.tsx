@@ -6,7 +6,6 @@ import { Onboarding } from './components/Onboarding';
 import { ArchiveDialog } from './components/ArchiveDialog';
 import {
   boot as fetchBoot,
-  history as fetchHistory,
   roomPage,
   peerAvatar as fetchPeerAvatar,
   displayPrefs as fetchDisplayPrefs,
