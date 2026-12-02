@@ -700,14 +700,23 @@ kbd {
 }
 
 .settings-head h2 {
-  font-size: var(--font-15);
+  /* The dialog's own name, at the first step above body: at 15 it was smaller
+     than the field beside it, so the loudest thing in the header was the tool
+     and not «dove sono». */
+  font-size: var(--font-20);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   white-space: nowrap;
+  flex: none;
 }
 
+/* The search cuts across both halves, so it lives in the header — but it is a
+   tool, not the title: a fixed measure on the right, where a hand expects the
+   controls, instead of a bar that owned the whole row. 280 holds «ignora» and
+   «keepnick» with room; longer words scroll inside the field. */
 .settings-search {
-  flex: 1;
+  flex: 0 1 280px;
+  margin-left: auto;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -764,6 +773,8 @@ kbd {
   padding: var(--space-3);
   border-right: 1px solid var(--divider);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 
 .settings-rail button {
@@ -814,14 +825,28 @@ kbd {
   overflow-y: auto;
   display: grid;
   align-content: start;
-  gap: var(--space-4);
+  /* 20 between blocks, 12 inside one: the hairline below a block therefore sits
+     nearer the block it closes than the heading it precedes, which is what makes
+     it read as a separator instead of a ruler drawn mid-gap. */
+  gap: var(--space-5);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
 }
 
 .settings-block {
   display: grid;
-  gap: var(--space-2);
-  padding-bottom: var(--space-4);
+  /* 4 between a heading and its sentence — one thought — and 12 before the
+     control, which is the thing the reader came to touch. */
+  gap: var(--space-1);
+  padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--divider);
+}
+
+/* Whatever the control turns out to be (a pill group, a switch, a select, a
+   whole pane), it is the block's answer and stands off its text. A block whose
+   last child is the sentence (an empty state, a refusal) keeps the tight pair. */
+.settings-block > :last-child:not(.settings-note) {
+  margin-top: var(--space-2);
 }
 
 .settings-block:last-child {
@@ -840,6 +865,16 @@ kbd {
 .settings-note {
   margin: 0;
   font-size: var(--font-12);
+  color: var(--text-secondary);
+}
+
+/* A pane whose every block is waiting for the same thing says it once, here,
+   instead of leaving seven headings to repeat it. It sits where the blocks
+   start, at the weight of a sentence and not of a warning: nothing is wrong. */
+.settings-away {
+  margin: 0;
+  font-size: var(--font-12);
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
@@ -1035,6 +1070,15 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* «22 impostazioni» is scope, not the message: it sits at the end of the line,
+   one step down, where a reader who wants it can find it. */
+.settings-foot-count {
+  flex: none;
+  font-size: var(--font-11);
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-foot .btn-primary {

@@ -57,7 +57,8 @@ export type PreferenceIcon =
   | 'server'
   | 'presence'
   | 'ignore'
-  | 'key';
+  | 'key'
+  | 'signal';
 
 export interface PreferenceGroup {
   id: PreferenceGroupId;
@@ -72,7 +73,7 @@ export const GROUPS: PreferenceGroup[] = [
   { id: 'watch', label: 'shell.group.watch', icon: 'presence' },
   { id: 'ignore', label: 'shell.group.ignore', icon: 'ignore' },
   { id: 'servers', label: 'shell.group.servers', icon: 'server' },
-  { id: 'connection', label: 'shell.group.connection', icon: 'server' },
+  { id: 'connection', label: 'shell.group.connection', icon: 'signal' },
 ];
 
 export interface PreferenceChoice {
@@ -351,6 +352,63 @@ export const INLINE_LIMIT = 3;
 
 export function usesMenu(preference: Preference): boolean {
   return (preference.choices?.length ?? 0) > INLINE_LIMIT;
+}
+
+/**
+ * What the screen can reach right now.
+ *
+ * The door opens the settings with no session, and three of the four sources a
+ * pane needs arrive later: `/boot`'s networks, and the two lists that come over
+ * the socket rather than over REST. Named once, so the row that decides and the
+ * sentence that explains cannot drift apart.
+ */
+export interface Capabilities {
+  session: boolean;
+  networks: boolean;
+  aliases: boolean;
+  highlights: boolean;
+  watch: boolean;
+}
+
+/**
+ * The line a block shows instead of its control, or `null` when it can draw one.
+ *
+ * This mirrors the guards in `SettingsDialog` — the dialog still owns which pane
+ * is rendered, because only it holds the props — and it exists so the screen can
+ * tell when *every* block of a pane is waiting for the same reason: then the
+ * sentence is said once at the top of the pane, instead of under seven headings
+ * where it read as seven features that were broken.
+ */
+export function awayKey(preference: Preference, caps: Capabilities): Key | null {
+  switch (preference.kind) {
+    case 'network':
+      return caps.session && caps.networks ? null : 'shell.pref.network.away';
+    case 'credentials':
+      // The account's own second factor and client tokens: refused for a
+      // per-client token (`403 client_token_scope`), absent with no session.
+      return caps.session ? null : 'shell.pref.ignores.away';
+    case 'prefs':
+      return caps.session ? null : 'shell.pref.prefs.away';
+    case 'vhost':
+      return caps.session ? null : 'shell.pref.vhost.away';
+    case 'pushDevices':
+      return caps.session ? null : 'shell.push.away';
+    case 'ignores':
+    case 'e2eDevices':
+    case 'dccAutoAccept':
+      return caps.session && caps.networks ? null : 'shell.pref.ignores.away';
+    case 'perform':
+      return caps.session && caps.networks ? null : 'shell.pref.perform.away';
+    case 'aliases':
+      return caps.session && caps.aliases ? null : 'shell.pref.aliases.away';
+    case 'highlight':
+      return caps.highlights ? null : 'shell.pref.highlight.away';
+    case 'watch':
+      return caps.watch ? null : 'shell.pref.watchlist.away';
+    default:
+      // A choice, a switch or the address book needs nothing from the server.
+      return null;
+  }
 }
 
 /** What each preference is set to right now. A `servers` row holds no value. */

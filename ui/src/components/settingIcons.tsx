@@ -10,6 +10,7 @@ import {
   ListIcon,
   PaletteIcon,
   ServerIcon,
+  SignalIcon,
   SortIcon,
   TextSizeIcon,
 } from './Icons';
@@ -33,6 +34,7 @@ export const SETTING_ICONS: Record<PreferenceIcon, Glyph> = {
   bell: BellIcon,
   list: ListIcon,
   server: ServerIcon,
+  signal: SignalIcon,
   presence: EyeIcon,
   ignore: BellOffIcon,
   key: KeyIcon,

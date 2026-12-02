@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { filterPreferences, usesMenu } from '../preferences';
+import { awayKey, filterPreferences, usesMenu } from '../preferences';
 import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '../preferences';
 import type { SettingsPush } from '../settingsPush';
 import type { Bundle, ServerFacts } from '../serverFacts';
 import { useT } from '../i18n';
+import type { Key } from '../i18n';
 import { LANGUAGE_LABELS } from '../preferencesCopy';
 import { SETTING_ICONS } from './settingIcons';
 import { ServerBook } from './ServerBook';
@@ -138,6 +139,17 @@ export function SettingsDialog({
   const visible = sections.find((section) => section.group.id === group) ?? sections[0];
   const total = sections.reduce((count, section) => count + section.preferences.length, 0);
 
+  /**
+   * The same sentence, once per screen.
+   *
+   * The door opens this dialog with no session, so every REST-backed block falls
+   * back to «si popola quando sei dentro un server». Said under each of seven
+   * headings it read as seven features that were broken; said once, at the top of
+   * the pane, it reads as the state of the screen. When only some blocks are
+   * waiting (a switch that works, a roster that does not) the line stays under the
+   * block it belongs to, and the first of a repeated sentence keeps it.
+   */
+
   useEffect(() => {
     // The panel takes the focus, not the first switch: a focus ring painted on
     // load reads as "this one is chosen", and the chosen one is already marked.
@@ -190,6 +202,28 @@ export function SettingsDialog({
   // A search that hides the group you were looking at lands on the first group
   // that still has a match, so typing never leaves an empty pane.
   const shown = visible ?? { group: { id: group, label: 'shell.group.look' as const }, preferences: [] };
+
+  const caps = {
+    session: session !== undefined,
+    networks: (watchNetworks?.length ?? 0) > 0,
+    aliases: aliases !== undefined && onAliasesSet !== undefined,
+    highlights: highlights !== undefined && highlights !== null && onHighlightSet !== undefined,
+    watch: watch !== undefined && onWatchSet !== undefined,
+  };
+  const awayKeys = shown.preferences.map((preference) => awayKey(preference, caps));
+  // Every block of this pane is waiting on the same login, so the sentence is the
+  // pane's and not the block's. The keys differ (a roster is plural, a watch list
+  // is not) but they are one fact about the screen, and the first says it.
+  const paneAway = awayKeys.length > 0 && awayKeys.every((key) => key !== null);
+
+  const awaySeen = new Set<string>();
+  const awayNote = (key: Key) => {
+    const text = tr(key);
+    // The pane has already said it, in one line, above every block.
+    if (paneAway || awaySeen.has(text)) return null;
+    awaySeen.add(text);
+    return <p className="settings-note">{text}</p>;
+  };
 
   return (
     <div className="settings-backdrop">
@@ -245,6 +279,9 @@ export function SettingsDialog({
           </nav>
 
           <div className="settings-pane">
+            {paneAway && (
+              <p className="settings-away">{tr(awayKeys[0] as Key)}</p>
+            )}
             {shown.preferences.map((preference) => (
               <section key={preference.id} className="settings-block">
                 <h3>
@@ -269,18 +306,14 @@ export function SettingsDialog({
                       onRecover={onRecover}
                       onOper={onOper}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.network.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.network.away')
                 ) : preference.kind === 'credentials' ? (
                   // The account's own credentials: a session bearer reads and
                   // writes them, a per-client token is refused (`403
                   // client_token_scope`) and the pane says so once.
                   session ? (
                     <CredentialsPane server={session.server} token={session.token} />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.ignores.away')
                 ) : preference.kind === 'ignores' ? (
                   // REST, per network, read when the page opens: nothing
                   // broadcasts a change, so this page fetches its own answer.
@@ -290,9 +323,7 @@ export function SettingsDialog({
                       token={session.token}
                       networks={watchNetworks}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.ignores.away')
                 ) : preference.kind === 'e2eDevices' ? (
                   // REST, per network: the identity is the account's on that network,
                   // and this page only reads it.
@@ -303,17 +334,13 @@ export function SettingsDialog({
                       networks={watchNetworks}
                       consentPing={consentPing}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.ignores.away')
                 ) : preference.kind === 'pushDevices' ? (
                   // REST, per account: the roster is what other devices
                   // registered, and this page manages it rather than creating it.
                   session ? (
                     <PushDevicesPane server={session.server} token={session.token} />
-                  ) : (
-                    <p className="settings-note">{tr('shell.push.away')}</p>
-                  )
+                  ) : awayNote('shell.push.away')
                 ) : preference.kind === 'dccAutoAccept' ? (
                   // REST, per network, read when the page opens: the switch is
                   // the server's stored flag, so this page asks rather than
@@ -324,9 +351,7 @@ export function SettingsDialog({
                       token={session.token}
                       networks={watchNetworks}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.ignores.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.ignores.away')
                 ) : preference.kind === 'perform' ? (
                   // REST, per network, and read at 001: this page edits what the
                   // next reconnect will run, not the session that is up now.
@@ -336,9 +361,7 @@ export function SettingsDialog({
                       token={session.token}
                       networks={watchNetworks}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.perform.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.perform.away')
                 ) : preference.kind === 'prefs' ? (
                   // The account's settings on the server: read when the page
                   // opens, written one at a time, and each answer is the stored
@@ -357,9 +380,7 @@ export function SettingsDialog({
                       networks={watchNetworks}
                       onStripLocal={onStrip}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.prefs.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.prefs.away')
                 ) : preference.kind === 'aliases' ? (
                   // REST, and the whole identity's map: the expansion itself is
                   // the composer's job (`alias.ts`), this screen only edits data.
@@ -370,17 +391,13 @@ export function SettingsDialog({
                       aliases={aliases}
                       onSaved={onAliasesSet}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.aliases.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.aliases.away')
                 ) : preference.kind === 'vhost' ? (
                   // One view for the whole account: a vhost belongs to the
                   // identity, not to a network.
                   session ? (
                     <VhostList server={session.server} token={session.token} />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.vhost.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.vhost.away')
                 ) : preference.kind === 'highlight' ? (
                   // Server state, like the watch list below it: the answer to a
                   // push, so it needs a session and a socket that can carry one.
@@ -390,9 +407,7 @@ export function SettingsDialog({
                       error={highlightsError ?? null}
                       onSet={onHighlightSet}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.highlight.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.highlight.away')
                 ) : preference.kind === 'watch' ? (
                   // The watch list holds no stored value: it edits what the
                   // server remembers about nicks, so it needs a live session
@@ -404,9 +419,7 @@ export function SettingsDialog({
                       onSet={onWatchSet}
                       errors={watchErrors}
                     />
-                  ) : (
-                    <p className="settings-note">{tr('shell.pref.watchlist.away')}</p>
-                  )
+                  ) : awayNote('shell.pref.watchlist.away')
                 ) : preference.kind === 'servers' ? (
                   // The one row whose value is not a word: it edits the address
                   // book the door reads, through the same store.
@@ -495,8 +508,10 @@ export function SettingsDialog({
         </div>
 
         <footer className="settings-foot">
-          <span>{tr('shell.settings.count', { n: total })}</span>
+          {/* The promise is the sentence; the count is a fact about the pane, and
+              it used to open the line like a build stamp. */}
           <span className="settings-foot-note">{tr('shell.footer')}</span>
+          <span className="settings-foot-count">{tr('shell.settings.count', { n: total })}</span>
           <button type="button" className="btn-primary" onClick={onClose}>
             {tr('common.done')}
           </button>

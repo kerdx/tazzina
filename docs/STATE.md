@@ -256,6 +256,24 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     two indented lines — what that skin does to every message. The copy is «IRC, sempre connesso.»:
     the bubbles are on the screen, they do not need to be in the sentence.
 
+18. **The settings dialog reads top-down: name, then place, then one block at a
+    time.** Its header used to be a 15px title beside a search field that took the whole
+    row, so the loudest thing on the screen was a tool and not «dove sono»: the title is
+    now 20 and the field a fixed 280 on the right, where a hand looks for controls, with
+    the `Esc` keycap still closing. Inside a pane the rhythm is 4/12/20 — a heading and
+    its sentence are one thought (4), the control is the answer and stands off it (12),
+    blocks are 20 apart — so the hairline under a block sits nearer the block it closes
+    than the heading it precedes, which is the difference between a separator and a ruler
+    drawn mid-gap. The footer leads with the promise («Le scelte valgono solo sul tuo
+    dispositivo») and the count «22 impostazioni» is 11px tertiary at the end: it is
+    scope, not a build stamp. «Server» and «Connessione» used to fly the same glyph; the
+    second now has `SignalIcon` — the arcs and the dot — because two destinations that
+    look identical are a lie the icons tell. And a pane whose *every* block is waiting on
+    the same login says it once, above the blocks (`awayKey` in `preferences.ts`, which
+    mirrors the dialog's guards): the door opens this screen with no session, and seven
+    headings each repeating «si popola quando sei dentro un server» read as seven broken
+    features. A pane with one working switch keeps the line under the block that needs it.
+
 ## 5. Bugs already paid for — do not re-introduce them
 
 1. **Smooth scroll plus a programmatic jump** lands mid-animation; and `justify-content: flex-end`

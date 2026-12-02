@@ -305,6 +305,17 @@ export const ServerIcon = (p: Props) => (
   </Frame>
 );
 
+/** A connection: the arcs of a signal, the dot where it lands. The rail's
+ * «Connessione» (keep nick, perform, vhost, oper) used to fly the server's own
+ * glyph, so two different destinations looked identical. */
+export const SignalIcon = (p: Props) => (
+  <Frame {...p}>
+    <path d="M8.6 14.6a4.8 4.8 0 0 1 6.8 0" />
+    <path d="M5.8 11.4a8.8 8.8 0 0 1 12.4 0" />
+    <circle cx="12" cy="17.6" r="1.1" />
+  </Frame>
+);
+
 /** The archive: a box you keep, closed, with the seam where the lid meets it. */
 export const ArchiveIcon = (p: Props) => (
   <Frame {...p}>

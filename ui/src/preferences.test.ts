@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { filterPreferences, INLINE_LIMIT, PREFERENCES, PREFERENCE_KEYS, usesMenu } from './preferences';
+import {
+  awayKey,
+  filterPreferences,
+  INLINE_LIMIT,
+  PREFERENCES,
+  PREFERENCE_KEYS,
+  usesMenu,
+} from './preferences';
+import type { Capabilities } from './preferences';
 import { GROUPS } from './preferences';
 import { SETTING_ICONS } from './components/settingIcons';
 import { it as catalogIt, en as catalogEn } from './locales/shell';
@@ -39,6 +47,66 @@ describe('filterPreferences', () => {
 
   it('answers with nothing for a query nothing says', () => {
     expect(filterPreferences('zzzz', label)).toEqual([]);
+  });
+});
+
+/** Nothing is reachable: the door before a login. */
+const nothing: Capabilities = {
+  session: false,
+  networks: false,
+  aliases: false,
+  highlights: false,
+  watch: false,
+};
+
+describe('awayKey', () => {
+  const preference = (id: string) => {
+    const found = PREFERENCES.find((candidate) => candidate.id === id);
+    if (!found) throw new Error(`no preference ${id}`);
+    return found;
+  };
+
+  it('sends every REST row to a sentence with no session, and the local ones nowhere', () => {
+    // The door draws this screen with no session at all: the panes that talk to
+    // the server have to say so, and the ones that only touch the device must
+    // not — a switch that works behind an apology is worse than no apology.
+    expect(awayKey(preference('network'), nothing)).toBe('shell.pref.network.away');
+    expect(awayKey(preference('ignores'), nothing)).toBe('shell.pref.ignores.away');
+    expect(awayKey(preference('e2eDevices'), nothing)).toBe('shell.pref.ignores.away');
+    expect(awayKey(preference('perform'), nothing)).toBe('shell.pref.perform.away');
+    expect(awayKey(preference('vhost'), nothing)).toBe('shell.pref.vhost.away');
+    expect(awayKey(preference('aliases'), nothing)).toBe('shell.pref.aliases.away');
+    expect(awayKey(preference('watchlist'), nothing)).toBe('shell.pref.watchlist.away');
+    expect(awayKey(preference('highlight'), nothing)).toBe('shell.pref.highlight.away');
+    expect(awayKey(preference('theme'), nothing)).toBeNull();
+    expect(awayKey(preference('servers'), nothing)).toBeNull();
+    expect(awayKey(preference('notify'), nothing)).toBeNull();
+  });
+
+  it('lets a session draw the panes that need nothing else', () => {
+    const session: Capabilities = { ...nothing, session: true };
+    expect(awayKey(preference('vhost'), session)).toBeNull();
+    expect(awayKey(preference('prefs'), session)).toBeNull();
+    expect(awayKey(preference('credentials'), session)).toBeNull();
+    // A network is a thing `/boot` answers with, not a thing a token implies.
+    expect(awayKey(preference('ignores'), session)).toBe('shell.pref.ignores.away');
+    const booted: Capabilities = { ...session, networks: true };
+    expect(awayKey(preference('ignores'), booted)).toBeNull();
+    expect(awayKey(preference('dccAutoAccept'), booted)).toBeNull();
+    expect(awayKey(preference('network'), booted)).toBeNull();
+  });
+
+  it('keeps the two socket lists separate from the REST ones', () => {
+    const booted: Capabilities = {
+      session: true,
+      networks: true,
+      aliases: true,
+      highlights: false,
+      watch: false,
+    };
+    expect(awayKey(preference('aliases'), booted)).toBeNull();
+    expect(awayKey(preference('watchlist'), booted)).toBe('shell.pref.watchlist.away');
+    expect(awayKey(preference('highlight'), booted)).toBe('shell.pref.highlight.away');
   });
 });
 
