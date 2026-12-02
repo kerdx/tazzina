@@ -1,21 +1,7 @@
-import type { GrappaWindow, Message, Run } from './types';
+import type { GrappaWindow, Message } from './types';
 import { phrase, phrased } from './phrased';
-import { clockOf, instantOf } from './displayPrefs';
+import { clockOf } from './displayPrefs';
 
-export interface WireRow {
-  id: number;
-  network: string;
-  channel: string;
-  server_time: number;
-  kind?: string;
-  sender?: string;
-  body?: string | null;
-  meta?: Record<string, unknown>;
-  dm_with?: string | null;
-  /** The body with the codes gone, and split into runs: resolved in Rust. */
-  plain?: string;
-  runs?: Run[];
-}
 
 /**
  * One network as `/boot` names it: the slug every window is keyed by, and the
@@ -80,66 +66,6 @@ export interface AssembledWindow {
  * there. A window named after the network would receive none of it.
  */
 export const SERVER_WINDOW = '$server';
-
-/** Rows a human wrote. Everything else is a membership or state change. */
-const SPEECH = new Set(['privmsg', 'notice', 'action']);
-
-/** The name of a window from its id: `azzurra/#tazzina` is `#tazzina`. */
-export function nameOf(windowId: string): string {
-  return windowId.slice(windowId.indexOf('/') + 1);
-}
-
-/**
- * A wire row shaped for a thread, or `null` when it has nothing to say.
- *
- * `/boot` does not come through here any more: the fold shapes its rows
- * (`state::row_to_message`) and this machine writes the sentence. Two doors still
- * answer with the server's own rows — the history page and the echo of a send — and
- * shaping them needs the session's nick, which only the fold holds. Until those two
- * answer messages, this is that half, and it mirrors `state::row_to_message` line for
- * line: if the two ever disagree, this function is the one that is wrong.
- */
-export function rowMessage(
-  row: WireRow,
-  windowId: string,
-  nick: string | null,
-): Message | null {
-  const kind = row.kind ?? '';
-  const sender = row.sender ?? '';
-  const body = row.body ?? '';
-  const base = { id: String(row.id), windowId, at: instantOf(row.server_time) };
-
-  // `server_event` is where the server files its own words: there is no sentence to
-  // compose, the text *is* the row (measured: `history '$server'` on a live grappa —
-  // the 36 rows of the MOTD, sender `ergo.test`, kind `server_event`).
-  if (kind === 'server_event' && body.trim() !== '') {
-    return { ...base, author: '', time: '', body, kind: 'system', wire: kind };
-  }
-  if (!SPEECH.has(kind) && body.trim() === '') {
-    // A `server_event` with no text is the host's name once per reconnect: nothing to
-    // draw, and the fold drops it before it is ever a row.
-    if (kind === 'server_event') return null;
-    const event = { kind, sender, meta: (row.meta ?? {}) as Record<string, unknown> };
-    // The catalogue is the only thing that can say whether an empty body has a
-    // sentence: a row with nothing to draw is not a row.
-    if (phrase(event) === null) return null;
-    return phrased({ ...base, author: '', time: '', body: '', kind: 'system', event });
-  }
-  return {
-    ...base,
-    author: sender,
-    time: '',
-    body,
-    own: nick !== null && sender === nick,
-    kind: 'message',
-    // An empty kind is not a wire word worth carrying.
-    ...(kind !== '' && kind !== 'privmsg' ? { wire: kind } : {}),
-    // Both come from the fold (`tazzina_doors::with_mirc`): the webview draws the runs
-    // and copies the plain text, and never parses a control code itself.
-    ...(row.plain === undefined ? {} : { plain: row.plain }),
-    ...(row.runs === undefined ? {} : { runs: row.runs }),
-  };
-}
 
 /**
  * The assembled `/boot` → the conversation list and the threads behind it.

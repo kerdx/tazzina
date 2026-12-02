@@ -1,4 +1,5 @@
-import type { BootAssembly, WireRow } from './boot';
+import type { BootAssembly } from './boot';
+import type { Message } from './types';
 import type { DisplayPrefs } from './displayPrefs';
 import type { PasskeyAssertionWire, PasskeyOptionsWire } from './passkeys';
 import type { E2ePassRows } from './e2eLines';
@@ -1172,14 +1173,28 @@ export const boot = (server: string, token: string) =>
 export const sessionAttach = (server: string, token: string, network: string) =>
   call<{ ok: boolean }>('session_attach', { server, token, network });
 
-/** `POST …/messages`. The echo comes back here *and* on the channel topic. */
-export const sendMessage = (server: string, token: string, network: string, channel: string, body: string) =>
-  call<{ row: WireRow | null }>('send', {
+/**
+ * `POST …/messages`. The echo comes back here *and* on the channel topic.
+ *
+ * The row arrives **shaped** (`tazzina_doors::room::echo`): it is a message the thread can
+ * append, not a wire row to be read. `nick` is the session's own, because `own` is a
+ * comparison with it and this side is the one holding it.
+ */
+export const sendMessage = (
+  server: string,
+  token: string,
+  network: string,
+  channel: string,
+  body: string,
+  nick: string | null,
+) =>
+  call<{ row: Message | null }>('send', {
     server,
     token,
     network,
     channel,
     body,
+    nick,
   });
 
 /** The shell's own chrome — the tray menu — speaks the app's language. */
@@ -1196,14 +1211,16 @@ export const notice = (
   channel: string,
   target: string,
   body: string,
+  nick: string | null,
 ) =>
-  call<{ row: WireRow | null }>('notice', {
+  call<{ row: Message | null }>('notice', {
     server,
     token,
     network,
     channel,
     target,
     body,
+    nick,
   });
 
 /** `GET …/members`: `{members: [{nick, modes: ["@"]}]}`. */
@@ -1320,13 +1337,15 @@ export const history = (
     around_time?: number;
     limit?: number;
   },
+  nick: string | null,
 ) =>
-  call<WireRow[]>('history', {
+  call<{ messages: Message[]; count: number }>('history', {
     server,
     token,
     network,
     channel,
     ...page,
+    nick,
   });
 
 /**

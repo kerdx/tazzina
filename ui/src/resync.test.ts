@@ -1,26 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { mergeBoot } from './resync';
-import type { Conversation, WireRow } from './boot';
+import type { Conversation } from './boot';
 import type { GrappaWindow, Message } from './types';
 
-const row_ = (id: number, body = `riga ${id}`, channel = '#tazzina'): WireRow => ({
-  id,
-  network: 'azzurra',
-  channel,
-  server_time: 1795864159 + id,
-  kind: 'privmsg',
-  sender: 'vjt',
-  body,
-});
+/** A row as the fold hands it over: an id, a window, a clock and the words. */
+const at = (
+  id: number | Message,
+  body = '',
+  windowId = 'azzurra/#tazzina',
+): Message => {
+  if (typeof id !== 'number') return id;
+  return {
+    id: String(id),
+    windowId,
+    author: 'vjt',
+    time: '13:25',
+    body: body === '' ? `riga ${id}` : body,
+    kind: 'message',
+  };
+};
 
-const at = (row: WireRow, windowId = 'azzurra/#tazzina'): Message => ({
-  id: String(row.id),
-  windowId,
-  author: row.sender ?? '',
-  time: '13:25',
-  body: row.body ?? '',
-  kind: 'message',
-});
+/** A row from the fold, before the test decides which window it belongs to. */
+const row_ = (id: number, body = ''): Message => at(id, body);
 
 const window_ = (over: Partial<GrappaWindow> = {}): GrappaWindow => ({
   id: 'azzurra/#tazzina',
@@ -136,7 +137,7 @@ describe('mergeBoot', () => {
     const gone = window_({ id: 'libera/#linux', name: '#linux', network: 'libera' });
     const current = {
       windows: [window_(), gone],
-      messages: [at(row_(10)), at(row_(20), 'libera/#linux')],
+      messages: [at(row_(10)), { ...row_(20), windowId: 'libera/#linux' }],
     };
     const fresh = boot_({ messages: [at(row_(10))] });
 

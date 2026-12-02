@@ -69,7 +69,7 @@ pub fn unknown_kinds() -> Vec<String> {
 pub const SERVER_WINDOW: &str = "$server";
 
 /// The kinds a row can have and still be a person speaking, plus the server's own words.
-fn is_speech(kind: &str) -> bool {
+pub fn is_speech(kind: &str) -> bool {
     matches!(kind, "privmsg" | "notice" | "action")
 }
 
@@ -79,7 +79,7 @@ fn is_speech(kind: &str) -> bool {
 /// only has to say whether a row with an empty body is something to draw or nothing. A row
 /// whose kind nobody knows and whose body is empty is dropped — inventing a sentence for it
 /// would be worse than the silence.
-fn is_phrased(kind: &str) -> bool {
+pub fn is_phrased(kind: &str) -> bool {
     matches!(
         kind,
         "join"

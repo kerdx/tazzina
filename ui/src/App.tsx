@@ -47,7 +47,7 @@ import { applyLive, blankWindow, membersFrom, withLine } from './live';
 
 import { storage } from './storage';
 import type { E2eLine } from './e2eLines';
-import { conversationFrom, rowMessage, SERVER_WINDOW } from './boot';
+import { conversationFrom, SERVER_WINDOW } from './boot';
 import type { NetworkRef } from './boot';
 import { mergeBoot } from './resync';
 import {
@@ -76,7 +76,7 @@ import {
   optimisticRow,
   pageExhausted,
   settle,
-  threadPage,
+  mergePage,
   withUnread,
 } from './thread';
 import type { Connection } from './socket';
@@ -1585,14 +1585,22 @@ export function App() {
       if (historyAsked.current.has(window.id) || noOlder[window.id]) return;
       if (latest.current.messages.some((message) => message.windowId === window.id)) return;
       historyAsked.current.add(window.id);
-      void fetchHistory(stage.identity.server, stage.token, window.network, window.name, {
-        limit: 50,
-      })
-        .then((rows) => {
-          if (pageExhausted(rows, 50)) setNoOlder((current) => ({ ...current, [window.id]: true }));
+      void fetchHistory(
+        stage.identity.server,
+        stage.token,
+        window.network,
+        window.name,
+        { limit: 50 },
+        selfNick(),
+      )
+        .then((page) => {
+          if (pageExhausted(page, 50)) setNoOlder((current) => ({ ...current, [window.id]: true }));
           setRoom((current) => ({
             ...current,
-            messages: [...current.messages, ...threadPage(rows, window.id, selfNick(), current.messages)],
+            messages: [
+              ...current.messages,
+              ...mergePage(page.messages, window.id, current.messages),
+            ],
           }));
           readTotal(window);
         })
@@ -1624,15 +1632,22 @@ export function App() {
       // no cursor to page from: the newest page is the first page.
       const page = before === null ? { limit: 50 } : { before, limit: 50 };
       setLoadingOlder(window.id);
-      void fetchHistory(stage.identity.server, stage.token, window.network, window.name, page)
-        .then((rows) => {
-          if (pageExhausted(rows, 50)) {
+      void fetchHistory(
+        stage.identity.server,
+        stage.token,
+        window.network,
+        window.name,
+        page,
+        selfNick(),
+      )
+        .then((page) => {
+          if (pageExhausted(page, 50)) {
             setNoOlder((current) => ({ ...current, [window.id]: true }));
           }
           setRoom((current) => ({
             ...current,
             messages: [
-              ...threadPage(rows, window.id, selfNick(), current.messages),
+              ...mergePage(page.messages, window.id, current.messages),
               ...current.messages,
             ],
           }));
@@ -1667,11 +1682,18 @@ export function App() {
         messages: [...current.messages, drawn],
       }));
 
-      void sendMessage(stage.identity.server, stage.token, window.network, window.name, body)
+      void sendMessage(
+        stage.identity.server,
+        stage.token,
+        window.network,
+        window.name,
+        body,
+        selfNick(),
+      )
         .then((reply) => {
-          const echoed = reply?.row
-            ? rowMessage(reply.row, window.id, selfNick())
-            : null;
+          // Already shaped by the door (`room::echo`): this side only decides whether to
+          // draw it, and a `null` row is the server saying nothing worth drawing.
+          const echoed = reply?.row ?? null;
           setRoom((current) => ({ ...current, messages: settle(current.messages, echoed) }));
         })
         .catch((problem: unknown) => {
@@ -1974,13 +1996,13 @@ export function App() {
             // and not the PART and JOIN that just happened. Reading the newest
             // page is what puts them in the thread — the same request the
             // scrollback already uses, and the server's rows, not ours.
-            void fetchHistory(server, token, window.network, window.name, { limit: 30 })
-              .then((rows) => {
+            void fetchHistory(server, token, window.network, window.name, { limit: 30 }, selfNick())
+              .then((page) => {
                 setRoom((current) => ({
                   ...current,
                   messages: [
                     ...current.messages,
-                    ...threadPage(rows, window.id, selfNick(), current.messages),
+                    ...mergePage(page.messages, window.id, current.messages),
                   ],
                 }));
               })
@@ -2024,9 +2046,10 @@ export function App() {
           window.name,
           parsed.target,
           parsed.body,
+          selfNick(),
         )
           .then((reply) => {
-            const row = reply?.row ? rowMessage(reply.row, window.id, selfNick()) : null;
+            const row = reply?.row ?? null;
             setRoom((current) => ({ ...current, messages: settle(current.messages, row) }));
           })
           .catch((problem: unknown) => {

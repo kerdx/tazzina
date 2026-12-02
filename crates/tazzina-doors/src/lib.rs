@@ -22,6 +22,7 @@ pub mod boot_fold;
 pub mod e2e_lines;
 pub mod compose;
 pub mod numerics;
+pub mod room;
 pub mod roster;
 pub mod slash;
 pub mod theme_model;
@@ -467,13 +468,17 @@ pub async fn local_prefs(kind: &str, entries: Option<Value>) -> Answer {
 }
 
 /// `POST …/messages` with `notice_target`: a NOTICE, drawn like any other row.
-pub async fn notice(server: &str, token: &str, network: &str, channel: &str, target: &str, body: &str) -> Answer {
+pub async fn notice(server: &str, token: &str, network: &str, channel: &str, target: &str, body: &str, nick: Option<&str>) -> Answer {
     let rest = client(server)?.with_token(token);
     let row = rest
         .send_notice(network, channel, target, body)
         .await
         .map_err(|error| Refusal::rest(&error))?;
-    Ok(json!({ "row": row }))
+    Ok(room::echo(
+        nick,
+        &format!("{network}/{channel}"),
+        &row,
+    ))
 }
 
 /// `POST /networks/:slug/notify {"nicks": […]}`.
@@ -651,16 +656,21 @@ pub async fn compose(kind: &str, args: Value) -> Answer {
     }
 }
 
-pub async fn send(server: &str, token: &str, network: &str, channel: &str, body: &str) -> Answer {
+pub async fn send(server: &str, token: &str, network: &str, channel: &str, body: &str, nick: Option<&str>) -> Answer {
     let rest = client(server)?.with_token(token);
     let row = rest
         .send_message(network, channel, body)
         .await
         .map_err(|error| Refusal::rest(&error))?;
-    // Wrapped in `row`, exactly as the dev shell's `/dev/send` answers: the UI
-    // reads one shape for both transports, and a bare row here was read as "the
-    // server sent nothing", which turned every message into a warning line.
-    Ok(json!({ "row": row }))
+    // Wrapped in `row`, exactly as the dev shell's `/dev/send` answers: the UI reads one
+    // shape for both transports. The row is shaped here (`room::echo`) because `own` is a
+    // comparison with the session's nick, and only this side is handed it — a shell that
+    // compared it again would be a second copy of the rule.
+    Ok(room::echo(
+        nick,
+        &format!("{network}/{channel}"),
+        &row,
+    ))
 }
 
 /// `POST /session/networks` — attach an additional network to this subject.
@@ -739,7 +749,7 @@ pub async fn directory(server: &str, token: &str, network: &str, limit: Option<u
 
 /// One page of scrollback, newest first. At most one cursor, like the server.
 #[allow(clippy::too_many_arguments)]
-pub async fn history(server: &str, token: &str, network: &str, channel: &str, before: Option<i64>, after: Option<i64>, around: Option<i64>, before_time: Option<i64>, after_time: Option<i64>, around_time: Option<i64>, limit: Option<u32>) -> Answer {
+pub async fn history(server: &str, token: &str, network: &str, channel: &str, before: Option<i64>, after: Option<i64>, around: Option<i64>, before_time: Option<i64>, after_time: Option<i64>, around_time: Option<i64>, limit: Option<u32>, nick: Option<&str>) -> Answer {
     let rest = client(server)?.with_token(token);
     let named = [
         before.map(Cursor::Before),
@@ -769,7 +779,15 @@ pub async fn history(server: &str, token: &str, network: &str, channel: &str, be
         )
         .await
         .map_err(|error| Refusal::rest(&error))?;
-    Ok(json!(rows))
+    // A page of rows becomes a page of messages where the room lives: the order a thread
+    // reads in, the rows that are not rows, and the runs of the bodies are all decided here.
+    let rows = serde_json::to_value(&rows).map_err(|error| Refusal::blunt(error.to_string()))?;
+    let page = rows.as_array().cloned().unwrap_or_default();
+    Ok(room::page(
+        nick,
+        &format!("{network}/{channel}"),
+        &page,
+    ))
 }
 
 /// `GET …/messages/count` (§5e): the gap probe, with or without a cap.

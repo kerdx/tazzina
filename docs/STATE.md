@@ -1160,10 +1160,16 @@ they move only with the room.
   `readableRow` are gone; `clockOf` moved to `displayPrefs.ts`, where the clock formats live, so
   `boot.ts` and `phrased.ts` are no longer a cycle. `phrased`'s `phrase` falls through to
   `systemLine`, so a boot row and a socket row are phrased by one call.
-- **What still hands the shell raw rows**: two doors — the history page and the echo of a send —
-  reach `App`/`thread.ts` as wire rows, and `boot.ts::rowMessage` shapes them. It needs the
-  session's own nick for `own`, which only the fold holds, so it goes when those two doors answer
-  messages shaped where the room lives.
+- ~~**What still hands the shell raw rows**: the history page and the echo of a send.~~
+  **Done**: `tazzina_doors::room` — `page(nick, window, rows)` and `echo(nick, window, row)` — shapes
+  both where the room lives, with `state::row_to_message` again, so a page arrives with the order a
+  thread reads (the server answers newest first and the door reverses it), without the rows that are
+  not rows, and with every body's `runs` already resolved. `own` is a comparison with the session's
+  nick, and the three doors (`history`, `send`, `notice`) are handed it as `nick` by the caller: a
+  shell comparing nicks again was a second copy of the rule. `history` answers `{messages, count}` —
+  `count` is the page's, before a row was dropped, because «was this page full?» is a question about
+  the page. `boot.ts::rowMessage` and the `WireRow` type are gone; `thread.ts::threadPage` is
+  `mergePage` (dedupe by id, nothing else) and `pageExhausted` takes that count.
 - **`resync.ts`, `thread.ts`, `settings.ts`, `topics.ts` are not doors.** They were listed here as
   "the parts that are pure have not been separated"; measured, the pure part is not the expensive
   part. `mergeBoot` takes the whole conversation and hands it back, `thread.ts::settle`/`trimThread`
@@ -1215,12 +1221,13 @@ answering the ids the ceiling let go, because the shell can only forget a row th
 `Live::seed` hands `/boot`'s rows in as bare rows (window, id, author, instant): the words come with
 the flip, not before.
 
-The order, then, and each step is a commit of its own: ~~`boot_fold` ships `messages` instead of
-`rows`~~ **done**, so `conversationFrom` only phrases; next whoever reads `page` replaces the shell's
-array, and the two doors that still hand over raw rows (history, the echo of a send) get shaped where
-the room lives; then `thread.ts`, `resync.ts`, `settings.ts` and `topics.ts` are deleted. Until the
-first of those, the shell still draws its own copy — the two arrays hold the same rows, and only the
-fold decides which.
+The order, then, and each step is a commit of its own: ~~`boot_fold` ships `messages`~~ **done** and
+~~the history page and the send echo shape their rows~~ **done**, so `conversationFrom` only phrases
+and no wire row reaches the webview at all. Next: whoever reads `core::thread::Thread::page` replaces
+`room.messages` (`tazzina-serve`'s relay and the Tauri shell are the two places that would answer it),
+then `thread.ts`, `resync.ts`, `settings.ts` and `topics.ts` are deleted. Until that first step the
+shell still draws its own array — the rows on both sides are the same shape now, which is what makes
+the swap a substitution and not a rewrite.
 
 ## 9. Commands
 

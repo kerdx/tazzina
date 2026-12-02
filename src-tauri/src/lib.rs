@@ -180,8 +180,9 @@ async fn send(
     network: String,
     channel: String,
     body: String,
+    nick: Option<String>,
 ) -> Result<Value, String> {
-    tazzina_doors::send(&server, &token, &network, &channel, &body)
+    tazzina_doors::send(&server, &token, &network, &channel, &body, nick.as_deref())
         .await
         .map_err(|refusal| refusal.message)
 }
@@ -195,8 +196,9 @@ async fn notice(
     channel: String,
     target: String,
     body: String,
+    nick: Option<String>,
 ) -> Result<Value, String> {
-    tazzina_doors::notice(&server, &token, &network, &channel, &target, &body)
+    tazzina_doors::notice(&server, &token, &network, &channel, &target, &body, nick.as_deref())
         .await
         .map_err(|refusal| refusal.message)
 }
@@ -811,8 +813,9 @@ async fn history(
     after_time: Option<i64>,
     around_time: Option<i64>,
     limit: Option<u32>,
+    nick: Option<String>,
 ) -> Result<Value, String> {
-    tazzina_doors::history(&server, &token, &network, &channel, before, after, around, before_time, after_time, around_time, limit)
+    tazzina_doors::history(&server, &token, &network, &channel, before, after, around, before_time, after_time, around_time, limit, nick.as_deref())
         .await
         .map_err(|refusal| refusal.message)
 }

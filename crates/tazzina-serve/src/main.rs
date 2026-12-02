@@ -75,6 +75,9 @@ struct SendArgs {
     network: String,
     channel: String,
     body: String,
+    /// The session's own nick, because `own` on a row is a comparison with it and the
+    /// door shapes the echo where the room lives.
+    nick: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -91,6 +94,7 @@ struct NoticeArgs {
     channel: String,
     target: String,
     body: String,
+    nick: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -122,6 +126,7 @@ struct HistoryArgs {
     after_time: Option<i64>,
     around_time: Option<i64>,
     limit: Option<u32>,
+    nick: Option<String>,
 }
 
 /// `DELETE /auth/logout`: address and bearer, nothing else.
@@ -835,6 +840,7 @@ async fn send(Json(args): Json<SendArgs>) -> Result<Json<Value>, Failure> {
         &args.network,
         &args.channel,
         &args.body,
+        args.nick.as_deref(),
     )
     .await
     .map_err(Failure::from)?;
@@ -865,6 +871,7 @@ async fn notice(Json(args): Json<NoticeArgs>) -> Result<Json<Value>, Failure> {
         &args.channel,
         &args.target,
         &args.body,
+        args.nick.as_deref(),
     )
     .await
     .map_err(Failure::from)?;
@@ -896,6 +903,7 @@ async fn history(Json(args): Json<HistoryArgs>) -> Result<Json<Value>, Failure> 
         args.after_time,
         args.around_time,
         args.limit,
+        args.nick.as_deref(),
     )
     .await
     .map_err(Failure::from)?;

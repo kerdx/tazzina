@@ -10,7 +10,7 @@ import {
   optimisticRow,
   realId,
   settle,
-  threadPage,
+  mergePage,
   withUnread,
 } from './thread';
 import type { GrappaWindow, Message } from './types';
@@ -53,31 +53,21 @@ describe('ids', () => {
   });
 });
 
-describe('threadPage', () => {
-  const row = (id: number, body: string) => ({
-    id,
-    network: 'azzurra',
-    channel: '#tazzina',
-    server_time: 1795000000,
-    kind: 'privmsg',
-    sender: 'vjt',
-    body,
-  });
-
-  it('reverses the page: the server answers newest first, a thread reads oldest first', () => {
-    const page = threadPage([row(30, 'c'), row(29, 'b'), row(28, 'a')], 'azzurra/#tazzina', 'vjt');
-    expect(page.map((message) => message.body)).toEqual(['a', 'b', 'c']);
+describe('mergePage', () => {
+  it('keeps the order the door wrote: oldest first, no reversing here', () => {
+    const page = mergePage([said('28'), said('29'), said('30')], 'azzurra/#tazzina');
+    expect(page.map((message) => message.id)).toEqual(['28', '29', '30']);
   });
 
   it('drops a row the thread already holds, however the page was asked for', () => {
     const held = [said('30'), said('31')];
-    const page = threadPage(
-      [row(31, 'già vista'), row(30, 'già vista'), row(29, 'nuova')],
-      'azzurra/#tazzina',
-      'vjt',
-      held,
-    );
-    expect(page.map((message) => message.body)).toEqual(['nuova']);
+    const page = mergePage([said('29'), said('30'), said('31')], 'azzurra/#tazzina', held);
+    expect(page.map((message) => message.id)).toEqual(['29']);
+  });
+
+  it('does not let a row in one window hide the same id in another', () => {
+    const held = [said('30', 'azzurra/#altra')];
+    expect(mergePage([said('30')], 'azzurra/#tazzina', held)).toHaveLength(1);
   });
 });
 

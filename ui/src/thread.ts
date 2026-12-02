@@ -1,5 +1,3 @@
-import { rowMessage } from './boot';
-import type { WireRow } from './boot';
 import type { Me } from './api';
 import type { GrappaWindow, Message } from './types';
 import { severityOf } from './severity';
@@ -61,27 +59,21 @@ export function oldestId(messages: Message[], windowId: string): number | null {
 /**
  * One page from `GET …/messages`, in thread order.
  *
- * The server answers **newest first**; a thread reads oldest first, so the page
- * is reversed. Rows are dropped when their id is already in the thread: a
- * reconnect or a double click must not duplicate a line.
+ * The page arrives already shaped and already in the order a thread reads (`room::page` in
+ * Rust reverses the server's newest-first answer and drops the rows that are not rows).
+ * What is left is the one decision that needs the thread: a row whose id is already held is
+ * not a page — a reconnect or a double click must not duplicate a line.
  */
-export function threadPage(
-  rows: WireRow[],
+export function mergePage(
+  messages: Message[],
   windowId: string,
-  nick: string | null,
   held: Message[] = [],
 ): Message[] {
   const seen = new Set(held.filter((m) => m.windowId === windowId).map((m) => m.id));
   const page: Message[] = [];
-  for (const row of rows.slice().reverse()) {
-    const id = String(row.id);
-    if (seen.has(id)) continue;
-    // A row with nothing to say is not a row: `$server`'s scrollback is mostly
-    // bare `server_event`s, one per reconnect, and each would draw the server's
-    // host name and nothing else.
-    const message = rowMessage(row, windowId, nick);
-    if (message === null) continue;
-    seen.add(id);
+  for (const message of messages) {
+    if (seen.has(message.id)) continue;
+    seen.add(message.id);
     page.push(message);
   }
   return page;
@@ -156,12 +148,14 @@ export function markClosed(windows: GrappaWindow[], windowId: string): GrappaWin
  * Whether a page was the last one.
  *
  * The server answers with fewer rows than asked for when the scrollback runs
- * out — an empty array is the normal answer for the first channel ever, not an
+ * out — a count of zero is the normal answer for the first channel ever, not an
  * error. A client that keeps offering «carica i precedenti» after that keeps
  * asking a question it has already been answered.
  */
-export function pageExhausted(rows: unknown[], limit: number): boolean {
-  return rows.length < limit;
+export function pageExhausted(page: { count: number }, limit: number): boolean {
+  // The count is the page's, before the rows with nothing to draw were dropped: a page of
+  // fifty one-line notices is full even if two of them were not rows.
+  return page.count < limit;
 }
 
 /**

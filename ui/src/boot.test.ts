@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conversationFrom, rowMessage } from './boot';
+import { conversationFrom } from './boot';
 import { clockOf } from './displayPrefs';
 import type { BootAssembly } from './boot';
 
@@ -90,113 +90,6 @@ describe('conversationFrom', () => {
       nick: null,
       networks: [],
     });
-  });
-});
-
-describe('rowMessage', () => {
-  const bold = {
-    text: 'bold',
-    bold: true,
-    italic: false,
-    underline: false,
-    strikethrough: false,
-    monospace: false,
-    reverse: false,
-  };
-
-  const line = (over: Partial<Parameters<typeof rowMessage>[0]>) => ({
-    id: 1,
-    network: 'azzurra',
-    channel: '#tazzina',
-    server_time: 1795000000,
-    ...over,
-  });
-
-  it('draws the text a `server_event` carries, as a line and not a bubble', () => {
-    const message = rowMessage(
-      line({ id: 91, kind: 'server_event', sender: 'ruby.azzurra.chat', body: 'This is the default MOTD.' }),
-      'azzurra/$server',
-      'vjt',
-    );
-    expect(message?.body).toBe('This is the default MOTD.');
-    expect(message?.kind).toBe('system');
-    expect(message?.author).toBe('');
-  });
-
-  it('keeps a row whose kind it has never heard of, if it carries text', () => {
-    const message = rowMessage(
-      line({ kind: 'brand_new', sender: 'x', body: 'testo' }),
-      'azzurra/#tazzina',
-      'vjt',
-    );
-    expect(message?.kind).toBe('message');
-    expect(message?.body).toBe('testo');
-    expect(message?.wire).toBe('brand_new');
-  });
-
-  it('spells out the letters of a mode row, not just that modes changed', () => {
-    const mode = (meta?: Record<string, unknown>) =>
-      line({ kind: 'mode', sender: 'vjt', body: '', meta });
-    expect(rowMessage(mode({ modes: '+v', args: ['tazzina'] }), 'n/#c', 'vjt')?.body).toBe(
-      'vjt ha impostato +v tazzina',
-    );
-    expect(rowMessage(mode(), 'n/#c', 'vjt')?.body).toBe('vjt ha cambiato i mode');
-  });
-
-  it('carries the minimised codes the crate resolved, without parsing them again', () => {
-    const message = rowMessage(
-      line({
-        kind: 'privmsg',
-        sender: 'Sonic',
-        body: '\u0002bold\u0002',
-        plain: 'bold',
-        runs: [bold],
-      }),
-      'azzurra/#tazzina',
-      'vjt',
-    );
-    expect(message?.plain).toBe('bold');
-    expect(message?.runs).toEqual([bold]);
-  });
-
-  it('marks a notice, so the thread can draw it as a line and not a bubble', () => {
-    const message = rowMessage(
-      line({ kind: 'notice', sender: 'irc.example', body: 'Looking up your hostname' }),
-      'azzurra/#tazzina',
-      'tazzina',
-    );
-    expect(message?.kind).toBe('message');
-    expect(message?.wire).toBe('notice');
-  });
-
-  it('says nothing extra about a plain line, which is the common case', () => {
-    const message = rowMessage(
-      line({ kind: 'privmsg', sender: 'Sonic', body: 'buongiorno' }),
-      'azzurra/#tazzina',
-      'tazzina',
-    );
-    expect(message?.wire).toBeUndefined();
-  });
-
-  it('keeps the server’s own words apart from the sentence about them', () => {
-    // A phrased row carries `event` so a language switch can re-read it; the
-    // server's own words carry no sentence to re-read.
-    const motd = rowMessage(
-      line({ kind: 'server_event', sender: 'ruby', body: 'benvenuto' }),
-      'azzurra/$server',
-      'vjt',
-    );
-    expect(motd?.event).toBeUndefined();
-    const join = rowMessage(line({ kind: 'join', sender: 'Lucy', body: null }), 'n/#c', 'vjt');
-    expect(join?.event).toEqual({ kind: 'join', sender: 'Lucy', meta: {} });
-  });
-
-  it('drops a bare server_event, which carries the host name and nothing else', () => {
-    // Measured on a live grappa (`history '$server'`): one of these per reconnect.
-    expect(rowMessage(line({ kind: 'server_event', body: null }), 'n/$server', 'vjt')).toBeNull();
-    expect(rowMessage(line({ kind: 'server_event', body: '   ' }), 'n/$server', 'vjt')).toBeNull();
-    // And a row with no text whose kind the catalogue cannot phrase is the same silence.
-    expect(rowMessage(line({ kind: 'brand_new', body: null }), 'n/#c', 'vjt')).toBeNull();
   });
 });
 
