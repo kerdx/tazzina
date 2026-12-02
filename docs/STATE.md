@@ -1274,6 +1274,15 @@ conversation that no longer exists. `sendText` is the one place that touches bot
 line is local, the server's echo is not, so the reply settles the room's rows and forgets the local
 one — and a `202` (no row) leaves the local line where it is, which is what the reader typed.
 
+**The decrypted line is the third species, and it is local too.** `landE2e` used to append its row to
+`room.messages` with an id of `e2e-<peer>-<msgid>`; it goes to `local` now, for the reason cicchetto's
+`lib/e2e/chatStore.ts` writes its own chats to a device-local, sealed store: grappa holds the
+ciphertext, and a message "once decrypted and acknowledged exists nowhere else". A page that came
+back from `room_page` would carry the cipher, not the plaintext. What is still open, and is not this
+commit: the archive's **ciphertext row** is in the page, and only a `msgid` that the fold does not yet
+ship can pair the two — until it does, an encrypted channel shows the sealed row under the decrypted
+line instead of instead of it.
+
 `room_page` (a Tauri command and a `/dev/room_page` route) answers a full page from the session when
 it holds one and asks the archive — then **keeps** what came back, through `Live::keep`, where the
 ceiling counts it — when it does not. A short page is the signal, so the cache running out is an

@@ -886,6 +886,7 @@ export function App() {
       kind: 'message',
     };
     setRoom((current) => ({
+      ...current,
       windows: current.windows.some((window) => window.id === id)
         ? current.windows.map((window) =>
             window.id === id ? { ...window, e2e: true } : window,
@@ -898,10 +899,13 @@ export function App() {
               ...(networkId === undefined ? {} : { networkId }),
             },
           ],
-      messages: current.messages.some((message) => message.id === row.id)
-        ? current.messages
-        : [...current.messages, row],
     }));
+    // A decrypted line is not the archive's: grappa keeps the ciphertext, and the
+    // plaintext exists on this device only. So it is a local row like a card, and a
+    // page that replaced the room's rows would take it with it.
+    setLocal((current) =>
+      current.some((held) => held.id === row.id) ? current : [...current, row],
+    );
   }, []);
 
   useEffect(() => {
