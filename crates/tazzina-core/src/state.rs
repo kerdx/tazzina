@@ -1501,6 +1501,26 @@ pub fn row_to_message(row: &Value, window_id: &str, own_nick: Option<&str>) -> M
         event: None,
     };
 
+    // An encrypted line is a CTCP `E2E` frame in the body: grappa keeps the cipher, and the
+    // plaintext exists on the sending device only. The row ships as **sealed** — the msgid
+    // is its identity, and it is what pairs it with a decrypted line the engine hands over
+    // (`tazzina_doors::e2e_lines`) — and the body is not drawn: it is a frame, not a sentence.
+    if let Some(frame) = crate::e2e::parse_frame(body) {
+        return Message {
+            event: Some(MessageEvent {
+                kind: "e2e_sealed".into(),
+                sender: sender.to_string(),
+                meta: Some(serde_json::json!({
+                    "msgid": frame.msgid,
+                    "verb": frame.verb,
+                    "index": frame.index,
+                    "total": frame.total,
+                })),
+            }),
+            wire: (!kind.is_empty()).then(|| kind.to_string()),
+            ..base
+        };
+    }
     // `server_event` is where the server files its own words: there is no sentence to
     // compose, the text *is* the row.
     if kind == "server_event" && !body.trim().is_empty() {

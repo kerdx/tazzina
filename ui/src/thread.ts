@@ -159,6 +159,29 @@ export function pageExhausted(page: { count: number }, limit: number): boolean {
 }
 
 /**
+ * The archive's rows without the sealed twins of lines this device decrypted.
+ *
+ * An encrypted message exists twice: grappa keeps the cipher (a row whose event is
+ * `e2e_sealed` and whose `meta.msgid` is its identity) and this device keeps the plaintext
+ * (a local row carrying the same msgid). Drawing both shows the same message twice, once
+ * unreadable — so the sealed one goes, and only when its twin is here. A sealed row with no
+ * twin stays: it is a message this device cannot open, which is a fact and not a gap.
+ */
+export function withoutSealedTwins(server: Message[], own: Message[]): Message[] {
+  const decrypted = new Set(
+    own.flatMap((row) => {
+      const msgid = row.event?.meta?.['msgid'];
+      return row.event?.kind === 'e2e_plain' && typeof msgid === 'string' ? [msgid] : [];
+    }),
+  );
+  if (decrypted.size === 0) return server;
+  return server.filter((row) => {
+    const msgid = row.event?.meta?.['msgid'];
+    return !(row.event?.kind === 'e2e_sealed' && typeof msgid === 'string' && decrypted.has(msgid));
+  });
+}
+
+/**
  * Append a row unless the thread already holds that id.
  *
  * Two roads lead to the same line: the REST echo (`201` answers with the row it

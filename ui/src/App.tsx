@@ -77,6 +77,7 @@ import {
   pageExhausted,
   settle,
   mergePage,
+  withoutSealedTwins,
   withUnread,
 } from './thread';
 import type { Connection } from './socket';
@@ -894,6 +895,10 @@ export function App() {
       at: Date.now(),
       body: line.body,
       kind: 'message',
+      // The msgid is what pairs this line with the archive's sealed row: the cipher is
+      // what grappa holds, the plaintext is what this device holds, and only the msgid
+      // is on both sides.
+      event: { kind: 'e2e_plain', sender: line.peer, meta: { msgid: line.msgid } },
     };
     setRoom((current) => ({
       ...current,
@@ -1407,7 +1412,10 @@ export function App() {
    * Merging here and not at each call site is the point of keeping them apart — one
    * place knows the order, and it is the one that also knows the two lists.
    */
-  const threadRows = useMemo(() => [...room.messages, ...local], [room.messages, local]);
+  const threadRows = useMemo(
+    () => [...withoutSealedTwins(room.messages, local), ...local],
+    [room.messages, local],
+  );
 
   const say = useCallback(
     (window: GrappaWindow, body: string) => {

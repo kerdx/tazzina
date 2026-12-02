@@ -11,6 +11,7 @@ import {
   realId,
   settle,
   mergePage,
+  withoutSealedTwins,
   withUnread,
 } from './thread';
 import type { GrappaWindow, Message } from './types';
@@ -68,6 +69,38 @@ describe('mergePage', () => {
   it('does not let a row in one window hide the same id in another', () => {
     const held = [said('30', 'azzurra/#altra')];
     expect(mergePage([said('30')], 'azzurra/#tazzina', held)).toHaveLength(1);
+  });
+});
+
+describe('withoutSealedTwins', () => {
+  const sealed = (id: string, msgid: string): Message => ({
+    id,
+    windowId: 'azzurra/#cifrata',
+    author: '',
+    time: '',
+    body: '',
+    kind: 'system',
+    event: { kind: 'e2e_sealed', sender: 'pippo', meta: { msgid } },
+  });
+  const plain = (msgid: string): Message => ({
+    id: `e2e-pippo-${msgid}`,
+    windowId: 'azzurra/#cifrata',
+    author: 'pippo',
+    time: '13:25',
+    body: 'ciao',
+    kind: 'message',
+    event: { kind: 'e2e_plain', sender: 'pippo', meta: { msgid } },
+  });
+
+  it('draws the plaintext instead of the cipher it was made from', () => {
+    const page = withoutSealedTwins([sealed('41', 'abc'), sealed('42', 'def')], [plain('abc')]);
+    expect(page.map((row) => row.id)).toEqual(['42']);
+  });
+
+  it('keeps a sealed row this device could not open, which is a fact and not a gap', () => {
+    expect(withoutSealedTwins([sealed('41', 'abc')], [])).toHaveLength(1);
+    // And a local row that is not a decrypted line pairs with nothing.
+    expect(withoutSealedTwins([sealed('41', 'abc')], [said('7')])).toHaveLength(1);
   });
 });
 

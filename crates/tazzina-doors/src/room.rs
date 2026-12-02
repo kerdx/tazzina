@@ -156,6 +156,23 @@ mod tests {
     }
 
     #[test]
+    fn an_encrypted_line_is_sealed_and_carries_the_msgid_that_pairs_it() {
+        // The body of an encrypted row is the CTCP frame, not a sentence: drawn as text it
+        // would put base64 in the channel. What travels instead is the msgid, which is what
+        // the decrypted line (`landE2e`) is keyed by.
+        let rows = vec![row(
+            11,
+            json!({ "kind": "privmsg", "sender": "pippo", "body": "\u{1}E2E MSG abc123 1/1 pippo vjt c2VncmV0bw==\u{1}" }),
+        )];
+        let page = page(Some("vjt"), "azzurra/#cifrata", &rows);
+        let message = &page["messages"][0];
+        assert_eq!(message["body"], json!(""));
+        assert_eq!(message["event"]["kind"], json!("e2e_sealed"));
+        assert_eq!(message["event"]["meta"]["msgid"], json!("abc123"));
+        assert_eq!(message["wire"], json!("privmsg"));
+    }
+
+    #[test]
     fn the_echo_of_a_send_is_one_row_or_nothing() {
         let said = echo(
             Some("vjt"),

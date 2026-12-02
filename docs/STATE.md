@@ -1274,14 +1274,22 @@ conversation that no longer exists. `sendText` is the one place that touches bot
 line is local, the server's echo is not, so the reply settles the room's rows and forgets the local
 one — and a `202` (no row) leaves the local line where it is, which is what the reader typed.
 
+**The sealed row and its twin, paired by `msgid` (done).** An encrypted line reaches the archive
+as a CTCP frame in the body — `\x01E2E <VERB> <msgid> <i>/<n> <from> <to> <chunk>\x01`, measured in
+`core::e2e`'s own grammar — so `state::row_to_message` now reads it (`e2e::parse_frame`) and ships the
+row **sealed**: empty body, `event.kind = "e2e_sealed"`, and `meta.msgid` plus the frame's verb and
+counters. The plaintext arrives from the engine as a local row carrying `event.kind = "e2e_plain"` and
+the same `meta.msgid`, and `thread.ts::withoutSealedTwins` drops the sealed row **only when its twin is
+here**: a sealed row with no twin stays on screen as «messaggio cifrato», because a message this device
+cannot open is a fact, while the same message drawn twice is a bug.
+
 **The decrypted line is the third species, and it is local too.** `landE2e` used to append its row to
 `room.messages` with an id of `e2e-<peer>-<msgid>`; it goes to `local` now, for the reason cicchetto's
 `lib/e2e/chatStore.ts` writes its own chats to a device-local, sealed store: grappa holds the
 ciphertext, and a message "once decrypted and acknowledged exists nowhere else". A page that came
-back from `room_page` would carry the cipher, not the plaintext. What is still open, and is not this
-commit: the archive's **ciphertext row** is in the page, and only a `msgid` that the fold does not yet
-ship can pair the two — until it does, an encrypted channel shows the sealed row under the decrypted
-line instead of instead of it.
+back from `room_page` would carry the cipher, not the plaintext. The pairing — the archive's sealed row against the decrypted
+line — is the paragraph above: `meta.msgid` on both sides, and the sealed one hidden when its twin is
+here.
 
 `room_page` (a Tauri command and a `/dev/room_page` route) answers a full page from the session when
 it holds one and asks the archive — then **keeps** what came back, through `Live::keep`, where the

@@ -158,6 +158,11 @@ export function phrase(event: MessageEvent | undefined, windowName = ''): string
       const why = reasonLine(text(meta, 'reason'));
       return why === null ? t('recover.failedPlain') : t('recover.failed', { reason: why });
     }
+    case 'e2e_sealed':
+      // The archive keeps the cipher of an encrypted line: the plaintext exists on the
+      // device that sent it, and it arrives as its own local row. This is what is said
+      // while the two are apart — and it is hidden the moment they are paired.
+      return t('rows.e2eSealed');
     default:
       // A row from history and a row from the socket are the same row, so the two
       // catalogues are one call: what `systemLine` knows (`join`, `kick`, `who`, the
