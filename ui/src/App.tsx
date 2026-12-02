@@ -259,8 +259,6 @@ export function App() {
    * open — an unknown protocol is not an old one (`protocol.ts`).
    */
   const [protocol, setProtocol] = useState<number | null>(null);
-  /** Windows whose first page of scrollback has been asked for already. */
-  const historyAsked = useRef(new Set<string>());
   /** Routes whose avatar has been asked for already, so a rerender asks once. */
   const avatarAsked = useRef(new Set<string>());
   /** The socket the composer writes verbs to; null between sessions. */
@@ -747,8 +745,20 @@ export function App() {
         if (topics.current === null) topics.current = parseBook(storage.getItem(TOPIC_KEY));
         setRoom((current) => {
           const merged = mergeBoot(current, fresh);
+          // The room holds the rows of the window being read, and `/boot` answers
+          // every window's: the rest are a page nobody asked for, and a page is
+          // asked for when that window is opened.
+          const at = reading.current?.id;
+          const messages =
+            at === undefined
+              ? merged.messages
+              : merged.messages.filter((row) => row.windowId === at);
           const windows = withUnread(merged.windows, state);
-          return { ...merged, windows: withKnownTopics(windows, base, topics.current ?? {}) };
+          return {
+            ...merged,
+            messages,
+            windows: withKnownTopics(windows, base, topics.current ?? {}),
+          };
         });
         rememberTopics(base, fresh.windows);
         setBadge(state.badge_count ?? 0);
@@ -1611,13 +1621,12 @@ export function App() {
         setBadge((count) => Math.max(0, count - window.unread));
         writeCursor(window, newestId(latest.current.messages, window.id));
       }
-      // A window the query list drew has no row in the room yet, and `/boot`
-      // does not carry them: the newest page is the only thing that can fill
-      // the thread. Asked once per window, on the same request the scrollback
-      // uses — never a page per window at boot.
-      if (historyAsked.current.has(window.id) || noOlder[window.id]) return;
+      // The thread of the window being read *is* the room's rows: one page, asked
+      // when the window is opened and never at boot — `room_page` answers from the
+      // session when it still holds that page and from the archive when it does not,
+      // so opening a window back is a request the cache usually spares. Clicking the
+      // window already open changes nothing, which is what the first test says.
       if (latest.current.messages.some((message) => message.windowId === window.id)) return;
-      historyAsked.current.add(window.id);
       void roomPage(
         stage.identity.server,
         stage.token,
@@ -1630,21 +1639,17 @@ export function App() {
       )
         .then((page) => {
           if (pageExhausted(page, 50)) setNoOlder((current) => ({ ...current, [window.id]: true }));
-          setRoom((current) => ({
-            ...current,
-            messages: [
-              ...current.messages,
-              ...mergePage(page.messages, window.id, current.messages),
-            ],
-          }));
+          // Replaced, not merged: the room is one window's page, and the rows of the
+          // window the reader just left are a page nobody is looking at.
+          setRoom((current) => ({ ...current, messages: page.messages }));
           readTotal(window);
         })
         .catch(() => {
-          // The question stays open: the reader can ask again from the button.
-          historyAsked.current.delete(window.id);
+          // The thread keeps what it has: a page nobody could read is not a line to
+          // invent, and the next open asks again.
         });
     },
-    [loadMembers, noOlder, readTotal, stage, writeCursor],
+    [loadMembers, readTotal, stage, writeCursor],
   );
   // Every row that arrives in the window being read moves its cursor: a window
   // opened empty gets its write when history lands, and a channel that keeps
@@ -1965,11 +1970,10 @@ export function App() {
             // later has the same id, and a card about the visit before would be a
             // row about a conversation that no longer exists.
             setLocal((current) => current.filter((row) => row.windowId !== window.id));
-            // The three caches keyed by window id go with the window: a channel
-            // joined again later has the same id, and «niente più righe vecchie»
-            // or a cursor left over from this visit would be a lie about a window
-            // that is not the one you came back to.
-            historyAsked.current.delete(window.id);
+            // The caches keyed by window id go with the window: a channel joined
+            // again later has the same id, and «niente più righe vecchie», a cursor
+            // left over from this visit or a card about the visit before would be a
+            // lie about a window that is not the one you came back to.
             cursors.current.delete(window.id);
             setNoOlder((current) => {
               if (!(window.id in current)) return current;

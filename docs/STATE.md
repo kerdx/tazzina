@@ -1290,6 +1290,22 @@ ordinary answer and not a miss. Two facts are the reason this is a door and not 
 shell: the anchor is a row the reader draws (an id the session minted from the server), and the
 ceiling must apply to what a page brings exactly as it applies to what the socket did.
 
+**The swap, and the shape it leaves (done).** `room.messages` is no longer the room grown row by row: it
+is **the page of the window being read**, and only that. `App`'s `onRead` — which `Chat` already calls on
+every change of the active window — asks `room_page` for it, and the answer **replaces** what the room
+held: the rows of the window the reader just left are a page nobody is looking at, and holding them was
+the whole cost the migration set out to remove. Clicking the window already open changes nothing, which
+is what makes the guard one `some(...)` and not a set of ids asked for. Two consequences worth naming:
+`/boot` still seeds every window's first page — that is what makes the first paint instant — and the
+first `onRead` narrows it to one; and the re-`/boot` of a socket that came back (`resync.ts`'s
+`mergeBoot`) merges every window's rows and is then filtered to the reading one, because a merge that
+brought back the dead pages would undo the swap on every reconnect.
+
+What is left in the shell is then one array of one window, plus `local` (the client's own rows, which no
+page can bring back) joined to it at render. `historyAsked` — the set that remembered which windows had
+had their first page asked for — is gone: the room's own rows are the answer now, so the guard is
+whether they are the ones being drawn.
+
 ## 9. Commands
 
 ```sh
