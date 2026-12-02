@@ -1221,13 +1221,26 @@ answering the ids the ceiling let go, because the shell can only forget a row th
 `Live::seed` hands `/boot`'s rows in as bare rows (window, id, author, instant): the words come with
 the flip, not before.
 
-The order, then, and each step is a commit of its own: ~~`boot_fold` ships `messages`~~ **done** and
+The order, then, and each step is a commit of its own: ~~`boot_fold` ships `messages`~~ **done**,
 ~~the history page and the send echo shape their rows~~ **done**, so `conversationFrom` only phrases
-and no wire row reaches the webview at all. Next: whoever reads `core::thread::Thread::page` replaces
-`room.messages` (`tazzina-serve`'s relay and the Tauri shell are the two places that would answer it),
-then `thread.ts`, `resync.ts`, `settings.ts` and `topics.ts` are deleted. Until that first step the
-shell still draws its own array — the rows on both sides are the same shape now, which is what makes
-the swap a substitution and not a rewrite.
+and no wire row reaches the webview at all; and ~~the room is reachable from a command~~ **done**
+(`room_page`). Next: `room.messages` becomes a page read from that door instead of an array the shell
+grows, then `thread.ts`, `resync.ts`, `settings.ts` and `topics.ts` are deleted.
+
+**The room is shared, and that is the plumbing the flip needed.** The relay is the only place a frame
+is read, so it is the only place that *has* the rows — and until now it owned them privately, which
+made "give me the page before this row" unanswerable from anywhere else. Both shells now build the
+session's `Live` inside a `Mutex` and publish it: `src-tauri`'s `Rooms` state and `tazzina-serve`'s
+registry keyed by login (with a `Drop` guard that removes the entry only if it is still its own, since
+a reconnect registers a new room before the old task ends). The lock is held for one fold, or one
+page, and never across an await.
+
+`room_page` (a Tauri command and a `/dev/room_page` route) answers a full page from the session when
+it holds one and asks the archive — then **keeps** what came back, through `Live::keep`, where the
+ceiling counts it — when it does not. A short page is the signal, so the cache running out is an
+ordinary answer and not a miss. Two facts are the reason this is a door and not a cache layer in the
+shell: the anchor is a row the reader draws (an id the session minted from the server), and the
+ceiling must apply to what a page brings exactly as it applies to what the socket did.
 
 ## 9. Commands
 

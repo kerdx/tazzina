@@ -72,6 +72,41 @@ impl Live {
         self.thread.seed(rows);
     }
 
+    /// The rows this session holds, which is what a page is asked for.
+    ///
+    /// Read-only on purpose: a row lands through a frame, and a page the archive answers
+    /// comes back in through [`Live::keep`], so there is one door into the room.
+    pub fn thread(&self) -> &crate::thread::Thread {
+        &self.thread
+    }
+
+    /// Rows a page brought, kept where the ceiling counts them.
+    ///
+    /// Older rows go in front (`Thread::prepend`), which is the order a thread reads: the
+    /// archive answers the page *before* an anchor, and that page is older than what the
+    /// session already had.
+    pub fn keep(&mut self, rows: Vec<crate::window::Message>) {
+        self.thread.prepend(rows);
+        // The ceiling applies to what a page brought like it applies to what the socket
+        // did: a reader paging back through a long scrollback must not fill the process.
+        self.thread.trim();
+    }
+
+    /// The newest row of a window this session holds, for a caller that has no anchor.
+    pub fn newest_of(&self, window: &str) -> Option<crate::window::Message> {
+        self.thread.rows_of(window).pop()
+    }
+
+    /// The rows to draw for a window: the newest page, or the page before `before`.
+    pub fn page_of(
+        &self,
+        window: &str,
+        before: Option<&str>,
+        limit: usize,
+    ) -> Vec<crate::window::Message> {
+        self.thread.page(window, before, limit)
+    }
+
     /// The windows to draw. Never handed out mutably: every change goes through a frame.
     pub fn windows(&self) -> &[Window] {
         &self.windows
@@ -249,6 +284,59 @@ pub fn windows_of(boot: &crate::wire::Boot) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_the_archive_answered_goes_in_front_and_is_asked_for_as_it_is() {
+        let mut live = Live::new("tazzina");
+        let said = |id: &str, body: &str| crate::window::Message {
+            body: body.to_string(),
+            ..crate::window::Message::bare("azzurra/#tazzina", id)
+        };
+        live.keep(vec![said("10", "dieci"), said("11", "undici")]);
+
+        // The archive answers the page *before* the anchor, so it lands in front: a thread
+        // reads oldest first, and the rows it brought are older than what was here.
+        assert_eq!(
+            live.page_of("azzurra/#tazzina", None, 10)
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["10", "11"]
+        );
+        live.keep(vec![said("8", "otto"), said("9", "nove")]);
+        assert_eq!(
+            live.page_of("azzurra/#tazzina", None, 10)
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["8", "9", "10", "11"]
+        );
+        // An anchor is a row the reader draws: the page stops before it.
+        assert_eq!(
+            live.page_of("azzurra/#tazzina", Some("10"), 10)
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["8", "9"]
+        );
+        // And the newest row is what a caller with no anchor pages from.
+        assert_eq!(
+            live.newest_of("azzurra/#tazzina").map(|row| row.id),
+            Some("11".to_string())
+        );
+    }
+
+    #[test]
+    fn a_page_cannot_fill_the_room_past_the_ceiling() {
+        let mut live = Live::new("tazzina");
+        let said = |id: usize| crate::window::Message::bare("azzurra/#tazzina", id.to_string());
+        // A reader who pages back for a day: the ceiling is still the room's, and it holds
+        // for what the archive brought exactly as it holds for what the socket did.
+        for start in (0..crate::thread::LIMIT * 2).step_by(100) {
+            live.keep((start..start + 100).map(said).collect());
+        }
+        assert_eq!(live.thread().len_of("azzurra/#tazzina"), crate::thread::LIMIT);
+    }
 
     #[test]
     fn what_boot_draws_is_what_a_connection_subscribes() {

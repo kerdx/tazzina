@@ -820,6 +820,70 @@ async fn history(
         .map_err(|refusal| refusal.message)
 }
 
+/// A page of one window, from the session's own rows when it still holds them.
+///
+/// The archive is the truth and the room is a cache of it: a reader paging back asks for the
+/// rows **before** an anchor, and the answer comes from memory while the session has them,
+/// and is fetched — then kept — when it does not. `count` is the page's, so the caller can
+/// tell a full page from the end of the scrollback.
+#[tauri::command(rename_all = "snake_case")]
+#[allow(clippy::too_many_arguments)]
+async fn room_page(
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    before: Option<String>,
+    limit: Option<u32>,
+    nick: Option<String>,
+    rooms: State<'_, Rooms>,
+) -> Result<Value, String> {
+    let window = format!("{network}/{channel}");
+    let limit = limit.unwrap_or(50).max(1) as usize;
+
+    if let Some(room) = rooms.current() {
+        let held = {
+            let live = room.lock().expect("the room lock was poisoned");
+            live.page_of(&window, before.as_deref(), limit)
+        };
+        // A full page means the session had it; a short one means the cache ran out and
+        // the archive has to be asked, even if a few rows came back.
+        if held.len() == limit {
+            return Ok(json!({ "messages": held, "count": held.len() }));
+        }
+    }
+
+    let anchor = before.as_deref().and_then(|id| id.parse::<i64>().ok());
+    let answer = tazzina_doors::history(
+        &server,
+        &token,
+        &network,
+        &channel,
+        anchor,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(limit as u32),
+        nick.as_deref(),
+    )
+    .await
+    .map_err(|refusal| refusal.message)?;
+
+    // Kept where the ceiling counts it: a reader paging back through a long scrollback
+    // must not grow the process, and the next page from the same window is then free.
+    if let Ok(messages) = serde_json::from_value::<Vec<tazzina_core::window::Message>>(
+        answer["messages"].clone(),
+    ) {
+        if let Some(room) = rooms.current() {
+            let mut live = room.lock().expect("the room lock was poisoned");
+            live.keep(messages);
+        }
+    }
+    Ok(answer)
+}
+
 /// `DELETE /auth/logout` — revoke the session and close the socket.
 ///
 /// 204 with no body, so the command answers `{ok: true}` of its own making
@@ -929,6 +993,27 @@ fn tray_labels(locale: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// The session's rows, shared between the socket task and the commands.
+///
+/// The relay owns the socket, so it is the only place a frame is read — and the rows a
+/// reader scrolls back to are a question about *those* rows. One lock, held for the length
+/// of one fold and no longer: nothing awaits while it is held, and a command that needs the
+/// room takes the `Arc` and lets it go.
+#[derive(Clone, Default)]
+struct Rooms(Arc<Mutex<Option<Arc<Mutex<tazzina_core::live::Live>>>>>);
+
+impl Rooms {
+    /// The session's room, when a socket is open. Cloned out so the caller holds no lock
+    /// while it awaits.
+    fn current(&self) -> Option<Arc<Mutex<tazzina_core::live::Live>>> {
+        self.0
+            .lock()
+            .expect("the room lock was poisoned")
+            .as_ref()
+            .cloned()
+    }
+}
+
 /// The tray's own rows, kept so `set_locale` can re-spell them.
 #[derive(Default)]
 struct TrayRows(Mutex<Option<(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)>>);
@@ -943,6 +1028,7 @@ async fn socket_start(
     user: String,
     on_line: Channel<String>,
     live: State<'_, Live>,
+    rooms: State<'_, Rooms>,
 ) -> Result<(), String> {
     let rest = client(&server)?.with_token(token.clone());
     let boot = rest.boot().await.map_err(|error| error.detail())?;
@@ -966,6 +1052,11 @@ async fn socket_start(
         connected: Arc::clone(&connected),
     });
 
+    // The room is this session's, and the supervisor writes into it: a page the reader
+    // scrolls back to is answered from here when the rows are still held.
+    let room = Arc::new(Mutex::new(tazzina_core::live::Live::new(&user)));
+    *rooms.0.lock().expect("the room lock was poisoned") = Some(Arc::clone(&room));
+
     // The task owns the socket: a command pushes into `rx`, the socket's frames
     // come out of `frames`, and neither side blocks the other.
     tauri::async_runtime::spawn(supervise(
@@ -977,6 +1068,7 @@ async fn socket_start(
         connected,
         rx,
         on_line,
+        room,
     ));
     Ok(())
 }
@@ -1062,23 +1154,28 @@ async fn relay(
     mut frames: ws::Stream,
     commands: &mut mpsc::Receiver<Outgoing>,
     on_line: &Channel<String>,
+    room: &Arc<Mutex<tazzina_core::live::Live>>,
 ) -> Ended {
     let mut next_ref = 1usize;
     // What is drawn, and what the relay must therefore subscribe: the join list comes
     // from `core::live`, so the desktop shell and the dev relay cannot drift apart on
-    // which windows a connection needs.
-    let mut live = tazzina_core::live::Live::new(user);
-    live.set_networks(
-        boot.networks
-            .iter()
-            .map(|network| (network.id, network.slug.clone()))
-            .collect(),
-    );
-    // The ceiling counts the thread the reader has, and its first page came from
-    // `/boot`: a cap computed on the socket's rows alone would forget a row the shell
-    // is drawing.
-    live.seed(boot);
-    let joins = live.hello(&tazzina_core::live::windows_of(boot));
+    // which windows a connection needs. The room is shared, so the lock is taken here and
+    // let go before the first await.
+    let joins = {
+        let mut live = room.lock().expect("the room lock was poisoned");
+        live.set_networks(
+            boot.networks
+                .iter()
+                .map(|network| (network.id, network.slug.clone()))
+                .collect(),
+        );
+        // The ceiling counts the thread the reader has, and its first page came from
+        // `/boot`: a cap computed on the socket's rows alone would forget a row the shell
+        // is drawing.
+        live.seed(boot);
+        live.hello(&tazzina_core::live::windows_of(boot))
+    };
+    let _ = user;
     for topic in joins {
         if ws::send(
             &mut upstream,
@@ -1106,7 +1203,10 @@ async fn relay(
             }
             frame = ws::next_frame(&mut frames) => {
                 let Some(Ok(frame)) = frame else { return Ended::Socket };
-                let mut lines = folded_lines(&mut live, frame);
+                let mut lines = {
+                    let mut live = room.lock().expect("the room lock was poisoned");
+                    folded_lines(&mut live, frame)
+                };
                 // One crossing per wakeup, not one per frame: a replay can
                 // hold hundreds of rows that all arrived while the reader was
                 // not looking, and each of them used to cost the webview a
@@ -1115,7 +1215,10 @@ async fn relay(
                 // a lone row still travels alone and nothing gains latency.
                 while lines.len() < BATCH_LIMIT {
                     match tokio::time::timeout(Duration::ZERO, ws::next_frame(&mut frames)).await {
-                        Ok(Some(Ok(frame))) => lines.extend(folded_lines(&mut live, frame)),
+                        Ok(Some(Ok(frame))) => {
+                            let mut live = room.lock().expect("the room lock was poisoned");
+                            lines.extend(folded_lines(&mut live, frame));
+                        }
                         Ok(_) => {
                             // The socket ended or broke with lines unsent: say
                             // them, then end the run as the lone frame did.
@@ -1142,8 +1245,11 @@ async fn relay(
                     Outgoing::Open { network, window } => {
                         // The session decides whether this topic is new at all: asking
                         // twice is a join the server counts and a replay it sends again.
-                        live.subscribe(&network, &window);
-                        let owed = live.drain_topics();
+                        let owed = {
+                            let mut live = room.lock().expect("the room lock was poisoned");
+                            live.subscribe(&network, &window);
+                            live.drain_topics()
+                        };
                         let mut sent = None;
                         for topic in owed {
                             let reference = next_ref.to_string();
@@ -1218,6 +1324,7 @@ async fn supervise(
     connected: Arc<AtomicBool>,
     mut commands: mpsc::Receiver<Outgoing>,
     on_line: Channel<String>,
+    room: Arc<Mutex<tazzina_core::live::Live>>,
 ) {
     let mut socket = Some(first);
     let mut attempt = 0u32;
@@ -1232,7 +1339,16 @@ async fn supervise(
             }
             opened = true;
             connected.store(true, Ordering::Relaxed);
-            let ended = relay(&user, &boot, upstream, frames, &mut commands, &on_line).await;
+            let ended = relay(
+                &user,
+                &boot,
+                upstream,
+                frames,
+                &mut commands,
+                &on_line,
+                &room,
+            )
+            .await;
             connected.store(false, Ordering::Relaxed);
             // The webview's `send` must not pretend a verb was sent while the
             // ladder sleeps: this is the mirror of the browser socket's
@@ -1525,6 +1641,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .manage(Live::default())
+        .manage(Rooms::default())
         .manage(TrayRows::default())
         .setup(|app| {
             // The tray is the difference between a window and an app: closing it
@@ -1602,6 +1719,7 @@ pub fn run() {
             featured,
             me,
             history,
+            room_page,
             message_count,
             peer_avatar,
             logout,
@@ -1706,7 +1824,7 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 65, "the handler list changed size");
+        assert_eq!(commands.len(), 66, "the handler list changed size");
     }
 
     /// The other side of the same gate as `links.ts`: a message is somebody

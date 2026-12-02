@@ -1349,6 +1349,35 @@ export const history = (
   });
 
 /**
+ * A page of one window, from the session's own rows when the shell still holds them.
+ *
+ * The archive is the truth and the room is a cache of it: a full page comes back from
+ * memory, a short one is fetched and kept. `before` is the row the page stops *before* — the
+ * one the reader is looking at. `count` is the page's, so a full page reads differently from
+ * the end of the scrollback.
+ */
+export const roomPage = (
+  server: string,
+  token: string,
+  user: string,
+  network: string,
+  channel: string,
+  before: string | null,
+  limit: number,
+  nick: string | null,
+) =>
+  call<{ messages: Message[]; count: number }>('room_page', {
+    server,
+    token,
+    user,
+    network,
+    channel,
+    before,
+    limit,
+    nick,
+  });
+
+/**
  * `GET …/messages/count` — how many rows sit **after** an id (§5e).
  *
  * `count` is the raw number of rows a `?after=` page would return, own rows and

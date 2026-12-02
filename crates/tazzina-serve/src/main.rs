@@ -11,7 +11,9 @@
 //!
 //! Loopback only: this is not a proxy to ship.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::path::PathBuf;
 
 use anyhow::Result;
@@ -66,6 +68,61 @@ struct LoginArgs {
 struct BootArgs {
     server: String,
     token: String,
+}
+
+/// The rooms the relays keep, one per login.
+///
+/// The browser shell asks for a page the same way the desktop one does, and the relay is
+/// the only place a frame is read — so this is where the rows live. A lock is held for the
+/// length of one fold or one page and never across an await.
+fn rooms() -> &'static Mutex<HashMap<String, Arc<Mutex<tazzina_core::live::Live>>>> {
+    static ROOMS: OnceLock<Mutex<HashMap<String, Arc<Mutex<tazzina_core::live::Live>>>>> =
+        OnceLock::new();
+    ROOMS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// The room of one login, cloned out so the caller holds the registry lock for an instant.
+fn room_of(user: &str) -> Option<Arc<Mutex<tazzina_core::live::Live>>> {
+    rooms()
+        .lock()
+        .expect("the room registry was poisoned")
+        .get(user)
+        .cloned()
+}
+
+/// A room taken out of the registry when the relay that owns it ends.
+///
+/// A login whose socket is closed has no rows any more; a page asked for afterwards must ask
+/// the archive and not a room nobody is writing to. The guard removes the entry only if it
+/// is still *its* entry, because a reconnect registers a new room under the same login before
+/// the old relay's task finishes.
+struct Registered(Arc<Mutex<tazzina_core::live::Live>>, String);
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        let mut kept = rooms().lock().expect("the room registry was poisoned");
+        let mine = kept
+            .get(&self.1)
+            .is_some_and(|room| Arc::ptr_eq(room, &self.0));
+        if mine {
+            kept.remove(&self.1);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RoomPageArgs {
+    server: String,
+    token: String,
+    network: String,
+    channel: String,
+    /// The login the room belongs to: the registry is keyed by it, because a dev shell can
+    /// hold two sessions at once and their rows are not the same rows.
+    user: String,
+    /// The row the page stops *before*: the anchor the reader is looking at.
+    before: Option<String>,
+    limit: Option<u32>,
+    nick: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -629,6 +686,7 @@ async fn main() -> Result<()> {
         .route("/dev/archive_purge", post(archive_purge))
         .route("/dev/me", post(me))
         .route("/dev/history", post(history))
+        .route("/dev/room_page", post(room_page))
         .route("/dev/logout", post(logout))
         .route("/dev/peer_avatar", post(peer_avatar))
         .route("/dev/message_count", post(message_count))
@@ -907,6 +965,54 @@ async fn history(Json(args): Json<HistoryArgs>) -> Result<Json<Value>, Failure> 
     )
     .await
     .map_err(Failure::from)?;
+    Ok(Json(answer))
+}
+
+/// A page of a window, from the relay's own rows when it still holds them.
+///
+/// The same door as the desktop shell's: the archive is the truth and the room is a cache of
+/// it, so a full page comes from memory and a short one is fetched — then kept, where the
+/// ceiling counts it.
+async fn room_page(Json(args): Json<RoomPageArgs>) -> Result<Json<Value>, Failure> {
+    let window = format!("{}/{}", args.network, args.channel);
+    let limit = args.limit.unwrap_or(50).max(1) as usize;
+
+    if let Some(room) = room_of(&args.user) {
+        let held = {
+            let live = room.lock().expect("the room lock was poisoned");
+            live.page_of(&window, args.before.as_deref(), limit)
+        };
+        if held.len() == limit {
+            return Ok(Json(json!({ "messages": held, "count": held.len() })));
+        }
+    }
+
+    let anchor = args.before.as_deref().and_then(|id| id.parse::<i64>().ok());
+    let answer = tazzina_doors::history(
+        &args.server,
+        &args.token,
+        &args.network,
+        &args.channel,
+        anchor,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(limit as u32),
+        args.nick.as_deref(),
+    )
+    .await
+    .map_err(Failure::from)?;
+
+    if let Ok(messages) =
+        serde_json::from_value::<Vec<tazzina_core::window::Message>>(answer["messages"].clone())
+    {
+        if let Some(room) = room_of(&args.user) {
+            let mut live = room.lock().expect("the room lock was poisoned");
+            live.keep(messages);
+        }
+    }
     Ok(Json(answer))
 }
 
@@ -1571,17 +1677,32 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
     // The join list comes from `core::live`, so the two shells cannot drift on which
     // windows a connection needs: `/boot`'s channels, the DMs in `heads`, and each
     // network's `$server`, once.
-    let mut live = tazzina_core::live::Live::new(&args.user);
-    live.set_networks(
-        boot.networks
-            .iter()
-            .map(|network| (network.id, network.slug.clone()))
-            .collect(),
-    );
-    // The ceiling counts the thread the reader has, and its first page came from
-    // `/boot` (see `folded_lines` in `src-tauri`).
-    live.seed(&boot);
-    for topic in live.hello(&tazzina_core::live::windows_of(&boot)) {
+    // The room is shared with the routes: a page the reader scrolls back to is answered
+    // from here while the rows are still held, and the lock is taken for one fold at a time
+    // and never across an await.
+    let room = Arc::new(Mutex::new(tazzina_core::live::Live::new(&args.user)));
+    {
+        let mut live = room.lock().expect("the room lock was poisoned");
+        live.set_networks(
+            boot.networks
+                .iter()
+                .map(|network| (network.id, network.slug.clone()))
+                .collect(),
+        );
+        // The ceiling counts the thread the reader has, and its first page came from
+        // `/boot` (see `folded_lines` in `src-tauri`).
+        live.seed(&boot);
+    }
+    rooms()
+        .lock()
+        .expect("the room registry was poisoned")
+        .insert(args.user.clone(), Arc::clone(&room));
+    let _registered = Registered(Arc::clone(&room), args.user.clone());
+    let joined = {
+        let mut live = room.lock().expect("the room lock was poisoned");
+        live.hello(&tazzina_core::live::windows_of(&boot))
+    };
+    for topic in joined {
         if ws::send(&mut upstream, &Frame::join(topic, json!({})).with_ref(next_ref.to_string()))
             .await
             .is_err()
@@ -1616,7 +1737,11 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                 // beside it, and sent as its own `applied` line: the counters are the
                 // session's and the webview no longer derives them.
                 if frame.reply().is_some() {
-                    if let Some(snapshot) = live.reply(&frame.topic, &frame.payload) {
+                    let snapshot = {
+                        let mut live = room.lock().expect("the room lock was poisoned");
+                        live.reply(&frame.topic, &frame.payload)
+                    };
+                    if let Some(snapshot) = snapshot {
                         let snapshot = tazzina_doors::dress(json!(snapshot));
                         let line = json!({
                             "type": "applied",
@@ -1638,7 +1763,10 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                         "ref": frame.reference,
                     })
                 } else {
-                    let applied = live.apply(&frame.topic, &frame.payload);
+                    let applied = {
+                        let mut live = room.lock().expect("the room lock was poisoned");
+                        live.apply(&frame.topic, &frame.payload)
+                    };
                     // Rows travel resolved: see `tazzina_doors::with_mirc`.
                     let applied = tazzina_doors::dress(json!(applied));
                     json!({

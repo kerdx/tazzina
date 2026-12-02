@@ -7,6 +7,7 @@ import { ArchiveDialog } from './components/ArchiveDialog';
 import {
   boot as fetchBoot,
   history as fetchHistory,
+  roomPage,
   peerAvatar as fetchPeerAvatar,
   displayPrefs as fetchDisplayPrefs,
   commandCount,
@@ -1585,12 +1586,14 @@ export function App() {
       if (historyAsked.current.has(window.id) || noOlder[window.id]) return;
       if (latest.current.messages.some((message) => message.windowId === window.id)) return;
       historyAsked.current.add(window.id);
-      void fetchHistory(
+      void roomPage(
         stage.identity.server,
         stage.token,
+        stage.identity.topicUser,
         window.network,
         window.name,
-        { limit: 50 },
+        null,
+        50,
         selfNick(),
       )
         .then((page) => {
@@ -1630,14 +1633,15 @@ export function App() {
       const before = oldestId(room.messages, window.id);
       // A window drawn from the pushed query list has no row yet, so there is
       // no cursor to page from: the newest page is the first page.
-      const page = before === null ? { limit: 50 } : { before, limit: 50 };
       setLoadingOlder(window.id);
-      void fetchHistory(
+      void roomPage(
         stage.identity.server,
         stage.token,
+        stage.identity.topicUser,
         window.network,
         window.name,
-        page,
+        before === null ? null : String(before),
+        50,
         selfNick(),
       )
         .then((page) => {
@@ -1996,7 +2000,16 @@ export function App() {
             // and not the PART and JOIN that just happened. Reading the newest
             // page is what puts them in the thread — the same request the
             // scrollback already uses, and the server's rows, not ours.
-            void fetchHistory(server, token, window.network, window.name, { limit: 30 }, selfNick())
+            void roomPage(
+              server,
+              token,
+              sessionUser ?? '',
+              window.network,
+              window.name,
+              null,
+              30,
+              selfNick(),
+            )
               .then((page) => {
                 setRoom((current) => ({
                   ...current,
