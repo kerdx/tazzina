@@ -537,6 +537,149 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     decorated like a window. `roster.rs` pins both:
     `a_names_answer_is_ordered_by_its_seals_like_a_window`, `a_members_read_is_ranked_from_its_seals`.
 
+46. **A NOTICE in a channel was a silence.** `state::apply_row`'s match named the speech kinds as
+    `privmsg|action`; a `notice` payload fell past the arm and was dropped whole — no row, no
+    member bookkeeping — so the thread only ever showed the notices that *history* had shaped.
+    Found by replaying a `message` frame with `kind: "notice"` through a scratch binary against
+    `state::apply` and watching the window come back unchanged. Fix: `notice` takes the same arm
+    and the same path (`plain`/`runs`, `own`), and `MessageList` keeps drawing it as the server
+    talking. `state.rs`: `a_notice_in_a_channel_is_a_row_and_not_a_silence`.
+
+47. **Two readers of one topic string, and the pushes keyed on the one the fold did not use.**
+    `state.rs` had its own `parse_topic` beside `event::parse_topic`, and the two disagreed
+    about the `:payload` shape they had to key on: the digest walked `event`'s answer, while
+    `read_cursor_set` and `window_counts` looked up the window through `state`'s — so both
+    pushes matched nothing and landed nowhere, silently, on a frame that was valid. Measured by
+    printing the windows after the two frames: unread stayed `0` and `lastReadAt` stayed unset.
+    Fix: one parser (`state::parsed` delegates to `event::parse_topic`), and the lookup is the
+    same call in all three arms. `state.rs`:
+    `the_two_pushes_that_name_their_window_only_on_the_topic_land_in_it`,
+    `a_counts_frame_names_one_network_and_not_every_window_of_that_name`.
+
+48. **Every row a frame drew carried the same id.** `state::event_row` minted its id from the
+    frame's own second, so two phrased rows in the same second — a `part` and its `quit`, thirty
+    lines of MOTD — arrived with one identity. React keys collide, the dedupe in `thread.ts`
+    swallows the second, and a page that arrives twice hides a row. Measured by printing the ids
+    of `server_reply`'s rows: five lines, one id. Fix: `state::next_local_id`, a counter that
+    makes the id of a row without one unique for the life of the process, and the same function
+    for `row_to_message`'s fallback. `state.rs`:
+    `every_row_a_frame_draws_has_an_id_of_its_own`.
+
+49. **A window that a frame gave birth to did not know its network.** `opened` creates a window
+    for a channel the session had never seen, from a payload that names the network by **slug**
+    only — and the fold stamped the numeric `network_id` from `/boot`'s map, which such a window
+    is not in. Everything that reads a window's network (the `$server` window, the counters, the
+    query map, the roster's own-nick lookup) then fell back to nothing. Fix: `state::network_id_of`
+    resolves the slug through the networks `/boot` gave the session, and `live.rs::stamp` runs on
+    every window the fold touched. `state.rs`: `a_window_born_from_a_frame_knows_which_network_it_is_on`.
+
+50. **One own nick for every network.** The session held the nick `/me` answered, as one string,
+    and every comparison against it was therefore about the *first* network: on a second network
+    whose nick differed, the reader's own lines drew as somebody else's (wrong bubble, wrong
+    rank), an own `part` closed the wrong window, and `keep_nick_changed` rewrote nothing. Fix:
+    `state::OwnNicks` — one nick per network, `none`/`one`/`with`/`renamed`/`on`/`is_me`, the
+    ASCII comparison in `same_nick` and the network-aware `same_nick_on` — and both shells feed it
+    (`live.set_nicks` after `set_networks`). `Window.own_nick` carries it to the components, which
+    is what `rankOfNick` and `ProfileRail` read instead of the global nick. `state.rs`:
+    `a_second_network_has_its_own_nick_and_its_own_own_rows`.
+
+51. **A phrased row was drawn when history brought it and not when the socket did.** The fold
+    compiled `event` for a `privmsg` and left it empty for join/part/quit/kick/nick_change/mode/
+    topic, so those rows reached `thread.ts` with an empty body *and* no event — and a row with
+    nothing to say is not drawn (that rule is right, the fold was wrong). The same row read from
+    `GET …/messages` went through `room::page`, which phrased it: one line, two behaviours.
+    Fix: the fold emits them phrased too (`is_phrased` after the match), `row_to_message` makes
+    every non-speech kind a row carrying the kind in `wire` and the reason in `meta.body`, and
+    `systemLine.ts` learned the sentences that were missing: a part's reason, a quit's reason,
+    the nick a rename became, and the topic itself rather than «il topic è cambiato». `state.rs`:
+    `a_row_about_the_window_is_a_row_with_its_event_and_its_reason`; `systemLine.test.ts` pins the
+    four sentences.
+
+52. **Names were folded by `to_lowercase`.** Every window-name match in the workspace folded with
+    Unicode lowercasing, while the network's `CASEMAPPING` is `ascii` and names go on the wire as
+    bytes: `À`/`à` compared unequal here and equal there, so a member went missing from the
+    roster for a name the server considered the same one — the reader's own included. Fix:
+    `isupport::fold_by(name, casemapping)` and `same_in`/`same_nick` on the Rust side,
+    `isupport.ts::foldBy`/`sameName` in the UI, `to_ascii_lowercase` in `state`/`roster`/
+    `boot_fold`/`numerics`, and `rankOfNick`/`ProfileRail` fold the own nick the same way.
+    `isupport.rs`: `a_name_folds_the_way_the_network_says_it_does`; `members.test.ts`: `finds the
+    reader under the server's spelling, and not only under theirs`.
+
+53. **A page replaced the thread, and the ceiling forgot what it dropped.** Two halves of one
+    loss. `thread.ts::withPage` returned the page — so «carica i precedenti» put the older rows
+    *in front of* the newest instead of merging them — and `live.keep` trimmed a window to its
+    ceiling but answered only a count, so the rows it removed stayed in the webview's array and in
+    its key caches: a channel reading «400 righe» while the thread held 800. Fix: `withPage` merges
+    by id (a page and what the socket drew cannot disagree twice), `keep` answers the ids it
+    dropped (`{trimmed}`, on `POST`'s answer and on the page route), and `dropRows` removes them
+    from the thread and from the caches. `thread.test.ts`: `lets the page in front of what it
+    holds, and keeps what it does not`, `forgets the rows a page named, and nothing else`.
+
+54. **A cold boot asked a fan-out it had forbidden itself, and a slow answer undid a live row.**
+    An effect ran `GET …/members` for every channel on mount — six channels, six round trips, on
+    top of the two the room declares (`§4.6`) — and each answer landed whenever it landed: a
+    `join` that arrived while one was in flight was overwritten by the older list, so the column
+    lost the arrival it had just drawn. Fix: the fan-out is gone (the roster comes from
+    `members_seeded` and the wire), and a read in flight no longer applies if the window moved in
+    the meantime — `movesRoster` names the kinds that do, `rosterEpoch` is the token they bump.
+    `members.test.ts`: `knows which rows move the roster, so a slow read cannot undo one`.
+
+55. **Every verb's answer shared one slot.** `App.tsx` kept `lastVerb`, so the second
+    `/whois` of a session could be read as the answer to a `/whowas` — the bundle landed in the
+    wrong surface, and the first verb's request was considered answered. Fix: `askedFrom`, one
+    entry per verb (whois, whowas, banlist, who, lusers), consumed by the bundle it belongs to.
+
+56. **`/msg #chan` opened a conversation with a channel.** `slash.ts` routed `/msg` to the query
+    window unconditionally, so the name was drawn as a DM and the message went out on a topic the
+    server does not have: it vanished. Fix: the target goes to the channel window when it is a
+    channel — `Context.chantypes`, so «is this a channel?» is the network's own marker, not `#` —
+    and a channel this session does not hold says so (`app.noSuchChannel`) instead of opening a
+    window named after it.
+
+57. **The wire's own markers were taken for copy.** Three in one: a sentence kept the RFC `:`
+    prefix (`/kick #c :motivo` sent `:motivo` as the reason — the colon is the parameter marker,
+    not part of the words); a pasted line break went out inside one `POST /messages`, which the
+    server reads as two lines and refuses or splits unpredictably; and `verb()` passed the payload
+    through unchanged. Fix: `slash.rs::sentence` trims and then strips one leading `:`,
+    `one_line`/`flatten` collapse CR/LF to the space they stood for in `verb()` and in
+    `rest.rs::send_message`/`send_notice`, and `kick`/`msg`/`notice`/`topic`/`away`/`part` all go
+    through `sentence`. `slash.rs`: `a_leading_colon_is_the_wire_marker_and_not_part_of_the_sentence`,
+    `a_channel_is_a_channel_by_the_networks_own_markers`,
+    `a_pasted_line_break_becomes_the_space_it_stood_for`.
+
+58. **A MODE argument was dropped by the letter `l`, not by the network's table.** `mode.rs`
+    decided «this parameter is a bare set/unset» by comparing the letter to `l`; the truth is a
+    class in `CHANMODES` (type A always has a value, type C only on set), and the moment a network
+    lists two type-C letters — or none — the parse ate or invented an argument. Fix:
+    `is_drop_without_value` reads the classes out of `ISUPPORT`, and the letter is only a letter.
+    `mode.rs`: `a_second_type_c_letter_also_drops_its_value`.
+
+59. **A fragment cut through a character.** `e2e::fragment` chunked a body by byte count, so a
+    multi-byte character that straddled the boundary went out as a lone continuation byte and the
+    peer decoded a replacement glyph at every cut — invisible in a test of ASCII, systematic in
+    Italian. Fix: `cut` advances to the next `is_char_boundary` before it slices, and `total` is
+    recomputed once over the chunks that survived. `e2e.rs`:
+    `a_cut_inside_a_multi_byte_character_is_taken_on_a_boundary`.
+
+60. **A background with no foreground painted nothing.** mIRC's `^C,<bg>` — a comma straight
+    after the code — means «keep the foreground, set the ground», but `mirc.rs` treated a missing
+    foreground as a full reset, so the one form that sets only the ground dropped both. Fix: the
+    reset happens only when foreground *and* background are both empty. `mirc.rs`:
+    `a_background_with_no_foreground_paints_the_ground_and_nothing_else`.
+
+61. **Five places where the UI decided instead of asking.** An Enter pressed to confirm an IME
+    composition sent the half-written line (`event.nativeEvent.isComposing` was not read). A
+    transcript of three days carried one separator, «Oggi», above rows that were not today —
+    `date_format` was ignored. A CTCP ACTION drew as a bubble of speech, «pippo — ti bacio»,
+    instead of the third person the wire means. Tab replaced only the half of the word left of the
+    caret. And a window the wire removed left its rows and its caches behind, so the next window
+    with that name opened on somebody else's history. Fix: all five read the fact they were
+    guessing — `isComposing`, `displayPrefs.ts::formatDay`/`dayKey` per calendar day (the reader's
+    own day, the server's `date_format`), `MessageList`'s `action-line` (`* nick text`),
+    `complete.ts` replacing the whole word under the caret, and `App.tsx::forgetWindow` run from
+    the window list. `displayPrefs.test.ts`, `complete.test.ts` pin the two that are arithmetic;
+    `list.today` is gone with the hard-coded label.
+
 ## 6. What the tests protect
 
 | file | protects |
@@ -1196,7 +1339,9 @@ they move only with the room.
   for them and a shaper that dropped them would draw `\u{2}` in the middle of a body.
   `conversationFrom(assembly)` is left with the half the catalogue owns — the sentence of a system
   row and the clock of every row, written by `phrased` — and one rule that needs that catalogue: a
-  row with an empty body and an event nobody can phrase is not a row. `rowToMessage` and
+  row with an empty body and an event nobody can phrase is not a row. That rule is only as honest
+  as the fold that feeds it: a row whose kind the fold forgot to compile (`join`, `part`, `quit`,
+  the whole phrased family) is a row the UI cannot draw, which is §5.51. `rowToMessage` and
   `readableRow` are gone; `clockOf` moved to `displayPrefs.ts`, where the clock formats live, so
   `boot.ts` and `phrased.ts` are no longer a cycle. `phrased`'s `phrase` falls through to
   `systemLine`, so a boot row and a socket row are phrased by one call.
