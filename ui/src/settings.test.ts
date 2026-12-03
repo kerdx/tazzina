@@ -202,4 +202,21 @@ describe('neighbourOf', () => {
     // …and with nothing left of the list at all, nothing is focused.
     expect(neighbourOf([room[0]], 'srv')).toBeNull();
   });
+
+  it('reads the list the reader sees, not the order the windows were made in', () => {
+    // The room's array is insertion order and a live row never moves a window, while
+    // the list is drawn in the order the reader chose: with `activity`, `#c` is at the
+    // top, so the row above `#c` on screen is `#a` — not `#b`, which is only the
+    // neighbour of the array.
+    const room = [
+      window_({ id: 'a', name: '#a', lastAt: 2 }),
+      window_({ id: 'b', name: '#b', lastAt: 1 }),
+      window_({ id: 'c', name: '#c', lastAt: 3 }),
+    ];
+    const drawn = orderWindows(room, 'activity');
+    expect(drawn.map((w) => w.id)).toEqual(['c', 'a', 'b']);
+    expect(neighbourOf(drawn, 'c')).toBe('a');
+    // …and the array, which is what a caller that forgot to sort would hand in.
+    expect(neighbourOf(room, 'c')).toBe('b');
+  });
 });

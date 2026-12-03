@@ -12,7 +12,7 @@ import {
   optimisticRow,
   realId,
   settle,
-  speaksAlready,
+  lineCopies,
   mergePage,
   withoutSealedTwins,
   withPage,
@@ -238,8 +238,17 @@ describe('the line you just typed', () => {
     // A card is not speech and never hides behind one.
     const card: Message = { ...mine('nota'), kind: 'system' };
     expect(drawableRows([echoed], [card])).toHaveLength(2);
-    expect(speaksAlready([echoed], optimistic)).toBe(true);
-    expect(speaksAlready([echoed], optimisticRow('azzurra/#tazzina', 'anna', 'ciao a tutti', '13:26'))).toBe(false);
+    expect(lineCopies([echoed], optimistic)).toBe(1);
+    expect(lineCopies([echoed], optimisticRow('azzurra/#tazzina', 'anna', 'ciao a tutti', '13:26'))).toBe(0);
+
+    // The same words a second time are a second line: the count, not membership, is
+    // what tells the copies apart — a set hid the new one until the echo landed, and
+    // reported a failed second send as delivered.
+    const twice = [...drawableRows([echoed], [optimistic])];
+    expect(twice).toHaveLength(1);
+    const again = optimisticRow('azzurra/#tazzina', 'tazzina', 'ciao a tutti', '13:27');
+    expect(drawableRows([echoed], [optimistic, again])).toHaveLength(2);
+    expect(lineCopies([echoed], again)).toBe(1);
   });
 
   it('lets the page in front of what it holds, and keeps what it does not', () => {
@@ -257,6 +266,22 @@ describe('the line you just typed', () => {
     ]);
     // Another window's rows are the room's business, not this page's.
     expect(merged.some((row) => row.id === '5')).toBe(true);
+  });
+
+  it('takes the page as this window’s rows, even when the caller hands in a room', () => {
+    // The caller paints the cache it kept, and the cache is one array for every
+    // window: a page copied in whole put another thread's lines in front of this one,
+    // and the same id was then drawn twice.
+    const room = [said('5', 'azzurra/#altro'), said('9')];
+    const cached = [said('7'), said('8'), said('5', 'azzurra/#altro')];
+    const merged = withPage(room, 'azzurra/#tazzina', cached);
+    const ids = merged.map((row) => row.id);
+    expect(ids.filter((id) => id === '5')).toHaveLength(1);
+    expect(merged.filter((row) => row.windowId === 'azzurra/#tazzina').map((r) => r.id)).toEqual([
+      '7',
+      '8',
+      '9',
+    ]);
   });
 
   it('forgets the rows a page named, and nothing else', () => {

@@ -80,14 +80,22 @@ import {
   pageExhausted,
   settle,
   mergePage,
-  speaksAlready,
+  lineCopies,
   withPage,
   withoutSealedTwins,
   withUnread,
 } from './thread';
 import type { Connection } from './socket';
-import { DISPLAY_KEY, applyScales, neighbourOf, readDisplay, serialiseDisplay } from './settings';
+import {
+  DISPLAY_KEY,
+  applyScales,
+  neighbourOf,
+  orderWindows,
+  readDisplay,
+  serialiseDisplay,
+} from './settings';
 import { LOCALE_KEY, currentLocale, initialLocale, setLocale, t } from './i18n';
+import { isChannelName, sameName } from './isupport';
 import type { Locale } from './i18n';
 import type { Display } from './settings';
 
@@ -462,6 +470,15 @@ export function App() {
    */
   const selfNick = () =>
     ownNickRef.current ?? (stage.at === 'chat' ? stage.identity.nick : '');
+  /**
+   * The nick **this window's** network knows the session by.
+   *
+   * `selfNick()` is one string for the account, and a session can be attached to several
+   * networks at once: a row drawn with another network's nick belongs to somebody else,
+   * and `settle` then cannot pair it with the echo — the reader's own line was drawn
+   * twice, once as a stranger's.
+   */
+  const ownNickOf = (window: GrappaWindow | undefined) => window?.ownNick ?? selfNick();
   /**
    * The keyword highlights grappa holds for this account.
    *
@@ -946,7 +963,9 @@ export function App() {
       // same one, so the nick is part of the id a row is deduplicated by.
       id: `e2e-${line.peer}-${line.msgid}`,
       windowId: id,
-      author: line.own ? (ownNickRef.current ?? '') : line.peer,
+      author: line.own
+        ? ownNickOf(latest.current.windows.find((window) => window.id === id))
+        : line.peer,
       time: clock(),
       at: Date.now(),
       body: line.body,
@@ -1398,13 +1417,16 @@ export function App() {
               if (where) say(where, `sottoscrizione rifiutata: ${applied.error}`);
             }
           }
+          const rowWindow = applied.row
+            ? applied.windows.find((candidate) => candidate.id === applied.row?.windowId)
+            : undefined;
           if (
             shouldNotify({
               row: applied.row,
-              window: applied.row
-                ? applied.windows.find((candidate) => candidate.id === applied.row?.windowId)
-                : undefined,
-              me: selfNick(),
+              window: rowWindow,
+              // The nick of the network the line is on: a mention on the second network
+              // is not a mention of the account's first nick.
+              me: ownNickOf(rowWindow),
               hidden: document.hidden,
               alerts: display.notify,
             }) &&
@@ -1418,14 +1440,24 @@ export function App() {
               void raiseNotification(title, body);
             }
           }
-          if (applied.opened) {
-            const { network, window } = applied.opened;
-            connection.current?.send(JSON.stringify({ type: 'open', network, window }));
+          // Every window the frame brought into being or reopened owes a topic: the
+          // relay joined what it knew at connect time, so a conversation minted by a
+          // push from another device would carry nothing until it was clicked.
+          for (const opened of applied.opened ?? []) {
+            connection.current?.send(
+              JSON.stringify({ type: 'open', network: opened.network, window: opened.window }),
+            );
+            askedTopic.current.add(`${opened.network}/${opened.window}`);
           }
           // One window's counters are not the badge: the subject's total is a sum
           // only `/me` can make, so the read is re-armed (and coalesced) here.
           if (applied.counts) refreshBadge();
-          if (!applied.changed) return;
+          // Every answer is committed, not only the ones that moved a window: the fold
+          // ships rows (`mentions_bundle`, `server_reply`, an away confirmation, a
+          // recovery step) and window state (`supported_umodes_changed` is *not* a change
+          // of ours) on frames whose windows are untouched — and bailing on `changed`
+          // threw them away. `withLine` is the guard: it answers the same room when a
+          // frame has no row, no rows and nothing trimmed.
           setRoom((current) => withLine(current, frame));
         },
         // The first open is this session's own; a later one is a socket that
@@ -1729,7 +1761,7 @@ export function App() {
         window.name,
         null,
         50,
-        selfNick(),
+        ownNickOf(window),
       )
         .then((page) => {
           paging.current.delete(window.id);
@@ -1786,7 +1818,12 @@ export function App() {
     const window = reading.current;
     if (window === null || room.messages.length === 0) return;
     if (room.messages[0].windowId !== window.id) return;
-    pages.current.set(window.id, room.messages);
+    // Only this window's rows: the room holds every window's, and a cache that kept
+    // them all painted the other threads a second time the next time this one opened.
+    pages.current.set(
+      window.id,
+      room.messages.filter((message) => message.windowId === window.id),
+    );
   }, [room.messages]);
 
   /**
@@ -1808,18 +1845,19 @@ export function App() {
         window.name,
         before === null ? null : String(before),
         50,
-        selfNick(),
+        ownNickOf(window),
       )
         .then((page) => {
           if (pageExhausted(page, 50)) {
             setNoOlder((current) => ({ ...current, [window.id]: true }));
           }
+          // The session's ceiling names the rows it let go, and this page is not a
+          // licence to keep them: without this the webview outgrew the ceiling for ever
+          // and `oldestId` anchored the next request on a row nobody holds.
+          const rows = dropRows(page.messages, page.trimmed ?? []);
           setRoom((current) => ({
             ...current,
-            messages: [
-              ...mergePage(page.messages, window.id, current.messages),
-              ...current.messages,
-            ],
+            messages: [...mergePage(rows, window.id, current.messages), ...current.messages],
           }));
           readTotal(window);
         })
@@ -1842,7 +1880,7 @@ export function App() {
       // all, and either way the reader who just pressed Enter is looking at the
       // bottom of the thread. `settle` swaps the confirmed row in when it comes,
       // and drops the server's second copy if both doors answer.
-      const drawn = optimisticRow(window.id, selfNick(), body, clock());
+      const drawn = optimisticRow(window.id, ownNickOf(window), body, clock());
       setRoom((current) => ({
         ...current,
         windows: current.windows.map((candidate) =>
@@ -1852,6 +1890,10 @@ export function App() {
         ),
       }));
       keepLocal([drawn]);
+      // How many copies of this line the room already holds: the REST answer is not
+      // the proof that it never left, so the failure asks whether the socket carried
+      // one more copy while the request was in flight.
+      const spokenBefore = lineCopies(latest.current.messages, drawn);
 
       void sendMessage(
         stage.identity.server,
@@ -1859,7 +1901,7 @@ export function App() {
         window.network,
         window.name,
         body,
-        selfNick(),
+        ownNickOf(window),
       )
         .then((reply) => {
           // Already shaped by the door (`room::echo`): this side only decides whether to
@@ -1876,7 +1918,7 @@ export function App() {
           // answer is not the proof that it never left: the socket may have carried the
           // row already (grappa pushes it on the channel topic at insert), and the reader
           // would then read «invio non riuscito» about a message everybody else received.
-          const delivered = speaksAlready(latest.current.messages, drawn);
+          const delivered = lineCopies(latest.current.messages, drawn) > spokenBefore;
           forgetLocal(drawn.id);
           if (!delivered) say(window, t('app.sendFailed', { text }));
         });
@@ -1896,19 +1938,20 @@ export function App() {
   const onQuery = useCallback(
     (window: GrappaWindow, nick: string, body?: string) => {
       if (stage.at !== 'chat' || !stage.token) return;
-      if (nick === '' || nick === selfNick()) {
+      const casemapping = window.isupport?.casemapping;
+      if (nick === '' || sameName(nick, ownNickOf(window), casemapping)) {
         say(window, t('app.querySelf'));
         return;
       }
       // `/msg #canale testo` is the habit every other client taught, and the target is a
       // channel: opening a conversation with `#canale` draws a window for a nick nobody
       // has while the text goes to the channel anyway, so the reader sees «rifiutato:
-      // invalid_nick» beside a message that arrived.
-      if (nick.startsWith('#') || nick.startsWith('&')) {
-        const folded = nick.toLowerCase();
+      // invalid_nick» beside a message that arrived. «Is it a channel?» is the network's
+      // `CHANTYPES` and not a `#`, and `Pippo` is the `pippo` `/boot` already opened.
+      if (isChannelName(nick, window.isupport?.chantypes)) {
         const channel = latest.current.windows.find(
           (candidate) =>
-            candidate.network === window.network && candidate.name.toLowerCase() === folded,
+            candidate.network === window.network && sameName(candidate.name, nick, casemapping),
         );
         if (channel === undefined) {
           say(window, t('app.noSuchChannel', { channel: nick }));
@@ -1919,8 +1962,13 @@ export function App() {
         if (body !== undefined && body !== '') sendText(channel, body);
         return;
       }
-      const id = `${window.network}/${nick}`;
-      const known = latest.current.windows.find((candidate) => candidate.id === id);
+      const known = latest.current.windows.find(
+        (candidate) =>
+          candidate.network === window.network &&
+          candidate.kind !== 'channel' &&
+          sameName(candidate.name, nick, casemapping),
+      );
+      const id = known?.id ?? `${window.network}/${nick}`;
       // The window is keyed by slug and the wire by number: the pair `/boot`
       // gave is what lets `open_query_window` (and anything else keyed by id)
       // speak about this conversation at all.
@@ -2071,7 +2119,7 @@ export function App() {
           line: expanded.line,
           network: window.networkId ?? null,
           channel: window.name,
-          nick: selfNick(),
+          nick: ownNickOf(window),
           chantypes: window.isupport?.chantypes ?? [],
         }),
       );
@@ -2114,7 +2162,13 @@ export function App() {
             // the window goes now rather than at the next cold boot. Its rows go
             // with it — the transcript is in the archive (`GET …/archive`), which
             // is where the reader looks for a channel they left.
-            const landing = neighbourOf(latest.current.windows, window.id);
+            // The row above the one that goes away, in the list the reader is
+            // looking at: the room's array is insertion order, and a `part` that
+            // landed on a row three lines away from the vanished one read as a bug.
+            const landing = neighbourOf(
+              orderWindows(latest.current.windows, display.order),
+              window.id,
+            );
             setRoom((current) => ({
               ...current,
               ...dropWindow(current.windows, current.messages, window.id),
@@ -2194,7 +2248,7 @@ export function App() {
               window.name,
               null,
               30,
-              selfNick(),
+              ownNickOf(window),
             )
               .then((page) => {
                 setRoom((current) => ({
@@ -2245,7 +2299,7 @@ export function App() {
           window.name,
           parsed.target,
           parsed.body,
-          selfNick(),
+          ownNickOf(window),
         )
           .then((reply) => {
             const row = reply?.row ?? null;

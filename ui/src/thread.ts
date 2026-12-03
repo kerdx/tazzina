@@ -89,11 +89,15 @@ export function mergePage(
  * thread held that the page does not (which is, by construction, newer).
  */
 export function withPage(messages: Message[], windowId: string, page: Message[]): Message[] {
+  // A page is **this window's** rows. The caller paints what it kept, and what it kept
+  // is a room: copying the whole array in front of the thread drew every other window's
+  // line a second time, with the same id twice.
+  const own = page.filter((message) => message.windowId === windowId);
   const others = messages.filter((message) => message.windowId !== windowId);
   const held = messages.filter((message) => message.windowId === windowId);
-  const inPage = new Set(page.map((message) => message.id));
+  const inPage = new Set(own.map((message) => message.id));
   const newer = held.filter((message) => !inPage.has(message.id));
-  return [...others, ...page, ...newer];
+  return [...others, ...own, ...newer];
 }
 
 /**
@@ -253,17 +257,24 @@ function sameSpokenLine(message: Message, row: Message): boolean {
 }
 
 /**
- * Whether the server has already spoken the line this client drew itself.
+ * How many times the room holds this line.
  *
  * Two roads lead to one's own message — the `201` echo and the `message` event on the
  * channel topic — and whichever arrives first, the client's own optimistic copy is in
  * `local`, not in the room: `settle` cannot see it, so the duplicate used to be drawn
  * side by side until the REST answer landed.
+ *
+ * What separates one copy from another is the **count**, not membership: a body the
+ * room already holds once does not speak for the second time the reader types it, and a
+ * set answered «already spoken» for both — the line stayed invisible until the echo
+ * landed, and a failed second send was reported as delivered.
  */
-export function speaksAlready(server: Message[], row: Message): boolean {
-  if (row.kind !== 'message') return false;
+export function lineCopies(server: Message[], row: Message): number {
+  if (row.kind !== 'message') return 0;
   const key = lineKey(row);
-  return server.some((message) => message.kind === 'message' && lineKey(message) === key);
+  return server.filter(
+    (message) => message.kind === 'message' && lineKey(message) === key,
+  ).length;
 }
 
 /**
@@ -276,12 +287,26 @@ export function speaksAlready(server: Message[], row: Message): boolean {
  */
 export function drawableRows(server: Message[], own: Message[]): Message[] {
   if (own.length === 0) return server;
-  const spoken = new Set(
-    server.filter((message) => message.kind === 'message').map(lineKey),
-  );
-  const held = own.filter(
-    (row) => !(isLocalRow(row) && row.kind === 'message' && spoken.has(lineKey(row))),
-  );
+  // A key the server has spoken N times hides N local copies and not the N+1th: the
+  // same words typed twice are two lines, and a set made the second one vanish.
+  const spoken = new Map<string, number>();
+  for (const message of server) {
+    if (message.kind !== 'message') continue;
+    const key = lineKey(message);
+    spoken.set(key, (spoken.get(key) ?? 0) + 1);
+  }
+  const held: Message[] = [];
+  for (const row of own) {
+    if (isLocalRow(row) && row.kind === 'message') {
+      const key = lineKey(row);
+      const left = spoken.get(key) ?? 0;
+      if (left > 0) {
+        spoken.set(key, left - 1);
+        continue;
+      }
+    }
+    held.push(row);
+  }
   return held.length === own.length ? [...server, ...own] : [...server, ...held];
 }
 

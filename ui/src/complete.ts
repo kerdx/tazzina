@@ -13,6 +13,8 @@
  * the wrong count after a backspace.
  */
 
+import { isChannelName } from './isupport';
+
 export interface World {
   /** The people in the window: `window.members`, plain nicks. */
   nicks: string[];
@@ -24,6 +26,13 @@ export interface World {
    * knows where the caret is; the words are Rust's.
    */
   commands: string[];
+  /**
+   * The network's channel markers (`CHANTYPES`): «is this word a channel?» is the
+   * network's answer, and a `#&` guess cannot reach a `+canale` or a `!gruppo`.
+   * Absent means the wide RFC 2812 set, which is what a network that never said
+   * anything has.
+   */
+  chantypes?: string[];
 }
 
 export interface Completion {
@@ -91,7 +100,7 @@ export function complete(draft: string, caret: number | null, world: World): Com
   // A slash command only at the head of the line: `/jo` is a command, `e /jo` is
   // a word someone typed in the middle of a sentence.
   const command = token.startsWith('/') && start === 0;
-  const channel = token.startsWith('#') || token.startsWith('&');
+  const channel = isChannelName(token, world.chantypes);
   const prefix = command ? token.slice(1) : token;
   if (prefix === '') return null;
 

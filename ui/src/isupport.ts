@@ -33,7 +33,13 @@ export const DEFAULT_RANKS = ['~', '&', '@', '%', '+'] as const;
  * ASCII, which is what the wire itself does (`event::fold`).
  */
 export function foldBy(name: string, casemapping: string | undefined): string {
-  const rfc = casemapping === 'rfc1459' || casemapping === 'rfc1459-strict';
+  // The value a 005 publishes is `strict-rfc1459`; the reversed spelling is accepted
+  // because this file wrote it that way for a while. Its Rust twin is
+  // `isupport::fold_by`, and the two must agree about which letters fold.
+  const rfc =
+    casemapping === 'rfc1459' ||
+    casemapping === 'strict-rfc1459' ||
+    casemapping === 'rfc1459-strict';
   let out = '';
   for (const character of name) {
     const lower = character.toLowerCase();
@@ -49,6 +55,28 @@ export function foldBy(name: string, casemapping: string | undefined): string {
               : lower;
   }
   return out;
+}
+
+/**
+ * The markers a channel name can start with when the network has not said.
+ *
+ * RFC 2812 §2.3.1's wide set: `#` and `&` are the two every network has, `+` and `!`
+ * the two a network that publishes a wider `CHANTYPES` adds.
+ */
+export const WIDE_CHANTYPES = ['#', '&', '+', '!'];
+
+/**
+ * Whether a name is a channel on this network.
+ *
+ * The network's own `CHANTYPES` answers when it has published one; a guess at `#&` is
+ * what turned a `+canale` into a conversation. The Rust twin is
+ * `tazzina_doors::slash::is_channel`.
+ */
+export function isChannelName(name: string, chantypes: string[] | undefined): boolean {
+  const first = name.charAt(0);
+  if (first === '') return false;
+  const markers = chantypes === undefined || chantypes.length === 0 ? WIDE_CHANTYPES : chantypes;
+  return markers.some((marker) => marker.startsWith(first));
 }
 
 /** Whether two names are one name on a network that folds with `casemapping`. */

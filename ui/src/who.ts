@@ -43,9 +43,16 @@ export interface WhoRow {
 
 export type WhoSort = { column: WhoColumn; direction: 'asc' | 'desc' };
 
-/** Whether the session placed this entry in the table: a user it named no nick for is not one. */
+/**
+ * Whether the session placed this entry in the table.
+ *
+ * The places are a **map**, one pair per column (`{nick: [1, 0], …}` — the shape
+ * `numerics::dress_who` writes), so a test for an array answered «no» for every
+ * row and the table was empty for every `/who` this client ever sent.
+ */
 function placed(user: Record<string, unknown>): boolean {
-  return Array.isArray(user.at);
+  const at = user.at;
+  return at !== null && typeof at === 'object' && !Array.isArray(at);
 }
 
 /**

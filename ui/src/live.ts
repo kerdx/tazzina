@@ -48,7 +48,8 @@ export interface RustApplied {
   keepNick?: Applied['keepNick'];
   watch?: Record<string, unknown>;
   dcc?: Record<string, unknown>;
-  opened?: { network: string; window: string };
+  /** The windows this frame minted or reopened: each one owes a topic. */
+  opened?: { network: string; window: string }[];
   frame?: RustFrame;
   /** Ids the session's scrollback ceiling forgot: the shell lets go of the same rows. */
   trimmed?: string[];
@@ -219,8 +220,8 @@ export interface Applied {
    * counters, no `query_windows_list` and no window state at all.
    */
   refused?: { network?: string; window?: string };
-  /** A window that is new to the client: its topic is not subscribed yet. */
-  opened?: { network: string; window: string };
+  /** The windows that are new to the client: their topics are not subscribed yet. */
+  opened?: { network: string; window: string }[];
   /**
    * A pairing push (§4g): a rendezvous offered to the account's other devices, the
    * doorbell that the other side posted message `seq` (the payload itself is a REST
@@ -488,7 +489,7 @@ export function adopt(rust: RustApplied): Applied {
     ...(rust.keepNick === undefined ? {} : { keepNick: rust.keepNick }),
     ...(rust.watch === undefined ? {} : { watch: rust.watch }),
     ...(rust.dcc === undefined ? {} : { dcc: rust.dcc }),
-    ...(rust.opened === undefined ? {} : { opened: rust.opened }),
+    ...(rust.opened === undefined || rust.opened.length === 0 ? {} : { opened: rust.opened }),
     ...(rust.trimmed === undefined ? {} : { trimmed: rust.trimmed }),
   };
   return withFrame(base, rust.frame);
