@@ -82,6 +82,11 @@ export function complete(draft: string, caret: number | null, world: World): Com
   const token = /[^\s]*$/.exec(draft.slice(0, at))?.[0] ?? '';
   if (token === '') return null;
   const start = at - token.length;
+  // Tab finishes **the word the caret is in**, not the half of it to the left: with the
+  // caret inside `anna` the tail (`na`) is part of the word being completed, and keeping
+  // it turned `ciao anna` into `ciao anna na`.
+  const tail = /^[^\s,.;:!?)\]]*/.exec(draft.slice(at))?.[0] ?? '';
+  const end = at + tail.length;
 
   // A slash command only at the head of the line: `/jo` is a command, `e /jo` is
   // a word someone typed in the middle of a sentence.
@@ -109,10 +114,10 @@ export function complete(draft: string, caret: number | null, world: World): Com
     separator = '';
   }
 
-  if (PUNCTUATION.test(draft.slice(at, at + 1))) separator = '';
+  if (PUNCTUATION.test(draft.slice(end, end + 1))) separator = '';
   const inserted = `${command ? '/' : ''}${word}${separator}`;
   return {
-    draft: `${draft.slice(0, start)}${inserted}${draft.slice(at)}`,
+    draft: `${draft.slice(0, start)}${inserted}${draft.slice(end)}`,
     caret: start + inserted.length,
     matches: matches.length,
   };

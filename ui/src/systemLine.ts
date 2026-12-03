@@ -25,6 +25,17 @@ function count(counts: Record<string, number>, key: string): string {
   return typeof value === 'number' ? String(value) : '—';
 }
 
+/**
+ * The `body` a row about the window carries: a part's or a quit's reason, a topic's text.
+ *
+ * The fold ships it in `meta` rather than as speech, because a reason is not a sentence
+ * somebody typed in the channel — it belongs to the line that says they left.
+ */
+function reasonOf(meta: Record<string, unknown>): string {
+  const body = meta.body;
+  return typeof body === 'string' ? body.trim() : '';
+}
+
 export function systemLine(
   kind: string,
   sender: string,
@@ -33,12 +44,25 @@ export function systemLine(
   switch (kind) {
     case 'join':
       return t('rows.join', { sender });
-    case 'part':
-      return t('rows.part', { sender });
-    case 'quit':
-      return t('rows.quit', { sender });
-    case 'nick_change':
-      return t('rows.nickChange', { sender });
+    case 'part': {
+      // The reason a part carries is content: the fold hands it over in `meta.body`
+      // (a quoted PART argument), and a sentence that dropped it said less than the
+      // wire did.
+      const reason = reasonOf(meta);
+      return reason === '' ? t('rows.part', { sender }) : t('rows.partReason', { sender, reason });
+    }
+    case 'quit': {
+      const reason = reasonOf(meta);
+      return reason === '' ? t('rows.quit', { sender }) : t('rows.quitReason', { sender, reason });
+    }
+    case 'nick_change': {
+      // `meta.args[0]` is the nick they became, which is what the member list already
+      // renamed them to: the sentence used to leave the reader with a name nobody has.
+      const became = Array.isArray(meta.args) ? meta.args[0] : undefined;
+      return typeof became === 'string' && became !== ''
+        ? t('rows.nickChangeTo', { sender, nick: became })
+        : t('rows.nickChange', { sender });
+    }
     case 'kick': {
       // The sender is who kicked; the argument is who left. The sentence must
       // name the one who left — before this, the thread said the kicker had
@@ -57,8 +81,13 @@ export function systemLine(
       const said = [modes, ...args].filter(Boolean).join(' ');
       return said ? t('rows.modeSet', { sender, said }) : t('rows.modeChanged', { sender });
     }
-    case 'topic':
-      return t('rows.topicChanged', { sender });
+    case 'topic': {
+      // The new topic is the row's body, and it is the whole content of the line.
+      const topic = reasonOf(meta);
+      return topic === ''
+        ? t('rows.topicChanged', { sender })
+        : t('rows.topicSet', { sender, topic });
+    }
     case 'server_event':
       return sender === '' ? t('rows.serverEvent') : sender;
     // The two lookup answers are rows of their own, not panels (STATE §4.12):

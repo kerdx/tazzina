@@ -1960,6 +1960,44 @@ kbd {
   color: var(--text-tertiary);
 }
 
+/* An action (`/me`) is somebody *doing* something, in the third person. It keeps the
+ * people's ink — the author is coloured like any other line — and drops the bubble,
+ * because the sentence is not addressed to the channel. */
+.action-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: var(--bubble-gap);
+  padding: 0 var(--space-1);
+  font-size: var(--font-13);
+  font-style: italic;
+  color: var(--text-secondary);
+}
+
+.action-star {
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.action-author {
+  flex: none;
+  font-weight: 600;
+}
+
+.action-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.action-time {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--font-11);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
 .notice-text {
   flex: 1 1 auto;
   min-width: 0;

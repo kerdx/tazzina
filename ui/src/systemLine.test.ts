@@ -38,6 +38,33 @@ describe('systemLine', () => {
     expect(systemLine('bounce', 'x')).toBe(null);
   });
 
+  it('says the reason a part or a quit carried, and the nick a rename became', () => {
+    // The fold ships the reason in `meta.body` (see `row_to_message`): a sentence that
+    // dropped it said less than the wire did.
+    expect(systemLine('part', 'anna', { body: 'vado a mangiare' })).toBe(
+      'anna è uscito (vado a mangiare)',
+    );
+    expect(systemLine('quit', 'anna', { body: 'Ping timeout' })).toBe(
+      'anna si è disconnesso (Ping timeout)',
+    );
+    expect(systemLine('part', 'anna', {})).toBe('anna è uscito');
+    // Who they became is `args[0]`, the same field the member list renamed them from.
+    expect(systemLine('nick_change', 'anna', { args: ['anna_'] })).toBe('anna ora è anna_');
+    expect(systemLine('nick_change', 'anna', {})).toBe('anna ha cambiato nick');
+    setLocale('en');
+    expect(systemLine('quit', 'anna', { body: 'Ping timeout' })).toBe(
+      'anna disconnected (Ping timeout)',
+    );
+    expect(systemLine('nick_change', 'anna', { args: ['anna_'] })).toBe('anna is now anna_');
+  });
+
+  it('spells out the new topic rather than only saying that it moved', () => {
+    expect(systemLine('topic', 'vjt', { body: 'benvenuti' })).toBe(
+      'vjt ha impostato il topic: benvenuti',
+    );
+    expect(systemLine('topic', 'vjt', {})).toBe('vjt ha cambiato il topic');
+  });
+
   it('reads out a whowas answer, and says so when there is nothing to read', () => {
     // Every field the bundle may carry, in the order a reader wants them.
     const meta = {

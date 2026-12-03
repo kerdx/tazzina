@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Message } from '../types';
-import { formatClock } from '../displayPrefs';
+import { dayKey, formatClock, formatDay } from '../displayPrefs';
 import { useT } from '../i18n';
 import { removalOf, rowOf } from '../banlist';
 import { systemLine } from '../systemLine';
@@ -269,7 +269,6 @@ export function MessageList({
               </button>
             </div>
           )}
-          {messages.length > 0 && <div className="day-separator">{tr('list.today')}</div>}
           {messages.length === 0 && (
             <div className="thread-empty">
               <strong>{note}</strong>
@@ -279,6 +278,12 @@ export function MessageList({
 
           {messages.map((message, index) => {
             const previous = messages[index - 1];
+            // The day label the reader asked for (`date_format`), and not «Oggi» above a
+            // transcript whose oldest row can be a week old: a bouncer's scrollback is
+            // days of history, and one separator for all of it was a false statement about
+            // every row but the newest.
+            const day = dayKey(message.at);
+            const newDay = index === 0 || day === '' || day !== dayKey(previous?.at);
             const grouped =
               previous &&
               previous.kind !== 'system' &&
@@ -289,6 +294,9 @@ export function MessageList({
 
             return (
               <div key={clockKey(message)}>
+                {newDay && day !== '' && (
+                  <div className="day-separator">{formatDay(message.at)}</div>
+                )}
                 {index === dividerAt && (
                   <div className="unread-divider">
                     <span>{unreadLabel}</span>
@@ -316,6 +324,28 @@ export function MessageList({
                 ) : message.kind === 'system' ? (
                   <div className="system-line">
                     <span>{systemText(message)}</span>
+                  </div>
+                ) : message.wire === 'action' ? (
+                  // A CTCP ACTION (`/me salta`) is not speech: the reader is being told
+                  // what somebody *did*, and «pippo — ti bacio» is a different claim from
+                  // «* pippo ti bacio». The wire says which it is (`state::row_to_message`
+                  // keeps the kind in `wire`) and the shape follows it.
+                  <div className="action-line">
+                    <span className="action-star" aria-hidden="true">
+                      *
+                    </span>
+                    <span className="action-author" style={{ color: authorColor(message.author) }}>
+                      {message.author}
+                    </span>
+                    <span className="action-text">
+                      <RichText
+                        text={message.plain ?? message.body}
+                        runs={message.runs}
+                        onChannel={onChannel}
+                        strip={strip}
+                      />
+                    </span>
+                    <time className="action-time">{formatClock(message.at, message.time)}</time>
                   </div>
                 ) : message.wire === 'notice' ? (
                   // A notice is the server talking, or a client answering it — the

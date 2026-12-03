@@ -209,6 +209,32 @@ export function formatClock(at: number | undefined, fallback: string): string {
 }
 
 /**
+ * The day label a separator draws, from a row's raw instant.
+ *
+ * `date_format` is honoured here and not frozen into a row for the same reason the clock
+ * is: it is a preference, and a reader who changes it expects the thread already on screen
+ * to follow. `auto` asks the viewer's own locale, and `en-GB` is what this client hands
+ * `Intl` for English, so a day-first viewer is never answered month-first.
+ */
+export function formatDay(at: number | undefined): string {
+  if (at === undefined) return '';
+  const locale = currentLocale() === 'en' ? 'en-GB' : 'it-IT';
+  return renderDay(at, dateFormatOf(live.date_format), locale);
+}
+
+/**
+ * The key a separator groups by: one day, in the reader's own time zone.
+ *
+ * Two rows in different days are two days even when the printed clock is the same, and a
+ * row whose instant is missing has no day at all.
+ */
+export function dayKey(at: number | undefined): string {
+  if (at === undefined || !Number.isFinite(at) || at <= 0) return '';
+  const when = new Date(at);
+  return `${when.getFullYear()}-${when.getMonth()}-${when.getDate()}`;
+}
+
+/**
  * Whether the lowest tier of unread earns a badge.
  *
  * `false` is the server's own default (`show_event_badge`), and it is what makes

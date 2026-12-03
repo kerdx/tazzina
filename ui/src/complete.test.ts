@@ -17,6 +17,13 @@ describe('complete', () => {
     expect(at('ann')).toEqual({ draft: 'anna: ', caret: 6, matches: 1 });
   });
 
+  it('finishes the word the caret is in, not the half of it to the left', () => {
+    // The caret inside a word: `ann|a` is the word `anna`, and Tab must replace the whole
+    // word. Appending to the left half produced `ciao anna na`.
+    expect(complete('ciao anna', 7, world)?.draft).toBe('ciao anna ');
+    expect(complete('ciao anna e poi', 7, world)?.draft).toBe('ciao anna  e poi');
+  });
+
   it('completes a nick mid-sentence without addressing it, and keeps the rest', () => {
     // The caret sits right after `vj`: what follows the caret is not a space,
     // it is a comma, and no space is invented before it.

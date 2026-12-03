@@ -3,7 +3,9 @@ import {
   DEFAULT_DISPLAY_PREFS,
   applyDisplayPrefs,
   dateFormatOf,
+  dayKey,
   formatClock,
+  formatDay,
   instantOf,
   prefAttributes,
   renderClock,
@@ -23,6 +25,29 @@ function root(): { attributes: Record<string, string>; setAttribute: (n: string,
     },
   };
 }
+
+describe('the day label a separator draws', () => {
+  const at = new Date(2024, 2, 9, 23, 59).getTime();
+
+  it('follows the date_format the server stores, and the reader’s own day', () => {
+    setLivePrefs({ ...DEFAULT_DISPLAY_PREFS, date_format: 'ymd' });
+    expect(formatDay(at)).toBe('2024-03-09');
+    setLivePrefs({ ...DEFAULT_DISPLAY_PREFS, date_format: 'dmy' });
+    expect(formatDay(at)).toBe('09/03/2024');
+    setLivePrefs({ ...DEFAULT_DISPLAY_PREFS, date_format: 'mdy' });
+    expect(formatDay(at)).toBe('03/09/2024');
+    // A row with no instant has no day, and a separator with no label is not drawn.
+    expect(formatDay(undefined)).toBe('');
+  });
+
+  it('groups rows by the calendar day they happened on, not by the printed clock', () => {
+    const late = new Date(2024, 2, 9, 23, 59).getTime();
+    const early = new Date(2024, 2, 10, 0, 1).getTime();
+    expect(dayKey(late)).not.toBe(dayKey(early));
+    expect(dayKey(late)).toBe(dayKey(new Date(2024, 2, 9, 0, 1).getTime()));
+    expect(dayKey(undefined)).toBe('');
+  });
+});
 
 describe('DEFAULT_DISPLAY_PREFS', () => {
   it("is the server's own default, so a form never opens on zeros", () => {

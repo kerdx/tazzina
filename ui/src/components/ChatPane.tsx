@@ -673,6 +673,10 @@ export function ChatPane({
               caret.current = event.currentTarget.selectionStart;
             }}
             onKeyDown={(event) => {
+              // An input method (Japanese, Chinese, a dead-key composition) uses Enter to
+              // *accept a candidate*: sending there posts the half-composed line and eats
+              // the character the reader was choosing.
+              if (event.nativeEvent.isComposing) return;
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
                 send();
