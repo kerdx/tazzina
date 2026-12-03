@@ -80,6 +80,23 @@ export function mergePage(
 }
 
 /**
+ * A page landed for one window: the room keeps every row it holds and puts the page in
+ * front of that window's rows.
+ *
+ * A page used to *replace* the thread, and a row that arrived on the socket while the
+ * request was in flight was silently thrown away with it — the newest line of a channel
+ * disappeared under the reader until a reload. The order is the page's, then whatever the
+ * thread held that the page does not (which is, by construction, newer).
+ */
+export function withPage(messages: Message[], windowId: string, page: Message[]): Message[] {
+  const others = messages.filter((message) => message.windowId !== windowId);
+  const held = messages.filter((message) => message.windowId === windowId);
+  const inPage = new Set(page.map((message) => message.id));
+  const newer = held.filter((message) => !inPage.has(message.id));
+  return [...others, ...page, ...newer];
+}
+
+/**
  * `/me`'s counters, folded onto the windows they belong to.
  *
  * A window the server did not count keeps what it had: absence is not zero, and
@@ -220,14 +237,52 @@ export function isLocalRow(message: Message): boolean {
   return message.id.startsWith('local-');
 }
 
+/**
+ * What a spoken line *is*, for the purpose of telling one copy of it from another: the
+ * window, the author without regard to case, and the body as it reads.
+ *
+ * `null` for a row that is not somebody speaking — a system line is its own row and never
+ * the twin of a message, however equal the text.
+ */
+function lineKey(message: Message): string {
+  return [message.windowId, message.author.toLowerCase(), message.body.trim()].join('\u0000');
+}
+
 function sameSpokenLine(message: Message, row: Message): boolean {
-  return (
-    isLocalRow(message) &&
-    message.kind === 'message' &&
-    message.windowId === row.windowId &&
-    message.body.trim() === row.body.trim() &&
-    message.author.toLowerCase() === row.author.toLowerCase()
+  return isLocalRow(message) && message.kind === 'message' && lineKey(message) === lineKey(row);
+}
+
+/**
+ * Whether the server has already spoken the line this client drew itself.
+ *
+ * Two roads lead to one's own message — the `201` echo and the `message` event on the
+ * channel topic — and whichever arrives first, the client's own optimistic copy is in
+ * `local`, not in the room: `settle` cannot see it, so the duplicate used to be drawn
+ * side by side until the REST answer landed.
+ */
+export function speaksAlready(server: Message[], row: Message): boolean {
+  if (row.kind !== 'message') return false;
+  const key = lineKey(row);
+  return server.some((message) => message.kind === 'message' && lineKey(message) === key);
+}
+
+/**
+ * What the thread draws: the room's rows, then the client's own — minus the ones the
+ * server has already spoken for.
+ *
+ * The two lists are kept apart on purpose (a page replaces the room's and must not take a
+ * card or an unsent line with it), so the deduplication belongs at the join, where both
+ * are in hand.
+ */
+export function drawableRows(server: Message[], own: Message[]): Message[] {
+  if (own.length === 0) return server;
+  const spoken = new Set(
+    server.filter((message) => message.kind === 'message').map(lineKey),
   );
+  const held = own.filter(
+    (row) => !(isLocalRow(row) && row.kind === 'message' && spoken.has(lineKey(row))),
+  );
+  return held.length === own.length ? [...server, ...own] : [...server, ...held];
 }
 
 /**
@@ -257,7 +312,21 @@ export function settle(messages: Message[], row: Message | null): Message[] {
 
 /** Forget one row by id — the optimistic one, when the send never left. */
 export function dropRow(messages: Message[], id: string): Message[] {
-  return messages.filter((message) => message.id !== id);
+  return dropRows(messages, [id]);
+}
+
+/**
+ * Forget many rows by id.
+ *
+ * The session keeps the scrollback ceiling (`crates/tazzina-core/src/thread.rs`) and names
+ * what it let go, on a frame (`applied.trimmed`) and on a page (`page.trimmed`): the
+ * webview draws from its own array, so a row it is not told about stays on screen for
+ * ever and `oldestId` points at an anchor the session no longer holds.
+ */
+export function dropRows(messages: Message[], ids: string[]): Message[] {
+  if (ids.length === 0) return messages;
+  const gone = new Set(ids);
+  return messages.filter((message) => !gone.has(message.id));
 }
 
 export function appendRow(messages: Message[], row: Message | null): Message[] {

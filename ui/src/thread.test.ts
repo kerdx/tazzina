@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendRow,
+  drawableRows,
   dropRow,
+  dropRows,
   dropWindow,
   markRead,
   newestId,
@@ -10,8 +12,10 @@ import {
   optimisticRow,
   realId,
   settle,
+  speaksAlready,
   mergePage,
   withoutSealedTwins,
+  withPage,
   withUnread,
 } from './thread';
 import type { GrappaWindow, Message } from './types';
@@ -214,6 +218,55 @@ describe('the line you just typed', () => {
   it('takes a failed send back out of the thread', () => {
     const thread = [said('1'), mine('ciao'), said('3')];
     expect(dropRow(thread, 'local-1-a').map((row) => row.id)).toEqual(['1', '3']);
+  });
+
+  it('draws one copy of the reader’s own line, whichever door carried it', () => {
+    // The optimistic row lives in `local` and the server's in the room, so `settle` cannot
+    // see both: without this the line was drawn twice until the REST answer landed, and
+    // the copy the reader had already read jumped position.
+    const optimistic = optimisticRow('azzurra/#tazzina', 'tazzina', 'ciao a tutti', '13:25');
+    const echoed: Message = {
+      ...said('99'),
+      author: 'Tazzina',
+      body: 'ciao a tutti',
+      kind: 'message',
+      own: true,
+    };
+    expect(drawableRows([], [optimistic])).toHaveLength(1);
+    expect(drawableRows([echoed], [optimistic])).toHaveLength(1);
+    expect(drawableRows([echoed], [optimistic])[0].id).toBe('99');
+    // A card is not speech and never hides behind one.
+    const card: Message = { ...mine('nota'), kind: 'system' };
+    expect(drawableRows([echoed], [card])).toHaveLength(2);
+    expect(speaksAlready([echoed], optimistic)).toBe(true);
+    expect(speaksAlready([echoed], optimisticRow('azzurra/#tazzina', 'anna', 'ciao a tutti', '13:26'))).toBe(false);
+  });
+
+  it('lets the page in front of what it holds, and keeps what it does not', () => {
+    // A row that landed while the request was in flight is newer than anything the page
+    // carries; replacing the thread with the page threw it away.
+    const held = [said('9'), said('10')];
+    const page = [said('7'), said('8'), said('9')];
+    const other = said('5', 'azzurra/#altro');
+    const merged = withPage([...held, other], 'azzurra/#tazzina', page);
+    expect(merged.filter((row) => row.windowId === 'azzurra/#tazzina').map((row) => row.id)).toEqual([
+      '7',
+      '8',
+      '9',
+      '10',
+    ]);
+    // Another window's rows are the room's business, not this page's.
+    expect(merged.some((row) => row.id === '5')).toBe(true);
+  });
+
+  it('forgets the rows a page named, and nothing else', () => {
+    // The session's scrollback ceiling (`core::thread`) names what it let go, on a frame
+    // (`applied.trimmed`) and on a page (`page.trimmed`): the webview can only drop what
+    // it is told about, or it grows by every page ever read.
+    const thread = [said('1'), said('2'), said('3')];
+    expect(dropRows(thread, ['1', '3']).map((row) => row.id)).toEqual(['2']);
+    // An empty list is not a new array: a change that changes nothing is not a render.
+    expect(dropRows(thread, [])).toBe(thread);
   });
 });
 

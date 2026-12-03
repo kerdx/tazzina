@@ -25,6 +25,37 @@
 export const DEFAULT_RANKS = ['~', '&', '@', '%', '+'] as const;
 
 /** `PREFIX=(qaohv)~&@%+` as the wire sends it: a letter→sigil map and the order. */
+/**
+ * A name folded the way the network folds it (`casemapping`, RFC 1459 §2.2).
+ *
+ * `rfc1459` — what the ircds this client has met advertise — folds `[]\~` to `{}|^` on top
+ * of the ASCII case fold, so `anna[` and `anna{` are one person. Without a table the fold is
+ * ASCII, which is what the wire itself does (`event::fold`).
+ */
+export function foldBy(name: string, casemapping: string | undefined): string {
+  const rfc = casemapping === 'rfc1459' || casemapping === 'rfc1459-strict';
+  let out = '';
+  for (const character of name) {
+    const lower = character.toLowerCase();
+    out +=
+      rfc && lower === '['
+        ? '{'
+        : rfc && lower === ']'
+          ? '}'
+          : rfc && lower === '\\'
+            ? '|'
+            : casemapping === 'rfc1459' && lower === '~'
+              ? '^'
+              : lower;
+  }
+  return out;
+}
+
+/** Whether two names are one name on a network that folds with `casemapping`. */
+export function sameName(left: string, right: string, casemapping: string | undefined): boolean {
+  return foldBy(left, casemapping) === foldBy(right, casemapping);
+}
+
 export interface Isupport {
   chanmodes: {
     /** Type A: the list modes (`b`, `e`, `I`), always with a parameter. */

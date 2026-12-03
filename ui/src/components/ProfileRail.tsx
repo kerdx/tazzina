@@ -60,7 +60,9 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
   // Your own rung decides what the menu may offer; the server has the last word,
   // and its `:mode` row is what the list believes. Both the rung and the headings
   // arrive with the window (`crates/tazzina-doors/src/roster.rs`, `with_roster`).
-  const mine = rankOfNick(window, nick);
+  // What this network calls the session, not what the account is called somewhere else:
+  // a bouncer's second connection has its own nick, and its own rank.
+  const mine = rankOfNick(window, window.ownNick ?? nick);
   const roster = rosterOf(window);
 
   // The prefix on a row, spelled out for the tooltip; a prefix this client has

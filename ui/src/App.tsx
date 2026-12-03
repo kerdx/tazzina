@@ -44,6 +44,7 @@ import { applyServerTheme, variablesOf } from './serverTheme';
 import type { DisplayPrefs } from './displayPrefs';
 import type { DccState } from './dcc';
 import { applyLive, blankWindow, membersFrom, withLine } from './live';
+import { movesRoster } from './members';
 
 import { storage } from './storage';
 import type { E2eLine } from './e2eLines';
@@ -66,7 +67,9 @@ import { answerOf } from './highlights';
 import type { Answer } from './highlights';
 import { openSocket } from './socket';
 import {
+  drawableRows,
   dropRow,
+  dropRows,
   dropWindow,
   markClosed,
   markRead,
@@ -77,6 +80,8 @@ import {
   pageExhausted,
   settle,
   mergePage,
+  speaksAlready,
+  withPage,
   withoutSealedTwins,
   withUnread,
 } from './thread';
@@ -202,6 +207,27 @@ export function App() {
   const pages = useRef(new Map<string, Message[]>());
   /** Windows whose page is being asked for, so a fast double click asks once. */
   const paging = useRef(new Set<string>());
+  /**
+   * Let go of everything this client keeps per window: its own rows, its cached page, its
+   * read cursor and whether its scrollback ran out.
+   *
+   * The window id is `network/#name`, so a channel left and joined again has **the same
+   * id**: whatever a cache kept under it came back as a lie about the visit before.
+   */
+  const forgetWindow = useCallback((windowId: string) => {
+    setLocal((current) => current.filter((row) => row.windowId !== windowId));
+    cursors.current.delete(windowId);
+    pages.current.delete(windowId);
+    memberAge.current.delete(windowId);
+    rosterEpoch.current.delete(windowId);
+    setNoOlder((current) => {
+      if (!(windowId in current)) return current;
+      const next = { ...current };
+      delete next[windowId];
+      return next;
+    });
+  }, []);
+
   const keepLocal = useCallback(
     (rows: Message[]) => setLocal((current) => [...current, ...rows]),
     [],
@@ -298,8 +324,17 @@ export function App() {
   /** A window the app just created and wants shown; `seq` re-fires on a repeat. */
   const [focus, setFocus] = useState<{ id: string; seq: number } | null>(null);
   const focusSeq = useRef(0);
-  /** The window the last verb was asked from, for a reply that names none. */
+  /** The window the last verb was asked from, for a refusal that names none. */
   const lastVerb = useRef<GrappaWindow | null>(null);
+  /**
+   * The window each **question** was asked from, by the verb that asks it.
+   *
+   * A reply names a person or a channel, never the window the reader typed in — so the
+   * answer has to remember it. One shared «last verb» was not that memory: a `/kick` sent
+   * after a `/whois` moved the card into the wrong thread, and filed the host under the
+   * wrong network, which a later «banna host» then sent to the wire as a stranger's mask.
+   */
+  const askedFrom = useRef<Record<string, GrappaWindow | null>>({});
   /**
    * The encrypted messages on their way, per network (§4l).
    *
@@ -597,22 +632,31 @@ export function App() {
 
   /** When each window's member list was last read, for the refresh guard. */
   const memberAge = useRef(new Map<string, number>());
+  /**
+   * How many membership rows each window has seen.
+   *
+   * The fold is the ledger and a `GET …/members` is a seed: an answer that was asked for
+   * before a `join`/`part`/`kick`/`:mode` landed is older news, and applying it put the
+   * departed member back in the rail until the next frame.
+   */
+  const rosterEpoch = useRef(new Map<string, number>());
 
   /**
    * Read one window's member list.
    *
    * The socket keeps it honest from there — `mode`, `join`, `part` and `kick`
-   * rows are what change it — but a client that has been open for hours has
-   * missed nothing and knows nobody who joined before the socket existed. The
-   * read is cheap and idempotent, so it is the same call for the cold start, for
-   * the menu row and for a window that comes back into view.
+   * rows are what change it — so this is the seed for a window the join burst never
+   * reached, and the refresh behind the menu row.
    */
   const loadMembers = useCallback(
     (window: GrappaWindow) => {
       if (stage.at !== 'chat' || !stage.token) return;
       memberAge.current.set(window.id, Date.now());
+      // The answer is only worth applying if no membership row landed meanwhile.
+      const epoch = rosterEpoch.current.get(window.id) ?? 0;
       void fetchMembers(stage.identity.server, stage.token, window.network, window.name)
         .then((reply) => {
+          if ((rosterEpoch.current.get(window.id) ?? 0) !== epoch) return;
           const list = membersFrom(reply.members ?? []);
           // The answer is ordered and grouped by the door; the count beside it is
           // the same list, so the two cannot describe different people.
@@ -632,14 +676,12 @@ export function App() {
     [stage],
   );
 
-  // Every window the session starts with: that is the seed, not the truth.
-  useEffect(() => {
-    if (stage.at !== 'chat' || !stage.token) return;
-    for (const window of latest.current.windows) loadMembers(window);
-    // Only the session start matters here; later reads are asked for one at a
-    // time, when a window is opened or the menu asks.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage]);
+  // **No fan-out at the cold start.** Each channel subscription's join burst carries the
+  // roster (`members_seeded`, then one event per change — `docs/STATE.md` §3), so a read
+  // per window was N requests for an answer the socket already had — against the rule
+  // that a cold boot is two requests — and each one could overwrite a `join` that arrived
+  // while it was in flight. A window the burst never reached is read when it is opened
+  // (`onRead`) or when the menu asks.
 
   // `/me`, the second request of a cold boot: the badge and the per-window
   // counters. They are the server's numbers — a client that counts its own rows
@@ -981,6 +1023,12 @@ export function App() {
           // Nothing to fold with: the door sent the answer, and the two numbers the
           // frame used to need (`ownNick`, the network pairs) live in the session now.
           const applied = applyLive(frame, latest.current.windows);
+          // A membership row moves the roster, so a `GET …/members` asked for before it is
+          // older news: the epoch is what keeps the answer from undoing the frame.
+          if (applied.row !== null && applied.row !== undefined && movesRoster(applied.row)) {
+            const seen = rosterEpoch.current;
+            seen.set(applied.row.windowId, (seen.get(applied.row.windowId) ?? 0) + 1);
+          }
           if (applied.severed) {
             setStage({ at: 'door' });
             return;
@@ -1141,7 +1189,7 @@ export function App() {
           rememberTopics(sessionServer, applied.windows);
           if (applied.whois) {
             const { target, bundle } = applied.whois;
-            const at = lastVerb.current;
+            const at = askedFrom.current['whois'] ?? null;
             const host = whoisHost(bundle);
             if (host !== null && at) {
               setHosts((current) => ({ ...current, [hostKey(at.network, target)]: host }));
@@ -1203,7 +1251,7 @@ export function App() {
           if (applied.whowas) {
             // The answer lands where the question was asked, like a whois: the
             // verb names a person, not a window.
-            const at = lastVerb.current;
+            const at = askedFrom.current['whowas'] ?? null;
             if (at) {
               const { target, bundle } = applied.whowas;
               const card = answerRow(at.id, 'whowas', 'whowas', target, bundle);
@@ -1214,7 +1262,7 @@ export function App() {
             // One row per mask: a ban list is a set, and a single row carrying
             // forty masks is a row nobody reads. An empty list still says so —
             // silence would look like the command did nothing.
-            const at = lastVerb.current;
+            const at = askedFrom.current['banlist'] ?? null;
             if (at) {
               const { channel, mode, entries } = applied.banlist;
               // The letters this *network* will answer a list query for, read off
@@ -1281,7 +1329,7 @@ export function App() {
           if (applied.who) {
             // A roster is a set, and a set read as one row is unreadable: one
             // row per member, and a row that says so when nothing matched.
-            const at = lastVerb.current;
+            const at = askedFrom.current['who'] ?? null;
             if (at) {
               const { target, users } = applied.who;
               const cards =
@@ -1311,7 +1359,11 @@ export function App() {
             // network's own window. Without the second half the push had nowhere
             // to land and was dropped (`lusersTarget.ts`).
             const { counts, network } = applied.lusers;
-            const to = lusersTarget(lastVerb.current, latest.current.windows, network);
+            const to = lusersTarget(
+              askedFrom.current['lusers'] ?? null,
+              latest.current.windows,
+              network,
+            );
             if (to !== null) {
               const cards = LUSERS_SECTIONS.map((section) =>
                 answerRow(to, `lusers-${section}`, 'lusers', section, { section, counts }),
@@ -1430,7 +1482,7 @@ export function App() {
    * place knows the order, and it is the one that also knows the two lists.
    */
   const threadRows = useMemo(
-    () => [...withoutSealedTwins(room.messages, local), ...local],
+    () => drawableRows(withoutSealedTwins(room.messages, local), local),
     [room.messages, local],
   );
 
@@ -1498,6 +1550,10 @@ export function App() {
           return;
         }
         lastVerb.current = window;
+        // The same window, filed under the verb that asked: an answer is looked up by its
+        // own question and not by whichever verb came last.
+        askedFrom.current[wire] = window;
+        if (wire !== event) askedFrom.current[event] = window;
         const line = JSON.stringify({
           type: 'verb',
           event: wire,
@@ -1653,11 +1709,16 @@ export function App() {
       // appended (`live.ts` only appends to the window being read).
       const cached = pages.current.get(window.id);
       if (cached !== undefined) {
-        setRoom((current) => ({ ...current, messages: cached }));
-      } else if (latest.current.messages.some((message) => message.windowId === window.id)) {
-        // Already on screen, and that is the same page: nothing to ask for.
-        return;
+        setRoom((current) => ({
+          ...current,
+          messages: withPage(current.messages, window.id, cached),
+        }));
       }
+      // The page is asked for either way. `room.messages` is one flat array over every
+      // window, so rows of this window being in it does **not** mean this window's page
+      // is: a channel that received a line while the reader was elsewhere had one row
+      // here and no history anywhere, and the old `return` on «some row is on screen»
+      // kept it that way for the rest of the session.
       if (paging.current.has(window.id)) return;
       paging.current.add(window.id);
       void roomPage(
@@ -1672,12 +1733,21 @@ export function App() {
       )
         .then((page) => {
           paging.current.delete(window.id);
-          pages.current.set(window.id, page.messages);
+          // A page that brought the session's ceiling down names the rows it let go: the
+          // same list the socket's `trimmed` carries, because this array is the only copy
+          // of them the screen has.
+          const rows = dropRows(page.messages, page.trimmed ?? []);
+          pages.current.set(window.id, rows);
           if (pageExhausted(page, 50)) setNoOlder((current) => ({ ...current, [window.id]: true }));
           // Only the window being read: a page that lands after the reader has moved on
           // belongs to the cache and not to the screen.
           if (reading.current?.id !== window.id) return;
-          setRoom((current) => ({ ...current, messages: page.messages }));
+          // A page does not replace the thread: a row that landed while the request was in
+          // flight is newer than everything the page carries, and used to vanish with it.
+          setRoom((current) => ({
+            ...current,
+            messages: withPage(current.messages, window.id, rows),
+          }));
           readTotal(window);
         })
         .catch(() => {
@@ -1688,6 +1758,20 @@ export function App() {
     },
     [loadMembers, readTotal, stage, writeCursor],
   );
+  // A window the **wire** took away — a `part` typed on another device of the same
+  // account, a declined invite — is forgotten like one this shell took away: the id is
+  // `network/#name` and the next join makes it again, so a cached page under it, a read
+  // cursor, or «niente più righe vecchie» would be a lie about the visit before.
+  const knownWindows = room.windows;
+  const knownIds = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const live = new Set(knownWindows.map((window) => window.id));
+    for (const id of knownIds.current) {
+      if (!live.has(id)) forgetWindow(id);
+    }
+    knownIds.current = live;
+  }, [knownWindows, forgetWindow]);
+
   // Every row that arrives in the window being read moves its cursor: a window
   // opened empty gets its write when history lands, and a channel that keeps
   // talking keeps its count at zero without another click.
@@ -1788,9 +1872,13 @@ export function App() {
         })
         .catch((problem: unknown) => {
           const text = problem instanceof Error ? problem.message : String(problem);
-          // A line that never left must not stay on screen as if it had.
+          // A line that never left must not stay on screen as if it had — but the REST
+          // answer is not the proof that it never left: the socket may have carried the
+          // row already (grappa pushes it on the channel topic at insert), and the reader
+          // would then read «invio non riuscito» about a message everybody else received.
+          const delivered = speaksAlready(latest.current.messages, drawn);
           forgetLocal(drawn.id);
-          say(window, t('app.sendFailed', { text }));
+          if (!delivered) say(window, t('app.sendFailed', { text }));
         });
     },
     [say, stage],
@@ -1810,6 +1898,25 @@ export function App() {
       if (stage.at !== 'chat' || !stage.token) return;
       if (nick === '' || nick === selfNick()) {
         say(window, t('app.querySelf'));
+        return;
+      }
+      // `/msg #canale testo` is the habit every other client taught, and the target is a
+      // channel: opening a conversation with `#canale` draws a window for a nick nobody
+      // has while the text goes to the channel anyway, so the reader sees «rifiutato:
+      // invalid_nick» beside a message that arrived.
+      if (nick.startsWith('#') || nick.startsWith('&')) {
+        const folded = nick.toLowerCase();
+        const channel = latest.current.windows.find(
+          (candidate) =>
+            candidate.network === window.network && candidate.name.toLowerCase() === folded,
+        );
+        if (channel === undefined) {
+          say(window, t('app.noSuchChannel', { channel: nick }));
+          return;
+        }
+        focusSeq.current += 1;
+        setFocus({ id: channel.id, seq: focusSeq.current });
+        if (body !== undefined && body !== '') sendText(channel, body);
         return;
       }
       const id = `${window.network}/${nick}`;
@@ -1965,6 +2072,7 @@ export function App() {
           network: window.networkId ?? null,
           channel: window.name,
           nick: selfNick(),
+          chantypes: window.isupport?.chantypes ?? [],
         }),
       );
       // `/me/settings/command-counts` (#2584): one use, one count, and the answer
@@ -2011,22 +2119,10 @@ export function App() {
               ...current,
               ...dropWindow(current.windows, current.messages, window.id),
             }));
-            // The client's own rows of that window go too: a channel joined again
-            // later has the same id, and a card about the visit before would be a
-            // row about a conversation that no longer exists.
-            setLocal((current) => current.filter((row) => row.windowId !== window.id));
-            // The caches keyed by window id go with the window: a channel joined
-            // again later has the same id, and «niente più righe vecchie», a cursor
-            // left over from this visit or a card about the visit before would be a
-            // lie about a window that is not the one you came back to.
-            cursors.current.delete(window.id);
-            pages.current.delete(window.id);
-            setNoOlder((current) => {
-              if (!(window.id in current)) return current;
-              const next = { ...current };
-              delete next[window.id];
-              return next;
-            });
+            // The client's own rows of that window go too, and its caches with them:
+            // a channel joined again later has the same id, and a card about the visit
+            // before would be a row about a conversation that no longer exists.
+            forgetWindow(window.id);
             if (landing !== null) {
               focusSeq.current += 1;
               setFocus({ id: landing, seq: focusSeq.current });

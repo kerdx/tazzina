@@ -845,6 +845,8 @@ export const slashParse = (args: {
   network: number | null;
   channel: string;
   nick: string;
+  /** What this network calls a channel (`CHANTYPES`), so `/join +chan` is a channel. */
+  chantypes?: string[];
 }) => call<WireSlash>('slash', { kind: 'parse', args });
 
 /**
@@ -1366,7 +1368,7 @@ export const roomPage = (
   limit: number,
   nick: string | null,
 ) =>
-  call<{ messages: Message[]; count: number }>('room_page', {
+  call<{ messages: Message[]; count: number; trimmed?: string[] }>('room_page', {
     server,
     token,
     user,

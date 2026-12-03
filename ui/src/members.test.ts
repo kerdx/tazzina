@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionsFor, PLAIN, rankOfNick, rosterOf } from './members';
+import { actionsFor, movesRoster, PLAIN, rankOfNick, rosterOf } from './members';
 import type { MenuRow, RankedMember, Roster } from './members';
 import type { GrappaWindow } from './types';
 
@@ -148,6 +148,27 @@ describe('rosterOf', () => {
     expect(rosterOf(window)?.groups).toEqual([{ bucket: 'staff', from: 0, to: 2 }]);
     expect(rankOfNick(window, 'bob')).toBe(2);
     expect(rankOfNick(window, 'nobody')).toBe(PLAIN);
+  });
+
+  it('finds the reader under the server’s spelling, and not only under theirs', () => {
+    // IRC names are case-insensitive; the roster keeps the wire's spelling. A byte
+    // comparison said the reader had no rank here, and every staff row of every menu went
+    // grey for a nick the ircd happened to spell with a capital (`STATE` §5.45).
+    const window = window_({
+      members: [{ nick: 'Tazzina', mode: '@', rank: 2 }] as RankedMember[],
+      roster: { groups: [{ bucket: 'staff', from: 0, to: 1 }], names: [], menu: [] },
+    });
+    expect(rankOfNick(window, 'tazzina')).toBe(2);
+    expect(rankOfNick(window, 'TAZZINA')).toBe(2);
+  });
+
+  it('knows which rows move the roster, so a slow read cannot undo one', () => {
+    // The epoch guard in `App` turns on this: a `GET …/members` asked for before a join is
+    // older news, and applying it put the departed member back in the rail.
+    expect(movesRoster({ event: { kind: 'join' } })).toBe(true);
+    expect(movesRoster({ event: { kind: 'mode' } })).toBe(true);
+    expect(movesRoster({ event: { kind: 'privmsg' } })).toBe(false);
+    expect(movesRoster({})).toBe(false);
   });
 
   it('refuses a roster that no longer describes the members beside it', () => {

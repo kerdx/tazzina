@@ -1,3 +1,4 @@
+import { foldBy } from './isupport';
 import { t } from './i18n';
 import type { Key } from './i18n';
 import type { GrappaWindow, Member } from './types';
@@ -75,6 +76,26 @@ export interface MemberAction {
   hint?: string;
 }
 
+/**
+ * Whether a row is one the roster answers to.
+ *
+ * The member list is the fold's ledger: a `:mode` row, a join, a part, a kick, a rename or
+ * a fresh seed moves it, and a read that was asked for before one of those landed is
+ * older news. `loadMembers` keeps an epoch per window so a slow answer cannot undo a
+ * frame that has already been drawn.
+ */
+export function movesRoster(row: { event?: { kind?: string } }): boolean {
+  const kind = row.event?.kind;
+  return (
+    kind === 'join' ||
+    kind === 'part' ||
+    kind === 'quit' ||
+    kind === 'kick' ||
+    kind === 'nick_change' ||
+    kind === 'mode'
+  );
+}
+
 /** The window's members with the rung the session gave them. */
 export function rankedOf(window: GrappaWindow): RankedMember[] {
   return window.members as RankedMember[];
@@ -113,9 +134,20 @@ export function rosterOf(window: GrappaWindow): Roster | null {
   return delivered;
 }
 
-/** The rung of `nick` in this window, or `PLAIN` for a nick the roster does not list. */
+/**
+ * The rung of `nick` in this window, or `PLAIN` for a nick the roster does not list.
+ *
+ * IRC names are case-insensitive and the roster keeps the server's spelling, so the
+ * comparison folds: a byte comparison said the reader had no rank at all, and every staff
+ * row of every member menu went grey (`docs/STATE.md` §5.45).
+ */
 export function rankOfNick(window: GrappaWindow, nick: string): number {
-  return rankedOf(window).find((member) => member.nick === nick)?.rank ?? PLAIN;
+  const casemapping = window.isupport?.casemapping;
+  const wanted = foldBy(nick, casemapping);
+  return (
+    rankedOf(window).find((member) => foldBy(member.nick, casemapping) === wanted)?.rank ??
+    PLAIN
+  );
 }
 
 /** The words on a row, and the payload its click sends. */

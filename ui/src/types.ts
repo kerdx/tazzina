@@ -65,6 +65,14 @@ export interface GrappaWindow {
   e2e: boolean;
   pinned?: boolean;
   presence?: 'online' | 'offline' | null;
+  /**
+   * The nick **this network** knows the session by.
+   *
+   * One account can be on two networks under two names, so «is this row mine» and «what
+   * may I do here» are questions per network (`state::OwnNicks`). The rust side stamps it
+   * on every window it hands out; a window that predates that has only the session's nick.
+   */
+  ownNick?: string;
   lastActivity: string;
   /** The same instant as `lastActivity`, in ms: what the list sorts on. */
   lastAt?: number;
