@@ -146,9 +146,12 @@ pub fn command(
             continue;
         }
         removes.push(letter.clone());
-        // `-k` carries the key it removes; `-l` never carries the limit it drops, and a
-        // list mode is cleared by removing its entries, not by the mode.
-        if takes && !current.is_empty() && letter != "l" && !is_list_mode(table, &letter) {
+        // `-k` carries the key it removes; a **type C** letter (`l` on every network this
+        // client has met) never carries the value it drops, and a list mode is cleared by
+        // removing its entries, not by the mode. The class is read off the network's own
+        // `CHANMODES` instead of a letter name, which is where a second type-C letter would
+        // otherwise be sent a parameter the server reads as the next letter's.
+        if takes && !current.is_empty() && !is_drop_without_value(table, &letter) {
             remove_params.push(current);
         }
     }
@@ -170,8 +173,16 @@ pub fn command(
     Some(ModeChange { modes, params })
 }
 
-fn is_list_mode(table: Option<&Isupport>, letter: &str) -> bool {
-    table.is_some_and(|table| table.chanmodes.a.iter().any(|known| known == letter))
+/// Whether a letter drops its value without carrying it: a type-A list (cleared by its
+/// entries) or a type-C letter (set with a parameter, unset without one).
+fn is_drop_without_value(table: Option<&Isupport>, letter: &str) -> bool {
+    let Some(table) = table else {
+        // Before the 005 there is no class to read: the one letter every network this
+        // client has met treats that way is `l`.
+        return letter == "l";
+    };
+    table.chanmodes.a.iter().any(|known| known == letter)
+        || table.chanmodes.c.iter().any(|known| known == letter)
 }
 
 /// The sigil a membership mode letter grants, for the rows that take a nick.
@@ -298,6 +309,27 @@ mod tests {
         .expect("a change");
         assert_eq!(change.modes, "-kl");
         assert_eq!(change.params, ["chiave"], "`-l` never carries the limit it drops");
+    }
+
+    /// A network whose type-C group is more than `l` (`CHANMODES=b,k,l,f`): the letter that
+    /// drops its value without carrying it is a **class**, not a name.
+    #[test]
+    fn a_second_type_c_letter_also_drops_its_value() {
+        let table = fold(&json!({
+            "chanmodes_a": ["b"], "chanmodes_b": ["k"], "chanmodes_c": ["l", "f"],
+            "chanmodes_d": ["i"], "list_modes_queryable": ["b"],
+            "prefix": { "o": "@" }, "prefix_order": ["o"], "chantypes": ["#"],
+        }))
+        .expect("a table");
+        let before = state(&["f"], &[("f", "acceso")]);
+        let change = command(
+            Some(&table),
+            Some(&before),
+            &want(&[("f", Want::Flag(false))]),
+        )
+        .expect("a change");
+        assert_eq!(change.modes, "-f");
+        assert!(change.params.is_empty(), "`-f` carries nothing: {:?}", change.params);
     }
 
     #[test]

@@ -146,6 +146,33 @@ pub fn fold(payload: &Value) -> Option<Isupport> {
     })
 }
 
+/// A name folded the way the network folds it (`casemapping`, RFC 1459 §2.2).
+///
+/// `rfc1459` is what most ircds advertise: `[]\\~` fold to `{}|^` on top of the ASCII
+/// case fold, so two spellings are one person. `ascii` folds nothing else, and a table this
+/// client has not been handed folds ASCII — which is exactly what the wire does to a topic
+/// (`event::fold`), and is the answer that invents nothing.
+pub fn fold_by(name: &str, casemapping: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for character in name.chars() {
+        let lower = character.to_ascii_lowercase();
+        let folded = match (casemapping, lower) {
+            ("rfc1459" | "rfc1459-strict", '[') => '{',
+            ("rfc1459" | "rfc1459-strict", ']') => '}',
+            ("rfc1459" | "rfc1459-strict", '\\') => '|',
+            ("rfc1459", '~') => '^',
+            _ => lower,
+        };
+        out.push(folded);
+    }
+    out
+}
+
+/// Whether two names are the same name on a network that folds with `casemapping`.
+pub fn same_in(name: &str, other: &str, casemapping: &str) -> bool {
+    fold_by(name, casemapping) == fold_by(other, casemapping)
+}
+
 /// The membership sigils, highest rank first.
 ///
 /// An advertised network answers its own order; one that has not spoken yet answers
@@ -305,6 +332,19 @@ mod tests {
         // `prefix_order` naming a letter the map does not carry is a table nobody can
         // read: skipping the gap silently would rank by an order that is half known.
         assert!(fold(&payload(json!({ "prefix_order": ["q", "z"] }))).is_none());
+    }
+
+    /// RFC 1459 §2.2: `[]\~` are the upper case of `{}|^`, and `rfc1459-strict` leaves the
+    /// tilde out. `ascii` folds nothing but the letters.
+    #[test]
+    fn a_name_folds_the_way_the_network_says_it_does() {
+        assert!(same_in("Anna[1]", "anna{1}", "rfc1459"));
+        assert!(same_in("a\\b", "A|b", "rfc1459"));
+        assert!(same_in("a~b", "a^b", "rfc1459"));
+        // Strict keeps the tilde, and `ascii` keeps all four.
+        assert!(!same_in("a~b", "a^b", "rfc1459-strict"));
+        assert!(!same_in("Anna[1]", "anna{1}", "ascii"));
+        assert!(same_in("Anna[1]", "anna[1]", "ascii"));
     }
 
     #[test]

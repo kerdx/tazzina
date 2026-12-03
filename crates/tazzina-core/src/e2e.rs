@@ -377,24 +377,66 @@ pub fn fragment(
     to: &str,
     budget: usize,
 ) -> Result<Vec<String>, E2eError> {
-    let total = lines_needed(payload.len(), budget, verb, msgid, from, to)
+    let mut total = lines_needed(payload.len(), budget, verb, msgid, from, to)
         .ok_or(E2eError::TooLong(payload.len(), budget))?;
-    let head = frame_head_len(verb, msgid, total, from, to);
-    let room = budget - head;
+    let mut chunks = cut(payload, budget, verb, msgid, from, to, total);
+    // A cut taken on a character boundary carries a byte or two fewer than `room`, so the
+    // predicted count can be one short. The room also depends on the digits of the count,
+    // which is why the second pass uses the real one. One recomputation settles it: the
+    // width of `total` cannot grow again by a digit.
+    if chunks.len() > total {
+        total = chunks.len();
+        chunks = cut(payload, budget, verb, msgid, from, to, total);
+    }
     let mut lines = Vec::with_capacity(total);
-    for index in 1..=total {
-        let start = (index - 1) * room;
-        let end = (start + room).min(payload.len());
-        let chunk = &payload[start..end];
+    for (index, chunk) in chunks.into_iter().enumerate() {
         // The frame is head + chunk + closing `\x01`, assembled once: the head already
         // ends with the space the chunk follows.
         lines.push(format!(
             "{}{}\u{1}",
-            frame_prefix(verb, msgid, index, total, from, to),
+            frame_prefix(verb, msgid, index + 1, total, from, to),
             chunk
         ));
     }
     Ok(lines)
+}
+
+/// The payload cut into the chunks `total` frames carry, each cut on a **character**
+/// boundary.
+///
+/// The budget is bytes (that is what the wire measures) and a cut in the middle of a
+/// multi-byte character is not a string: `&payload[start..end]` there panics, which is the
+/// one way a message in Italian could take the client down. `compose.rs` and `mirc.rs`
+/// walk `char`s for the same reason.
+fn cut<'a>(
+    payload: &'a str,
+    budget: usize,
+    verb: &str,
+    msgid: &str,
+    from: &str,
+    to: &str,
+    total: usize,
+) -> Vec<&'a str> {
+    let head = frame_head_len(verb, msgid, total, from, to);
+    let room = budget.saturating_sub(head).max(1);
+    let mut chunks: Vec<&str> = Vec::new();
+    let mut start = 0usize;
+    while start < payload.len() {
+        let mut end = (start + room).min(payload.len());
+        while end > start && !payload.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == start {
+            // A room narrower than one character still carries one: the frame is over
+            // budget and the server says so, but a chunk that cannot be cut is not a line
+            // this function may hang on.
+            let mut chars = payload[start..].chars();
+            end = chars.next().map(|one| start + one.len_utf8()).unwrap_or(payload.len());
+        }
+        chunks.push(&payload[start..end]);
+        start = end;
+    }
+    chunks
 }
 
 /// One frame, read: the seven fields and nothing else.
@@ -1222,6 +1264,26 @@ mod tests {
             assert!(line.starts_with('\u{1}') && line.ends_with('\u{1}'));
             let frame = parse_frame(line).expect("a frame we cut is a frame we read");
             assert_eq!(frame.verb, "msg");
+            whole = reassembly.push(&frame).or(whole);
+        }
+        assert_eq!(whole.as_deref(), Some(payload));
+    }
+
+    /// A message in Italian is multi-byte and the wire's budget is bytes: a cut inside a
+    /// character used to panic, and a chunk trimmed back to a boundary must still carry
+    /// **all** of the payload, in as many frames as it really takes.
+    #[test]
+    fn a_cut_inside_a_multi_byte_character_is_taken_on_a_boundary() {
+        let payload = "aaaàèè";
+        let lines =
+            fragment(payload, "msg", "q83vEjRWeJA", "didA", "didB", 40).expect("a payload");
+        let mut reassembly = Reassembly::new();
+        let mut whole = None;
+        for (index, line) in lines.iter().enumerate() {
+            assert!(line.len() <= 40, "a frame over budget: {line:?}");
+            let frame = parse_frame(line).expect("a frame");
+            assert_eq!(frame.index, index + 1);
+            assert_eq!(frame.total, lines.len());
             whole = reassembly.push(&frame).or(whole);
         }
         assert_eq!(whole.as_deref(), Some(payload));

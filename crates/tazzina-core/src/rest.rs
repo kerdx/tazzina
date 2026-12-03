@@ -1370,11 +1370,18 @@ impl Rest {
         );
         self.post_value(
             &path,
-            serde_json::json!({ "body": body, "notice_target": target }),
+            serde_json::json!({ "body": one_line(body), "notice_target": target }),
         )
         .await
     }
 
+    /// One line from a body that may hold more than one.
+    ///
+    /// RFC 2812 §2.3 forbids CR and LF in a middle parameter, and this door hands the text
+    /// to an IRC line: a draft with a newline in it (Shift+Enter, or a paste) would either
+    /// be split into two commands upstream or refused. A bouncer has nowhere to put a
+    /// second line, so a line break becomes the space a reader meant by it.
+    ///
     /// `POST /networks/:slug/channels/:channel_id/messages` — the send door.
     ///
     /// `201` answers with the echo row (and quietly advances your read cursor to
@@ -1396,7 +1403,7 @@ impl Rest {
             escape_path(network),
             escape_path(channel)
         );
-        self.post_value(&path, serde_json::json!({ "body": body }))
+        self.post_value(&path, serde_json::json!({ "body": one_line(body) }))
             .await
     }
 
@@ -3002,8 +3009,44 @@ impl From<serde_json::Error> for RestError {
     }
 }
 
+/// A body with every line break turned into a space (see `send_message`).
+fn one_line(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut space = false;
+    for character in body.chars() {
+        if character == '\r' || character == '\n' {
+            space = true;
+            continue;
+        }
+        if space {
+            // One break is one space: the indentation on the next line was never text
+            // anybody typed into a channel.
+            if character.is_whitespace() {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+        }
+        out.push(character);
+    }
+    out
+}
+
+/// The path segment a channel or a network needs.
 #[cfg(test)]
 mod tests {
+    /// A draft with a line break in it is one line by the time it reaches the door: RFC
+    /// 2812 §2.3 forbids CR and LF in a parameter, and a bouncer has nowhere to put a
+    /// second line.
+    #[test]
+    fn a_body_with_a_line_break_is_one_line() {
+        assert_eq!(super::one_line("ciao\na tutti"), "ciao a tutti");
+        assert_eq!(super::one_line("  ciao\r\n  a tutti  "), "  ciao a tutti  ");
+        assert_eq!(super::one_line("nessun ritorno"), "nessun ritorno");
+    }
+
     use super::*;
 
     #[test]

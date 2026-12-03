@@ -178,8 +178,10 @@ pub fn parse(body: &str) -> Vec<Run> {
                         index += 1;
                     }
                 }
-                if fg.is_empty() {
-                    // `\x03` with no digits: both colours back to default.
+                if fg.is_empty() && bg.is_empty() {
+                    // `\x03` on its own: both colours back to default. The `,<bg>` form is
+                    // a different instruction — «default ink, this background» — and reading
+                    // it as a reset painted a peer's red box on the reader's own paper.
                     state.fg = None;
                     state.bg = None;
                 } else {
@@ -215,7 +217,8 @@ pub fn parse(body: &str) -> Vec<Run> {
                 let complete = |value: &str| {
                     (value.chars().count() == 6).then(|| format!("#{}", value.to_ascii_lowercase()))
                 };
-                if fg.is_empty() {
+                if fg.is_empty() && bg.is_empty() {
+                    // As above: `\x04` alone resets, `\x04,<bg>` only paints the ground.
                     state.fg = None;
                     state.bg = None;
                 } else {
@@ -297,6 +300,21 @@ mod tests {
         assert_eq!(runs[0].fg.as_deref(), Some("#000000"));
         assert_eq!(runs[0].bg, None);
         assert_eq!(runs[0].text, ",xx");
+    }
+
+    /// `\x03,<bg>` is «default ink, this background», not a reset: the code parses a
+    /// ground and used to throw it away, painting a peer's red box on the reader's paper.
+    #[test]
+    fn a_background_with_no_foreground_paints_the_ground_and_nothing_else() {
+        let runs = parse("\u{3},4rosso");
+        assert_eq!(runs[0].fg, None);
+        assert_eq!(runs[0].bg.as_deref(), Some("#ff0000"));
+        assert_eq!(runs[0].text, "rosso");
+
+        let runs = parse("\u{3}rosso");
+        assert_eq!(runs[0].fg, None);
+        assert_eq!(runs[0].bg, None);
+        assert_eq!(runs[0].text, "rosso");
     }
 
     #[test]
