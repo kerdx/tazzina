@@ -680,6 +680,170 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     the window list. `displayPrefs.test.ts`, `complete.test.ts` pin the two that are arithmetic;
     `list.today` is gone with the hard-coded label.
 
+62. **`/who` never drew a table, and its rows wore another row's places.** Two halves of one
+    answer. `ui/src/who.ts::placed` asked `Array.isArray(user.at)`, while
+    `numerics::dress_who` writes `at` as a **map** of column → `[ascending, descending]`
+    (pinned by `a_who_frame_arrives_with_its_rows_placed`), so every row was rejected and the
+    dialog said «nessun risultato» about a reply the thread had just drawn. And the dressing
+    read `places.get(index)` — the element's position in the input — instead of
+    `places.get(row)`, so a `who_user` with no nick before a real one shifted every place by
+    one and the last row was left without any: `Zoe` vanished and `ann` sorted as her. Found
+    by a reviewer reading the two files side by side, and by asking what a ghost in the middle
+    of the list does. Tests: `ui/src/who.test.ts` (the shape, and the two directions of one
+    column) and `a_who_frame_arrives_with_its_rows_placed`, which now also pins the ghost in
+    front.
+
+63. **`umode_changed` was thrown away: the frame names the network by id and the fold looked
+    for a slug.** `server_of(&windows, network)` reads the payload's `network` or the topic's
+    segment — and this event has neither: it rides the **user** topic and carries
+    `{network_id, modes}` (§3, measured in `tests/live_umode.rs`). The arm returned
+    `untouched` for every frame, so `Window.umodes`/`supported_umodes` were never written and
+    the umode dialog was permanently empty («la rete non ha detto nulla»). The old test passed
+    only because it invented `"network": "azzurra"` in its fixture — the fixture now uses the
+    documented shape, and both roads are pinned: the window stamped with that id, and
+    `/boot`'s pairs for a session that was never stamped. The *menu* half needed one more
+    thing: `supported_umodes_changed` is `changed: false` by design, and the webview used to
+    throw away every frame that changed no window — see §5.72.
+
+64. **A conversation minted by a push was never subscribed, so it stayed mute.**
+    `query_windows_list` draws a DM for a window this client did not have (and reopens one it
+    had closed) — and answered `changed` with no `opened`, while the only thing that makes a
+    shell write a `phx_join` is that flag (§7). The window was on screen and carried nothing
+    for the session. Fix: the arm collects the windows it brought into being or reopened, and
+    `Applied.opened` is a **list** now (`Option<Opened>` could only name one of them): one
+    push from another device can carry every conversation at once. `live.rs` subscribes each,
+    and both shells write a join per entry. Tests: `a_query_listed_by_the_server_opens_a_window_and_says_so`
+    (one and two at a time), `a_conversation_the_list_carries_again_is_reopened`.
+
+65. **A `quit` left a ghost in every column.** grappa files a quit with **no** `channel`
+    (`e8326a7`), and `apply_row`'s channel-less branch returns before the roster bookkeeping —
+    so the row was drawn in `$server` and the quitter stayed a member of every channel of that
+    network: a nick the ircd no longer has, with a member menu that still offered `/op` and
+    `/kick`, until the next subscribe reseeded the list. A `nick_change` had the same shape at
+    one remove: it rewrote the roster of the channel the row named and no other, though a
+    rename renames that person everywhere. Fix: `sweep_members` runs over the network's windows
+    for both kinds. Tests: `a_quit_with_no_channel_lands_in_the_network_window_as_a_row`,
+    `a_rename_reaches_every_channel_the_person_is_in`.
+
+66. **A reported zero was turned into «the server did not say».** `lusers_bundle` kept only
+    positive integers, so an ircd with no operators answered `operators: 0` and the row read
+    «operatori —»: the row asked a question the server had answered. `null` is the reply that
+    did not carry the count and a number is a count, zero included — the same distinction
+    `digest::UploadCaps` documents in the other direction. Test:
+    `a_lusers_tally_keeps_the_numbers_and_drops_everything_else`.
+
+67. **The frame that lowers a badge was the one that never asked for it to be re-read.**
+    `read_cursor_set` clears a window's counters and set no `applied.counts`, while
+    `window_counts` and the channel join reply both do — and `counts` is the only live trigger
+    for `refreshBadge()`. A read on another device emptied the channel and left the top bar
+    on the old total. `App.tsx:735` describes this bug as fixed; two of the three carriers had
+    been. Test: `reading_a_window_empties_it_and_seeding_members_ranks_them`.
+
+68. **The page cache held the whole room under one window's name.** The effect that keeps what
+    a window has drawn stored `room.messages` — every window's rows — and the paint path
+    (`withPage`) put the page in front of the thread without asking whose rows they were: two
+    windows plus «carica i precedenti» plus a switch drew the other thread twice, with the
+    same id twice. `withPage` now takes a page as this window's rows and the cache keeps only
+    them. While there: «carica i precedenti» ignored `page.trimmed` (the open path honoured
+    it), so the webview outgrew the session's ceiling for ever and `oldestId` anchored the
+    next request on a row nobody held. Tests: `lets the page in front of what it holds…`,
+    `takes the page as this window's rows, even when the caller hands in a room`.
+
+69. **`/msg` guessed a channel by `#`, and compared names byte for byte.** The verb routed
+    `#canale` to the channel window — but with a literal sigil, the fix of §5.56 stopping at
+    the door, so a `+canale` on a network that publishes `+` opened a conversation with a nick
+    nobody has. And `/msg Pippo` for a session holding `pippo` minted a **twin** window
+    (the id was built from the typed spelling and compared exactly), while `/msg Tazzina` was
+    not recognised as the reader's own nick. Fix: one answer to «is this a channel?»
+    (`isupport.ts::isChannelName` — the network's `CHANTYPES`, the RFC wide set when it said
+    nothing; `slash.rs::is_channel` is the twin) and `sameName`/`foldBy` for every name
+    comparison. The twin was not one: its fallback (no 005 yet) was `#&` while the UI's was
+    `#&+!`, so `/invite alice` inside a `+canale` was refused by the client. Both read the
+    wide set now, and §5.73 is the same mistake in the other half of the fold.
+
+70. **The reader's own nick was one string for a session, not one per network.** `selfNick()`
+    is the account's, and a session can be attached to several networks at once — so the
+    optimistic row, the send, the history page's `own` marking, the e2e line, the notification
+    check and the slash parse were all told the wrong nick on the second network: the reader's
+    own line was drawn as a stranger's, and `settle` could not pair it with the echo, so it
+    was drawn twice. `ownNickOf(window)` reads `window.ownNick` and falls back to the account's.
+    The rail's «tu» badge was the visible half — it compared the account nick byte for byte and
+    marked a member who happened to have it (`ProfileRail.tsx`): now
+    `sameName(member.nick, window.ownNick ?? nick, casemapping)`.
+
+71. **Six more, each a decision taken where the fact was available.** `speaksAlready` was
+    membership where the question is a **count** (`lineCopies`): the same words typed twice
+    stayed invisible until the echo landed, and a second send that failed was reported as
+    delivered. Esc closed the thread search and left the keyboard on `<body>`, so the next
+    line went nowhere. ↓ after ↑ gave back the line just recalled instead of the draft being
+    written (`liveDraft`). `/part` chose its landing row from the room's insertion order
+    rather than the ordered list the reader sees. Tab classified a word with `#&` while the
+    rest of the client asks `CHANTYPES`. `Boot`'s channel list classified a `+prova` as a
+    conversation (`boot_fold::CHANNEL_SIGILS`, wide set; the server's own `channels` entry
+    is what settles it, and a name that only has history still gets no window — the rule
+    `#`/`&` already had). Plus two wire facts: `Retry-After` is **seconds** and was stored in
+    `retry_after_ms` unconverted (`rest.rs::retry_after`), and the strict casemapping is
+    spelled `strict-rfc1459` — both files read it backwards, which folded a strict network as
+    ASCII. Tests: `thread.test.ts` (the count), `settings.test.ts` (the ordered neighbour),
+    `isupport.test.ts` (the strict fold and the markers), `retry_after`, `slash.rs` (a `+`
+    channel, a DM with nothing to invite into), `boot_fold.rs` (`+prova`, `!gruppo`).
+
+72. **The webview threw away every frame that changed no window — rows included.** `App.tsx`
+    answered `if (!applied.changed) return;` before the one line that commits an answer
+    (`withLine`), and `changed` is the fold's word for «a *window* moved». So a frame whose
+    whole content is rows never reached the thread: `mentions_bundle` (the mentions card),
+    `links_bundle`, `server_reply` from the socket, an away confirmation, a recovery step,
+    `e2e_send_dropped` — and `supported_umodes_changed`, which is `changed: false` *by
+    design* because the menu is not a change of ours, so the umode dialog stayed empty
+    except on a busy socket. `withLine` already has the guard that is right (no row, no rows,
+    nothing trimmed → the same room), and the shell now commits every answer. Found by
+    asking what `adopt` does with a `changed: false` answer; no test covered it because
+    `live.test.ts` tests `withLine` and not the shell's gate.
+
+73. **A `+`/`!` channel was a channel in `/boot` and a conversation everywhere else.**
+    `Window::blank` — the classifier for every window the *fold* mints (`window_pending`,
+    `joined`, `invited`, `kicked`) — read `#&` only, while `boot_fold` had just been widened:
+    a `/join +prova` produced a window with no rail, no channel menu and no topic, and the
+    same window after a cold boot was the channel it is. The lesson of §5.71 repeated within
+    the hour: a rule about names belongs in one place, and this one lives in three
+    (`window.rs`, `boot_fold.rs`, `slash.rs`/`isupport.ts`). All of them read the RFC's wide
+    set now; `window.rs` pins it (`every_sigil_the_rfc_allows_makes_a_channel`) and
+    `slash.rs` pins the `#&`-would-refuse case.
+
+74. **A page served from the session's own cache drew raw mIRC codes.** `room_page` answers
+    `live.page_of(...)` — the fold's own `Message`s, which have no field for the resolved
+    runs — while the archive path decorates through `room::page` and the frame path through
+    `dress`. So «carica i precedenti» on a window the session still held drew `\u{2}`/`\u{3}`
+    in the body, and one page further (served from the archive) was styled again.
+    `room::cached` is the same shaping one shape lower, and both shells answer through it.
+
+75. **A reconnect re-joined the account topic and nothing else.** `Live::hello` subscribes
+    only what it has not subscribed before, and the desktop relay called it again on every
+    re-dial with the same `Live` — so after a socket drop it wrote one `phx_join` (the user
+    topic), told the webview `reopened`, and the shell looked healthy while no channel, DM or
+    `$server` row ever arrived again. `Live::reconnect` — the function written for exactly
+    this, whose doc says forgetting them «would leave the reader with windows that never
+    speak again» — had no production caller. The relay now branches on the first dial.
+
+76. **The CLI printed channels and never a private message.** `tazzina tail` joined
+    `/boot.channels` only: a DM lives on its own topic and a network's news on `$server`, so
+    `/msg tazzina ciao` was invisible in the one place a developer looks. It joins
+    `live::windows_of` now — the same list both shells share, and the comment above the old
+    loop already claimed the mistake had been avoided.
+
+77. **Four small lies, each where a fact was already in hand.** `applyServerTheme` took a
+    `previous` list that both callers omitted, so «Nessuna» cleared the store and left the
+    theme's properties on `<html>` (the module remembers now). The settings dialog's capture
+    effect depended on `onClose`, a fresh arrow per parent render, so every arriving row
+    returned focus to the old opener and took it back — the field the reader was typing in
+    lost the keyboard (the handler is read through a ref, the trap installed once per open).
+    The draft history pruned by *first* use, because `Map.set` keeps a key's old position
+    and `rememberWindow` — the function that moves it to the end — was test-only: the window
+    the reader had just typed in was the first one dropped. And the upload-TTL ladder's
+    default rung had value `"null"` while the select asked for `"default"`, so it drew
+    nothing selected for the value it is actually in. Tests: `serverTheme.test.ts`,
+    `drafts.test.ts`, and the shell covers the rest.
+
 ## 6. What the tests protect
 
 | file | protects |
