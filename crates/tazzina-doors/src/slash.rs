@@ -407,13 +407,19 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             let Some(nick) = args.first() else {
                 return Slash::notice(Notice::NeedNick);
             };
-            let channel = match args.get(1) {
-                Some(named) if named.starts_with('#') => *named,
-                _ => context.channel.as_str(),
+            // «Is this a channel?» is the network's markers, not a `#`: the second word
+            // that is one wins, and a window that is not a channel (a DM) has none to
+            // offer. Reading the sigil literally invited people into whatever window the
+            // reader was typing in, and a DM offered itself as a channel by its nick.
+            let named = args
+                .get(1)
+                .copied()
+                .filter(|named| is_channel(named, &context.chantypes));
+            let channel = match named {
+                Some(named) => named,
+                None if is_channel(&context.channel, &context.chantypes) => context.channel.as_str(),
+                None => return Slash::notice(Notice::NeedChannel),
             };
-            if channel.is_empty() {
-                return Slash::notice(Notice::NeedChannel);
-            }
             verb(context, name, "invite", json!({"channel": channel, "nick": nick}))
         }
         Rule::Kick => {
@@ -719,10 +725,11 @@ fn flatten(text: &str) -> String {
 ///
 /// The markers are the **network's** (`CHANTYPES`, RFC 2812 §2.3.1 allows `#&+!`), and the
 /// 005 table is already on the client: a hardcoded `#`/`&` refused `/join +chan` locally
-/// with a sentence that contradicted the server's own advertisement. The two wide markers
-/// are the answer only while no network has spoken.
+/// with a sentence that contradicted the server's own advertisement. The whole wide set is
+/// the answer while no network has spoken — the same fallback `ui/src/isupport.ts` and
+/// `boot_fold::CHANNEL_SIGILS` use, because a `+canale` is a channel before any 005 lands.
 fn is_channel(name: &str, chantypes: &[String]) -> bool {
-    let wide = ['#', '&'];
+    let wide = ['#', '&', '+', '!'];
     match name.chars().next() {
         Some(first) if chantypes.is_empty() => wide.contains(&first),
         Some(first) => chantypes.iter().any(|sigil| sigil.starts_with(first)),
@@ -994,12 +1001,42 @@ mod tests {
                 "payload": {"channel": "#altro", "nick": "alice"},
             })
         );
+        // The second word is a channel by the network's markers, not by a `#`: on a
+        // network that publishes `+` as one, a literal sigil sent the invitation into
+        // the window the reader was typing in and threw the name away.
+        let mut network = at();
+        network.chantypes = vec!["#".into(), "&".into(), "+".into()];
+        assert_eq!(
+            answer("/invite alice +altro", &network),
+            json!({
+                "kind": "verb",
+                "event": "invite",
+                "payload": {"channel": "+altro", "nick": "alice"},
+            })
+        );
+        // And a word that is not a channel is not one, even when it starts like a nick.
+        assert_eq!(
+            answer("/invite alice pippo", &at())["payload"]["channel"],
+            json!("#tazzina")
+        );
     }
 
     #[test]
     fn an_invite_without_a_nick_or_into_a_conversation_says_what_is_missing() {
         assert_eq!(code(&answer("/invite", &at())), "needNick");
         assert_eq!(code(&answer("/invite alice", &in_channel(""))), "needChannel");
+        // A DM is not a channel: there is nothing here to invite anybody into, and
+        // sending the peer's nick as a channel asks the server about a channel that
+        // does not exist.
+        assert_eq!(code(&answer("/invite alice", &in_channel("pippo"))), "needChannel");
+        // A `+` window before its network's 005: the wide set is the fallback on both
+        // sides, so this is an invitation into `+altro` and not a refusal.
+        let mut early = in_channel("+altro");
+        early.chantypes = vec![];
+        assert_eq!(
+            answer("/invite alice", &early)["payload"]["channel"],
+            json!("+altro")
+        );
     }
 
     #[test]

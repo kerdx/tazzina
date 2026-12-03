@@ -211,7 +211,14 @@ fn dress_who(map: &mut Map<String, Value>) {
     let places = places(&rows);
     let mut dressed = users.clone();
     for (index, row) in placement.into_iter().enumerate() {
-        let (Some(row), Some(places)) = (row, places.get(index).copied()) else {
+        // `placement` already carries the row this element became: an element with no
+        // nick takes no place, so the input position and the row's index drift apart the
+        // first time one is skipped — and the dressed row would wear the next one's
+        // places, or none at all.
+        let Some(row) = row else {
+            continue;
+        };
+        let Some(places) = places.get(row).copied() else {
             continue;
         };
         let Some(Value::Object(fields)) = dressed.get_mut(index) else {
@@ -674,6 +681,18 @@ mod tests {
             .push(json!({ "server": "ergo.test" }));
         let dressed = with_numerics(with_ghost);
         assert!(dressed["users"][2].get("at").is_none());
+
+        // A ghost **before** the people is where the position and the row stopped
+        // agreeing: `ann` took `Zoe`'s places and `Zoe` was left with none, so she
+        // vanished from the table and `ann` sorted as somebody else.
+        let mut leading = payload.clone();
+        let users = leading["users"].as_array_mut().unwrap();
+        users.insert(0, json!({ "server": "ergo.test" }));
+        let dressed = with_numerics(leading);
+        let users = dressed["users"].as_array().expect("users is a list");
+        assert!(users[0].get("at").is_none(), "the ghost takes no place");
+        assert_eq!(users[1]["at"]["nick"], json!([1, 0]), "Zoe keeps her own places");
+        assert_eq!(users[2]["at"]["nick"], json!([0, 1]), "and ann hers");
     }
 
     // ------------------------------------------------------------- the 311/318

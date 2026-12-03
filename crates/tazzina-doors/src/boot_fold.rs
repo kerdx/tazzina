@@ -32,10 +32,17 @@ use serde_json::{json, Map, Value};
 /// there. A window named after the network would receive none of it.
 pub const SERVER_WINDOW: &str = "$server";
 
-/// Rows a human wrote. Everything else is a membership or state change, and its
-/// sentence is composed by the renderer.
+/// The markers a name can carry when nothing better is known.
+///
+/// `/boot` says which names are channels (`channels`) and carries no 005 table for a
+/// network, so a name that only has history is classified by the RFC 2812 §2.3.1 wide
+/// set — the narrow `#&` pair turned a `+canale` into a conversation with a machine, and
+/// the window then had no menu, no rail and no topic of its own. A declared channel is a
+/// channel whatever its marker is: the server's own word settles that half.
+const CHANNEL_SIGILS: [char; 4] = ['#', '&', '+', '!'];
+
 fn is_window_name(name: &str) -> bool {
-    name.starts_with('#') || name.starts_with('&')
+    matches!(name.chars().next(), Some(first) if CHANNEL_SIGILS.contains(&first))
 }
 
 /// `networks` is an array in the generated type, and a single object when a
@@ -200,9 +207,13 @@ pub fn with_boot(value: Value) -> Value {
                 names.push(name.to_string());
             }
         };
+        // What the server listed under `channels` is a channel by its own word, whatever
+        // marker it wears: the kind below reads this before it guesses from the sigil.
+        let mut declared_names: Vec<String> = Vec::new();
         for channel in &declared {
             if let Some(name) = channel.get("name").and_then(Value::as_str) {
                 add(name, &mut names);
+                add(name, &mut declared_names);
             }
         }
         if let Some(map) = history.as_object() {
@@ -224,7 +235,16 @@ pub fn with_boot(value: Value) -> Value {
                     .cloned()
                     .unwrap_or_default(),
             );
-            let kind = if is_window_name(&name) { "channel" } else { "dm" };
+            // Two roads to `names`: what the server listed under `channels`, and what is a
+            // conversation by its sigil. `declared_names` is therefore the whole answer for
+            // a channel, and `is_window_name` decides between the two kinds for the rest.
+            let kind = if declared_names.iter().any(|known| known == &name)
+                || is_window_name(&name)
+            {
+                "channel"
+            } else {
+                "dm"
+            };
             let built = window(&slug, &name, network_id, kind, &thread, ours);
             rows_into(&mut messages, &format!("{slug}/{name}"), &thread, ours);
             windows.push(built);
@@ -333,6 +353,24 @@ mod tests {
         assert_eq!(kind("azzurra/Guest87449"), json!("dm"));
         assert_eq!(kind("azzurra/#rust"), json!("channel"));
         assert_eq!(kind("azzurra/$server"), json!("server"));
+
+        // A channel the server lists is a channel whatever marker it wears: `/boot`
+        // carries no 005, so a sign this file guessed at turned a `+prova` into a
+        // conversation — no menu, no rail, no topic.
+        let assembled = with_boot(json!({
+            "networks": [{ "id": 1, "slug": "net", "nick": "me" }],
+            "channels": { "net": [{ "name": "+prova" }, { "name": "!gruppo" }] },
+            "heads": {},
+        }));
+        for name in ["+prova", "!gruppo"] {
+            let window = assembled["windows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|window| window["name"] == json!(name))
+                .unwrap_or_else(|| panic!("no window for {name}"));
+            assert_eq!(window["kind"], json!("channel"), "{name} is a channel");
+        }
     }
 
     /// The rows of one window, in the order `/boot` keeps them.

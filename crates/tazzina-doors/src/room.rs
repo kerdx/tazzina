@@ -70,6 +70,37 @@ fn one(nick: Option<&str>, window_id: &str, row: &Value) -> Option<Value> {
     Some(value)
 }
 
+/// The rows of a page the session already holds, dressed for the screen.
+///
+/// `Message` has no field for the resolved runs — they belong to the renderer — and the
+/// scrollback cache keeps the fold's own rows, so a page served from it arrived with
+/// `\u{2}`/`\u{3}` still in the body while the same rows drawn live were styled, and one
+/// page older (served from the archive, which dresses) was styled again. Same rule as
+/// `page`, one shape lower.
+pub fn cached(messages: Vec<tazzina_core::window::Message>) -> Value {
+    let rows: Vec<Value> = messages
+        .into_iter()
+        .map(|message| {
+            let body = message.body.clone();
+            let mut value = serde_json::to_value(&message).unwrap_or(Value::Null);
+            if let Value::Object(map) = &mut value {
+                if !body.trim().is_empty() {
+                    map.insert(
+                        "plain".into(),
+                        Value::String(tazzina_core::mirc::plain(&body)),
+                    );
+                    map.insert(
+                        "runs".into(),
+                        serde_json::to_value(tazzina_core::mirc::parse(&body)).unwrap_or(Value::Null),
+                    );
+                }
+            }
+            value
+        })
+        .collect();
+    Value::Array(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
