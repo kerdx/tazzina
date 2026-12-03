@@ -5,6 +5,7 @@ import { UsersIcon } from './Icons';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
 import { actionsFor, rankOfNick, rankedOf, rosterOf } from '../members';
+import { sameName } from '../isupport';
 import type { Bucket, MemberAction, RankedMember } from '../members';
 import { MemberMenu } from './MemberMenu';
 import { hostKey } from '../whois';
@@ -187,9 +188,16 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
                       />
                       <span className="member-name">
                         {member.nick}
-                        {member.nick === nick && (
-                          <span className="you">{tr('common.you')}</span>
-                        )}
+                        {/* The row that is me: the nick **this network** knows the
+                            session by, folded the way the network folds names. The
+                            account's nick is one string and a second network has
+                            another, so comparing it byte for byte marked a stranger
+                            «tu» and left the reader unmarked. */}
+                        {sameName(
+                          member.nick,
+                          window.ownNick ?? nick,
+                          window.isupport?.casemapping,
+                        ) && <span className="you">{tr('common.you')}</span>}
                       </span>
                       {watching && (
                         <span

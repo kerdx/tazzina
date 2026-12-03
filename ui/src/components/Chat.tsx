@@ -453,6 +453,11 @@ export function Chat({
               nicks: active.members.map((member) => member.nick),
               channels: windows.filter((w) => w.kind === 'channel').map((w) => w.name),
               commands: slashCommands,
+              // «Is this word a channel?» is the network's answer (`CHANTYPES`), not a
+              // `#` this file would have to guess.
+              ...(active.isupport?.chantypes === undefined
+                ? {}
+                : { chantypes: active.isupport.chantypes }),
             }}
             session={token ? { server: identity.server, token } : undefined}
             identity={identities[active.network] ?? null}

@@ -59,6 +59,10 @@ export function historyOf(windowId: string): string[] {
 /** Remember a sent line for one window, and hand back the new history. */
 export function remember(windowId: string, line: string): string[] {
   const next = recordLine(historyOf(windowId), line);
+  // Delete before set: `Map.set` on a key that is already there keeps its **old**
+  // position, and `persist` prunes by that order — so the window the reader had just
+  // typed in was the first one dropped, and eleven windows untouched for hours stayed.
+  HISTORY.delete(windowId);
   HISTORY.set(windowId, next);
   return next;
 }

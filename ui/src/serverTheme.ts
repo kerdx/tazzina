@@ -35,6 +35,14 @@ export interface StyleRoot {
 let active: Record<string, string> | null = null;
 
 /**
+ * The property names the last projection wrote, so the next one can take them off.
+ *
+ * The two callers only ever hand in the new theme: the old one's names are this module's
+ * to remember, and a caller that had to thread them was a caller that forgot.
+ */
+let applied: string[] = [];
+
+/**
  * The projection a theme row carries, as the door resolved it, or null when the row
  * carries none («nessuna», or a row that was not decorated).
  */
@@ -61,13 +69,19 @@ export function variablesOf(slot: unknown): Record<string, string> | null {
 export function applyServerTheme(
   root: StyleRoot,
   variables: Record<string, string> | null,
-  previous: string[] = [],
+  previous: string[] = applied,
 ): string[] {
+  // The default is what *this module* wrote last time: both callers passed nothing, so the
+  // removal loop never ran and «Nessuna» left the theme's properties on `<html>` — the
+  // gallery said «no theme» while the page still wore the last one, and the local palette
+  // could not come back without a reload.
   for (const name of previous) root.style.removeProperty(name);
   active = variables;
-  if (variables === null) return [];
+  applied = [];
+  if (variables === null) return applied;
+  applied = Object.keys(variables);
   for (const [name, value] of Object.entries(variables)) root.style.setProperty(name, value);
-  return Object.keys(variables);
+  return applied;
 }
 
 /**

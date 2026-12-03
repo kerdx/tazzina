@@ -139,6 +139,14 @@ export function ChatPane({
    * that drew the menu.
    */
   const draftRef = useRef('');
+  /**
+   * What was being written when the history walk began.
+   *
+   * `recall` gives the live draft back when it steps down past the newest line, and
+   * the composer used to hand it **itself** — so the value it gave back was the line
+   * it had just recalled, and the half-written message was gone for good.
+   */
+  const liveDraft = useRef('');
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
@@ -191,21 +199,20 @@ export function ChatPane({
   /** Where the caret was when the picker opened: an insertion goes there. */
   const caret = useRef<number | null>(null);
 
-  // Opening a window puts the caret in the composer.
+  // The composer takes the keyboard, and keeps it.
   //
   // The pane is remounted per window (`Chat` keys it by id), so this runs once
   // per switch: a client is for writing, and reaching for the mouse between two
   // channels is the tax this removes. The search bar, if it is open, keeps the
-  // keyboard — it is the thing the reader just asked for.
+  // keyboard — it is the thing the reader just asked for — and when it closes the
+  // composer takes it back: the field it was in unmounts, and focus falls to
+  // `<body>`, where a typed line goes nowhere at all.
   useEffect(() => {
-    if (search === null) field.current?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // An open search takes the keyboard, and Escape gives it back: the button
-  // that opened it is a header button, not a mode the reader has to leave.
-  useEffect(() => {
-    if (search !== null) searchField.current?.focus();
+    if (search !== null) {
+      searchField.current?.focus();
+      return;
+    }
+    field.current?.focus();
   }, [search !== null]);
 
   // The panel's own keys. They are global because the panels have no focus of
@@ -658,6 +665,7 @@ export function ChatPane({
               // Typing takes the composer back: the next arrow starts from what
               // is being written, not from a line recalled before it.
               setRecalled(-1);
+              liveDraft.current = event.target.value;
               caret.current = event.target.selectionStart;
             }}
             onPaste={(event) => {
@@ -698,7 +706,13 @@ export function ChatPane({
                     ? node.selectionStart === 0 && node.selectionEnd === 0
                     : node.selectionStart === draft.length && node.selectionEnd === draft.length;
                 if (atEdge) {
-                  const walked = recall(history, recalled, event.key === 'ArrowUp' ? 'up' : 'down', draft);
+                  if (recalled === -1) liveDraft.current = draft;
+                  const walked = recall(
+                    history,
+                    recalled,
+                    event.key === 'ArrowUp' ? 'up' : 'down',
+                    recalled === -1 ? draft : liveDraft.current,
+                  );
                   if (walked.text !== draft || walked.at !== recalled) {
                     event.preventDefault();
                     setDraft(walked.text);

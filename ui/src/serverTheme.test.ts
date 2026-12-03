@@ -52,6 +52,17 @@ describe('applyServerTheme', () => {
     expect(second).toEqual(['--surface']);
   });
 
+  it('takes off what it wrote itself, without being told which names those were', () => {
+    // Both callers passed no `previous`, so the removal loop never ran and «Nessuna» left
+    // the theme on `<html>` while saying there was none. The module keeps the list now.
+    const element = root();
+    applyServerTheme(element, projection);
+    applyServerTheme(element, { '--surface': '#000000' });
+    expect(element.written).toEqual({ '--surface': '#000000' });
+    expect(applyServerTheme(element, null)).toEqual([]);
+    expect(element.written).toEqual({});
+  });
+
   it('clears everything for «no server theme», store included', () => {
     const element = root();
     const written = applyServerTheme(element, { '--nick-4': '#abcde0', ...projection });

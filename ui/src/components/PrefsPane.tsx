@@ -146,7 +146,7 @@ export function PrefsPane({
       <label className="network-field">
         <span>{tr('shell.prefs.ttl')}</span>
         <select
-          value={ttl === null ? 'default' : String(ttl)}
+          value={String(ttl)}
           aria-label={tr('shell.prefs.ttl')}
           onChange={(event) => {
             const pick = TTL_LADDER.find((step) => String(step.seconds) === event.target.value);

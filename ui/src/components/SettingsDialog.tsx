@@ -150,6 +150,14 @@ export function SettingsDialog({
    * block it belongs to, and the first of a repeated sentence keeps it.
    */
 
+  // `onClose` arrives as a fresh arrow on every parent render (a row landing is enough),
+  // and an effect that depended on it re-ran the whole capture: the old opener got the
+  // focus back and the panel took it again, so the field the reader was typing in lost the
+  // keyboard mid-sentence. The handler is read through a ref and the trap is installed
+  // once per open.
+  const close = useRef(onClose);
+  close.current = onClose;
+
   useEffect(() => {
     // The panel takes the focus, not the first switch: a focus ring painted on
     // load reads as "this one is chosen", and the chosen one is already marked.
@@ -159,7 +167,7 @@ export function SettingsDialog({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        close.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -186,7 +194,7 @@ export function SettingsDialog({
       }
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (!panel.current?.contains(event.target as Node)) onClose();
+      if (!panel.current?.contains(event.target as Node)) close.current();
     };
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onPointerDown);
@@ -197,7 +205,8 @@ export function SettingsDialog({
       // <body> loses the place for anybody on a keyboard.
       opener?.focus?.();
     };
-  }, [onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // A search that hides the group you were looking at lands on the first group
   // that still has a match, so typing never leaves an empty pane.

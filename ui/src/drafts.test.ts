@@ -125,6 +125,29 @@ describe('the history that survives a reload', () => {
     setHistoryStore(null);
   });
 
+  it('keeps the window the reader used last, not the one it met first', () => {
+    // `Map.set` on a key already there keeps its old position, and `persist` prunes by
+    // that order: with one window too many, the one just typed in was the first dropped
+    // and `↑` had nothing to recall for it.
+    const data = new Map<string, string>();
+    setHistoryStore({
+      read: (key) => data.get(key) ?? null,
+      write: (key, value) => void data.set(key, value),
+    });
+    loadHistories();
+    for (let index = 1; index <= WINDOW_LIMIT; index += 1) {
+      rememberAndPersist(`w${index}`, 'primo');
+    }
+    // The first window is used again: it moves to the end of the order.
+    rememberAndPersist('w1', 'secondo');
+    // …and a thirteenth window is what pushes one row out.
+    rememberAndPersist(`w${WINDOW_LIMIT + 1}`, 'nuovo');
+    const stored = decodeHistories(data.get(HISTORY_KEY) ?? null);
+    expect(Object.keys(stored)).toHaveLength(WINDOW_LIMIT);
+    expect(stored['w1']).toEqual(['primo', 'secondo']);
+    setHistoryStore(null);
+  });
+
   it('survives a store that refuses to write', () => {
     setHistoryStore({
       read: () => null,
