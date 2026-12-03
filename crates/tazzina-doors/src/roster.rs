@@ -149,7 +149,7 @@ pub fn sort_members(members: &[Ranked]) -> Vec<Ranked> {
             .index()
             .cmp(&bucket_of(&right.mode).index())
             .then(left.rank.cmp(&right.rank))
-            .then_with(|| left.nick.to_lowercase().cmp(&right.nick.to_lowercase()))
+            .then_with(|| left.nick.to_ascii_lowercase().cmp(&right.nick.to_ascii_lowercase()))
     });
     sorted
 }
@@ -219,7 +219,7 @@ pub fn names_groups(members: &[Ranked], ladder: &[String]) -> Vec<NamesGroup> {
         if nicks.is_empty() {
             continue;
         }
-        nicks.sort_by_key(|nick| nick.to_lowercase());
+        nicks.sort_by_key(|nick| nick.to_ascii_lowercase());
         out.push(NamesGroup { rank, nicks });
     }
     out
@@ -480,7 +480,7 @@ fn decorate(map: &mut Map<String, Value>, members: Vec<Value>, ladder: &[String]
         left.0
             .cmp(&right.0)
             .then(left.1.rank.cmp(&right.1.rank))
-            .then_with(|| left.1.nick.to_lowercase().cmp(&right.1.nick.to_lowercase()))
+            .then_with(|| left.1.nick.to_ascii_lowercase().cmp(&right.1.nick.to_ascii_lowercase()))
     });
 
     if ranked.is_empty() {

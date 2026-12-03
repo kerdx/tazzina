@@ -164,11 +164,11 @@ fn compare(rows: &[WhoRow], left: usize, right: usize, column: usize, descending
     let by_nick = || {
         rows[left]
             .nick
-            .to_lowercase()
-            .cmp(&rows[right].nick.to_lowercase())
+            .to_ascii_lowercase()
+            .cmp(&rows[right].nick.to_ascii_lowercase())
     };
-    let a = rows[left].cell(column).to_lowercase();
-    let b = rows[right].cell(column).to_lowercase();
+    let a = rows[left].cell(column).to_ascii_lowercase();
+    let b = rows[right].cell(column).to_ascii_lowercase();
     if a.is_empty() || b.is_empty() {
         if a == b {
             return by_nick();

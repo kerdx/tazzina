@@ -110,6 +110,7 @@ fn window(
     network_id: Option<i64>,
     kind: &str,
     rows: &[Value],
+    own_nick: Option<&str>,
 ) -> Value {
     let mut map = Map::new();
     map.insert("id".into(), json!(format!("{slug}/{name}")));
@@ -117,6 +118,11 @@ fn window(
     map.insert("network".into(), json!(slug));
     if let Some(id) = network_id {
         map.insert("networkId".into(), json!(id));
+    }
+    // What *this* network calls the session: the rail asks «what may I do here», and the
+    // first nickname in the payload is the wrong answer for the second network.
+    if let Some(nick) = own_nick {
+        map.insert("ownNick".into(), json!(nick));
     }
     map.insert("kind".into(), json!(kind));
     if let Some(at) = last_at(rows) {
@@ -170,6 +176,13 @@ pub fn with_boot(value: Value) -> Value {
             .iter()
             .find(|network| network.get("slug").and_then(Value::as_str) == Some(slug.as_str()));
         let network_id = network.and_then(|network| network.get("id")).and_then(Value::as_i64);
+        // `own` is per network: a bouncer's account can be on two connections under two
+        // nicks, and the first one the payload carries is not the answer for the second.
+        let ours = network
+            .and_then(|network| network.get("nick"))
+            .and_then(Value::as_str)
+            .filter(|nick| !nick.is_empty())
+            .or(own_nick);
         let declared = channels
             .get(&slug)
             .and_then(Value::as_array)
@@ -212,8 +225,8 @@ pub fn with_boot(value: Value) -> Value {
                     .unwrap_or_default(),
             );
             let kind = if is_window_name(&name) { "channel" } else { "dm" };
-            let built = window(&slug, &name, network_id, kind, &thread);
-            rows_into(&mut messages, &format!("{slug}/{name}"), &thread, own_nick);
+            let built = window(&slug, &name, network_id, kind, &thread, ours);
+            rows_into(&mut messages, &format!("{slug}/{name}"), &thread, ours);
             windows.push(built);
         }
 
@@ -224,12 +237,19 @@ pub fn with_boot(value: Value) -> Value {
                 .cloned()
                 .unwrap_or_default(),
         );
-        windows.push(window(&slug, SERVER_WINDOW, network_id, "server", &server_rows));
+        windows.push(window(
+            &slug,
+            SERVER_WINDOW,
+            network_id,
+            "server",
+            &server_rows,
+            ours,
+        ));
         rows_into(
             &mut messages,
             &format!("{slug}/{SERVER_WINDOW}"),
             &server_rows,
-            own_nick,
+            ours,
         );
     }
 
@@ -244,7 +264,7 @@ pub fn with_boot(value: Value) -> Value {
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
-                .to_lowercase()
+                .to_ascii_lowercase()
         };
         at(right).cmp(&at(left)).then_with(|| name(left).cmp(&name(right)))
     });

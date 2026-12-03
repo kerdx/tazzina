@@ -36,6 +36,9 @@ pub struct Context {
     pub channel: String,
     /// The account's own nick, for the commands that default to you.
     pub nick: String,
+    /// What this network calls a channel (`CHANTYPES`): `#` and `&` are the wide default,
+    /// and a network that advertises `+` or `!` has channels this client must accept.
+    pub chantypes: Vec<String>,
 }
 
 impl Context {
@@ -47,6 +50,17 @@ impl Context {
             network: value.get("network").and_then(Value::as_i64),
             channel: text(value, "channel"),
             nick: text(value, "nick"),
+            chantypes: value
+                .get("chantypes")
+                .and_then(Value::as_array)
+                .map(|sigils| {
+                    sigils
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 }
@@ -406,7 +420,7 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             let Some(nick) = args.first() else {
                 return Slash::notice(Notice::NeedNick);
             };
-            let reason = tail.strip_prefix(*nick).unwrap_or_default().trim_start();
+            let reason = sentence(tail.strip_prefix(*nick).unwrap_or_default());
             verb(
                 context,
                 name,
@@ -420,7 +434,7 @@ pub fn parse(line: &str, context: &Context) -> Slash {
                 // row: the masks an `/unban` needs are the ones the list holds,
                 // so the useful thing an argument-less ban can do is ask. A
                 // conversation has no ban list, and saying so beats asking.
-                if !is_channel(&context.channel) {
+                if !is_channel(&context.channel, &context.chantypes) {
                     return Slash::notice(Notice::NeedChannel);
                 }
                 return verb(context, name, "banlist", json!({"channel": context.channel}));
@@ -459,7 +473,8 @@ pub fn parse(line: &str, context: &Context) -> Slash {
         }
         Rule::Topic => {
             // An empty tail clears it: an empty trailing, not a message.
-            let text = if tail.is_empty() { Value::Null } else { json!(tail) };
+            let said = sentence(tail);
+            let text = if said.is_empty() { Value::Null } else { json!(said) };
             verb(context, name, "topic", json!({"channel": context.channel, "text": text}))
         }
         Rule::Banlist => {
@@ -538,12 +553,12 @@ pub fn parse(line: &str, context: &Context) -> Slash {
         Rule::Away => {
             // The reason is the sentence the network shows to whoever messages
             // you, and the wire wants it present, so it is not optional here.
-            if tail.is_empty() {
+            if sentence(tail).is_empty() {
                 return Slash::notice(Notice::NeedAway);
             }
             // The payload also carries the network by **slug**, which is the
             // window's own network: the verb door knows it, this file does not.
-            verb(context, name, "away", json!({"reason": tail}))
+            verb(context, name, "away", json!({"reason": sentence(tail)}))
         }
         Rule::Back => verb(context, name, "away", json!({})),
         Rule::Close => {
@@ -563,7 +578,7 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             let Some(nick) = args.first() else {
                 return Slash::notice(Notice::NeedNick);
             };
-            let body = tail.strip_prefix(*nick).unwrap_or_default().trim_start();
+            let body = sentence(tail.strip_prefix(*nick).unwrap_or_default());
             Slash::Query {
                 nick: nick.to_string(),
                 body: if body.is_empty() {
@@ -577,7 +592,7 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             let Some(channel) = args.first() else {
                 return Slash::notice(Notice::NeedChannel);
             };
-            if !is_channel(channel) {
+            if !is_channel(channel, &context.chantypes) {
                 return Slash::notice_with(Notice::NotChannel, json!({"channel": channel}));
             }
             Slash::Join {
@@ -587,10 +602,9 @@ pub fn parse(line: &str, context: &Context) -> Slash {
         }
         // No channel argument: a PART is about the window you are typing in.
         Rule::Part => Slash::Part {
-            reason: if tail.is_empty() {
-                None
-            } else {
-                Some(tail.to_string())
+            reason: match sentence(tail) {
+                "" => None,
+                said => Some(said.to_string()),
             },
         },
         Rule::Rejoin => {
@@ -620,7 +634,7 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             let Some(target) = args.first() else {
                 return Slash::notice(Notice::NeedNotice);
             };
-            let body = tail.strip_prefix(*target).unwrap_or_default().trim_start();
+            let body = sentence(tail.strip_prefix(*target).unwrap_or_default());
             if body.is_empty() {
                 return Slash::notice(Notice::NeedNotice);
             }
@@ -637,16 +651,83 @@ pub fn parse(line: &str, context: &Context) -> Slash {
 ///
 /// The network id is the one thing no WS verb can do without, and it is the
 /// window's, not the line's.
+/// A sentence with the RFC's trailing-parameter marker off the front.
+///
+/// `:` is how RFC 2812 §2.3.1 marks «the rest of the line is one parameter», and how the
+/// same sentence is typed in irssi and weechat. The payload here is not a wire line —
+/// grappa writes the marker itself — so a colon that survived became part of the reason or
+/// the topic: `/topic :benvenuti` set a topic that begins with a colon.
+fn sentence(text: &str) -> &str {
+    let trimmed = text.trim_start();
+    trimmed.strip_prefix(':').unwrap_or(trimmed).trim_start()
+}
+
 fn verb(context: &Context, typed: &str, event: &'static str, payload: Value) -> Slash {
     if context.network.is_none() {
         return Slash::notice_with(Notice::NoNetwork, json!({"word": typed}));
     }
-    Slash::Verb { event, payload }
+    Slash::Verb {
+        event,
+        payload: one_line(payload),
+    }
 }
 
-/// A channel carries a marker upstream: `#` everywhere, `&` on some networks.
-fn is_channel(name: &str) -> bool {
-    name.starts_with('#') || name.starts_with('&')
+/// A verb's payload with every line break in its strings turned into a space.
+///
+/// RFC 2812 §2.3 forbids CR and LF in a parameter, and every string here ends up on one
+/// IRC line: a reason or a topic pasted from a note would either be split into a second
+/// command upstream or refused. One place, because the payload is the only road out.
+fn one_line(value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(flatten(&text)),
+        Value::Array(items) => Value::Array(items.into_iter().map(one_line).collect()),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, value)| (key, one_line(value)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// One line out of text that may hold more than one.
+fn flatten(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for character in text.chars() {
+        if character == '\r' || character == '\n' {
+            space = true;
+            continue;
+        }
+        if space {
+            // One break is one space: the indentation on the next line was never text
+            // anybody typed into a channel.
+            if character.is_whitespace() {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            space = false;
+        }
+        out.push(character);
+    }
+    out
+}
+
+/// A channel carries a marker upstream.
+///
+/// The markers are the **network's** (`CHANTYPES`, RFC 2812 §2.3.1 allows `#&+!`), and the
+/// 005 table is already on the client: a hardcoded `#`/`&` refused `/join +chan` locally
+/// with a sentence that contradicted the server's own advertisement. The two wide markers
+/// are the answer only while no network has spoken.
+fn is_channel(name: &str, chantypes: &[String]) -> bool {
+    let wide = ['#', '&'];
+    match name.chars().next() {
+        Some(first) if chantypes.is_empty() => wide.contains(&first),
+        Some(first) => chantypes.iter().any(|sigil| sigil.starts_with(first)),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -660,6 +741,7 @@ mod tests {
             network: Some(1),
             channel: "#tazzina".into(),
             nick: "tazzina".into(),
+            chantypes: vec!["#".into(), "&".into()],
         }
     }
 
@@ -993,6 +1075,58 @@ mod tests {
             })
         );
         assert_eq!(code(&answer("/mode", &at())), "needMode");
+    }
+
+    /// RFC 2812 §2.3 forbids a line break in a parameter: a topic or a reason pasted from a
+    /// note is one line by the time it reaches the wire.
+    #[test]
+    fn a_pasted_line_break_becomes_the_space_it_stood_for() {
+        let parsed = answer("/topic benvenuti\na tutti\r\n  ci si vede", &at());
+        assert_eq!(parsed["payload"]["text"], json!("benvenuti a tutti ci si vede"));
+        let parsed = answer("/kick pippo :basta\ncosì", &at());
+        assert_eq!(parsed["payload"]["reason"], json!("basta così"));
+    }
+
+    /// The markers are the network's own `CHANTYPES`: a network that advertises `+` has
+    /// channels this client must not refuse with «ci vuole il #».
+    #[test]
+    fn a_channel_is_a_channel_by_the_networks_own_markers() {
+        let wide = at();
+        let mut narrow = at();
+        narrow.chantypes = vec!["#".into(), "+".into()];
+        assert_eq!(
+            answer("/join #altro", &wide),
+            answer("/join #altro", &narrow),
+            "a `#` channel is a channel on both"
+        );
+        assert_eq!(code(&answer("/join +altro", &wide)), "notChannel");
+        assert_eq!(
+            answer("/join +altro", &narrow),
+            json!({ "kind": "join", "channel": "+altro" }),
+            "the network said `+` is a channel marker"
+        );
+    }
+
+    /// `:` is the RFC's marker for «the rest of this line is one parameter», and it is how
+    /// the same sentence is typed elsewhere: it marks the parameter, it is not part of it.
+    #[test]
+    fn a_leading_colon_is_the_wire_marker_and_not_part_of_the_sentence() {
+        assert_eq!(
+            answer("/topic :benvenuti a tutti", &at()),
+            json!({
+                "kind": "verb",
+                "event": "topic",
+                "payload": {"channel": "#tazzina", "text": "benvenuti a tutti"},
+            })
+        );
+        assert_eq!(
+            answer("/kick pippo :basta così", &at()),
+            json!({
+                "kind": "verb",
+                "event": "kick",
+                "payload": {"channel": "#tazzina", "nick": "pippo", "reason": "basta così"},
+            })
+        );
     }
 
     #[test]
