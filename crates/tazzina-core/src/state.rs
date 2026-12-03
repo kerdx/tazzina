@@ -488,10 +488,10 @@ pub fn apply_owned(
                 let mut applied = Applied::changed(next);
                 // The relay joined its topics at connect time, so it has to be told
                 // about this window or it would never carry a line.
-                applied.opened = Some(Opened {
+                applied.opened = vec![Opened {
                     network: slug.to_string(),
                     window: name.to_string(),
-                });
+                }];
                 applied.rows = state_row(kind, payload, &format!("{slug}/{name}"));
                 return applied;
             };
@@ -555,13 +555,18 @@ pub fn apply_owned(
             let Some(name) = name(payload, parsed.as_ref()) else {
                 return Applied::untouched(windows);
             };
-            with_window(windows, network, name, |window| Window {
+            let mut applied = with_window(windows, network, name, |window| Window {
                 unread: 0,
                 mention: false,
                 mentions: Some(0),
                 severity: Some(Severity::None),
                 ..window.clone()
-            })
+            });
+            // The frame that *lowers* a count is the one that most needs the badge re-read:
+            // the subject's total is a sum only `/me` can make, and a read on another
+            // device arrives exactly here. `window_counts` arms it; this one used to not.
+            applied.counts = applied.changed.then_some(true);
+            applied
         }
         "members_seeded" => {
             let Some(name) = name(payload, parsed.as_ref()) else {
@@ -839,7 +844,31 @@ pub fn apply_owned(
                         .collect()
                 })
                 .unwrap_or_default();
-            let Some(window) = server_of(&windows, network) else {
+            // The event names the network by **id** and never by slug (§3), so the
+            // window that carries that id is the answer, and `/boot`'s pairs are only
+            // needed by a session whose windows were never stamped.
+            let id = payload.get("network_id").and_then(Value::as_i64);
+            let slug = |id: i64| {
+                networks
+                    .iter()
+                    .find(|(known, _)| *known == id)
+                    .map(|(_, slug)| slug.clone())
+            };
+            // The id is on the windows `/boot` stamped, and the name is the one window
+            // per network the row belongs to; a session that was never stamped (or a
+            // frame that named no id) still resolves through `/boot`'s pairs, and a
+            // frame that names the slug at all is the last road.
+            let window = id
+                .and_then(|id| {
+                    windows
+                        .iter()
+                        .find(|window| window.name == SERVER_WINDOW && window.network_id == Some(id))
+                })
+                .or_else(|| {
+                    let slug = id.and_then(slug).or_else(|| network.map(str::to_string))?;
+                    server_of(&windows, Some(&slug))
+                });
+            let Some(window) = window else {
                 return Applied::untouched(windows);
             };
             let supported = kind == "supported_umodes_changed";
@@ -891,6 +920,11 @@ pub fn apply_owned(
                     })
             };
             let mut copy = windows.clone();
+            // The windows this frame brings into being or reopens: each one owes a topic,
+            // and a relay that only heard about the first would carry nothing for the
+            // rest (§7: a window born from a frame is a subscription the shell must
+            // write, or it stays mute for the session).
+            let mut owed: Vec<Opened> = Vec::new();
             // What the server says it holds, as `slug\0folded nick`: the list is the whole
             // set and not a delta, so both directions are readable off it.
             let mut held: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -936,6 +970,10 @@ pub fn apply_owned(
                     let mut window = Window::blank(&slug, target);
                     window.network_id = id;
                     copy.push(window);
+                    owed.push(Opened {
+                        network: slug.clone(),
+                        window: target.to_string(),
+                    });
                 }
             }
             // The other direction, which is what a second device makes visible: a
@@ -957,6 +995,12 @@ pub fn apply_owned(
                             return window;
                         }
                         changed = true;
+                        // A conversation reopened on another device is a window this one
+                        // had closed: its topic ended with the close, so it is owed again.
+                        owed.push(Opened {
+                            network: window.network.clone(),
+                            window: window.name.clone(),
+                        });
                         return Window {
                             state: None,
                             ..window
@@ -976,7 +1020,9 @@ pub fn apply_owned(
             if !changed {
                 return Applied::untouched(windows);
             }
-            Applied::changed(next)
+            let mut applied = Applied::changed(next);
+            applied.opened = owed;
+            applied
         }
         // Two families that are not this fold's business at all: they ride the user
         // topic and the app folds them itself, because it holds the id → slug pairs the
@@ -1053,14 +1099,16 @@ pub fn apply_owned(
             },
         ),
         "lusers_bundle" => {
-            // Twelve integers, and every key that is not a number is not a count.
+            // Twelve integers, and every key that is not a number is not a count. A
+            // reported **zero** is a count and travels: `null` is the reply that did not
+            // carry it, and a network with no operators answers `operators: 0` — which
+            // the rows would otherwise draw as «—», a question the server answered.
             let counts: std::collections::BTreeMap<String, i64> = payload
                 .as_object()
                 .map(|block| {
                     block
                         .iter()
                         .filter_map(|(key, value)| Some((key.clone(), value.as_i64()?)))
-                        .filter(|(_, count)| *count > 0)
                         .collect()
                 })
                 .unwrap_or_default();
@@ -1368,6 +1416,45 @@ fn members_from(
     seen.into_values().collect()
 }
 
+/// A person left, or was renamed: two facts a single window's roster cannot hold.
+///
+/// `quit` carries no `channel` at all and a `nick_change` names one, but the person is
+/// in every window of that network where they were a member — and a roster is per
+/// window. The arm that draws the row keeps the roster it names; this sweeps the rest,
+/// or the ghost stays in the column and the member menu keeps offering `/op` and
+/// `/kick` on a nick the ircd dropped, until the next subscribe reseeds it.
+///
+/// `to` is the new nick (a rename) or `None` (a departure). Answers whether any roster
+/// moved, which is what makes the frame a change.
+fn sweep_members(windows: &mut [Window], network: &str, sender: &str, to: Option<&str>) -> bool {
+    let mut changed = false;
+    for window in windows.iter_mut() {
+        if window.network != network {
+            continue;
+        }
+        let mut next: Vec<crate::window::Member> = Vec::with_capacity(window.members.len());
+        let mut touched = false;
+        for member in &window.members {
+            if !same_nick_on(&member.nick, sender, window.isupport.as_ref()) {
+                next.push(member.clone());
+                continue;
+            }
+            touched = true;
+            if let Some(to) = to {
+                next.push(crate::window::Member {
+                    nick: to.to_string(),
+                    mode: member.mode.clone(),
+                });
+            }
+        }
+        if touched {
+            window.members = next;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// **A row**: traffic in a window, or a fact about it that the row carries.
 ///
 /// A row with no channel is the server talking about itself, and its window is the one the
@@ -1390,14 +1477,24 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own: &OwnNicks) -> Applied {
         if !readable {
             return Applied::untouched(windows);
         }
-        let Some(server) = windows.iter().find(|window| {
-            window.kind == crate::window::WindowKind::Server && window.network == name
-        }) else {
+        let Some(server) = windows
+            .iter()
+            .find(|window| {
+                window.kind == crate::window::WindowKind::Server && window.network == name
+            })
+            .map(|window| window.id.clone())
+        else {
             return Applied::untouched(windows);
         };
+        // A `quit` files itself here because it belongs to no channel: the sender left
+        // every window of this network at once, so every roster of it lets the nick go.
+        let mut next = windows;
+        let changed = kind == "quit" && !sender.is_empty() && sweep_members(&mut next, name, sender, None);
         return Applied {
-            row: Some(row_to_message(row, &server.id, own_nick)),
-            ..Applied::untouched(windows)
+            row: Some(row_to_message(row, &server, own_nick)),
+            changed,
+            windows: next,
+            ..Applied::default()
         };
     }
 
@@ -1593,6 +1690,14 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own: &OwnNicks) -> Applied {
         return Applied::untouched(next);
     }
     next[at] = window;
+    // A rename happened in one channel's row and in every channel the person is in: the
+    // arm above moved this window's roster, and the rest of the network follows.
+    if kind == "nick_change" && !sender.is_empty() {
+        if let Some(to) = args.first() {
+            let network = target.network.clone();
+            changed |= sweep_members(&mut next, &network, sender, Some(to));
+        }
+    }
     Applied {
         windows: next,
         row: appended,
@@ -1903,6 +2008,36 @@ mod tests {
         assert_eq!(row.body, "");
         assert_eq!(row.event.as_ref().map(|event| event.kind.as_str()), Some("quit"));
         assert_eq!(row.event.as_ref().map(|event| event.sender.as_str()), Some("pippo"));
+        // The row is not the whole news: the person left **every** channel of that
+        // network, so no roster keeps a ghost the menu would still offer `/op` to.
+        let mut rooms = windows();
+        for window in &mut rooms {
+            if window.name == "#tazzina" {
+                window.members = vec![
+                    crate::window::Member { nick: "pippo".into(), mode: String::new() },
+                    crate::window::Member { nick: "anna".into(), mode: String::new() },
+                ];
+            }
+        }
+        let applied = apply(
+            "grappa:network:7/azzurra",
+            &json!({
+                "kind": "message",
+                "message": { "id": 92, "kind": "quit", "sender": "pippo", "network": "azzurra" }
+            }),
+            rooms,
+        );
+        let channel = applied
+            .windows
+            .iter()
+            .find(|window| window.name == "#tazzina")
+            .expect("the channel");
+        assert_eq!(
+            channel.members.iter().map(|m| m.nick.as_str()).collect::<Vec<_>>(),
+            ["anna"],
+            "a quit that names no channel still left the channel"
+        );
+        assert!(applied.changed);
     }
 
     /// The topic is the only place two pushes say which window they are about:
@@ -2253,6 +2388,60 @@ mod tests {
     }
 
     #[test]
+    fn a_rename_reaches_every_channel_the_person_is_in() {
+        // The row names one channel; the person is in several. A roster is per window,
+        // so the arm that drew the row moves this one and the sweep moves the rest —
+        // otherwise the column keeps the old nick in every channel but the row's.
+        let mut rooms = windows();
+        for window in &mut rooms {
+            if window.name == "#tazzina" {
+                window.members = vec![crate::window::Member {
+                    nick: "pippo".into(),
+                    mode: "@".into(),
+                }];
+            }
+        }
+        let mut other = Window::blank("azzurra", "#altro");
+        other.members = vec![
+            crate::window::Member {
+                nick: "pippo".into(),
+                mode: String::new(),
+            },
+            crate::window::Member {
+                nick: "anna".into(),
+                mode: String::new(),
+            },
+        ];
+        rooms.push(other);
+        let applied = apply(
+            "grappa:channel:azzurra/#tazzina",
+            &json!({
+                "kind": "message",
+                "message": { "id": 7, "kind": "nick_change", "network": "azzurra",
+                             "channel": "#tazzina", "sender": "pippo", "meta": { "args": ["Peppe"] } }
+            }),
+            rooms,
+        );
+        for name in ["#tazzina", "#altro"] {
+            let window = applied
+                .windows
+                .iter()
+                .find(|window| window.name == name)
+                .expect("a channel");
+            let nicks: Vec<&str> = window.members.iter().map(|m| m.nick.as_str()).collect();
+            assert!(nicks.contains(&"Peppe"), "{name} kept the old nick: {nicks:?}");
+            assert!(!nicks.contains(&"pippo"), "{name} kept a ghost: {nicks:?}");
+        }
+        // The rank travels with the nick: the rename is not a demotion.
+        let channel = applied
+            .windows
+            .iter()
+            .find(|window| window.name == "#tazzina")
+            .expect("the channel");
+        assert_eq!(channel.members[0].mode, "@");
+    }
+
+    #[test]
     fn our_own_line_is_ours_only_because_the_caller_said_which_nick_is() {
         let payload = json!({
             "kind": "message",
@@ -2560,6 +2749,16 @@ mod tests {
         assert_eq!(window.unread, 0);
         assert!(!window.mention);
         assert_eq!(window.severity, Some(Severity::None));
+        // And the badge is re-read: `/me`'s total is the server's sum, and this is the
+        // frame that lowers it.
+        assert_eq!(applied.counts, Some(true));
+        // A frame that names no window of this session arms nothing.
+        let nowhere = apply(
+            "grappa:channel:azzurra/#assente",
+            &json!({ "kind": "read_cursor_set", "network": "azzurra", "channel": "#assente" }),
+            applied.windows.clone(),
+        );
+        assert_eq!(nowhere.counts, None);
     }
 
     #[test]
@@ -2832,6 +3031,29 @@ mod tests {
         assert_eq!(dm.network, "azzurra");
         assert_eq!(dm.network_id, Some(7));
         assert!(applied.changed);
+        // The window owes a topic: the relay joined what it knew at connect time, so a
+        // conversation minted by a frame that says nothing else would stay mute.
+        assert_eq!(applied.opened.len(), 1, "the new conversation owes a join");
+        assert_eq!(applied.opened[0].network, "azzurra");
+        assert_eq!(applied.opened[0].window, "Minni");
+        // The list is the whole set: two new conversations in one push are two joins.
+        let two = json!({ "kind": "query_windows_list",
+                          "windows": { "7": [{ "network_id": 7, "target_nick": "Minni" },
+                                             { "network_id": 7, "target_nick": "Paperino" }] } });
+        let applied = apply_with(
+            "grappa:user:azzurra",
+            &two,
+            talking(),
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        let mut owed: Vec<&str> = applied
+            .opened
+            .iter()
+            .map(|opened| opened.window.as_str())
+            .collect();
+        owed.sort_unstable();
+        assert_eq!(owed, ["Minni", "Paperino"]);
 
         // `talking()` already holds `pluto` and the list spells the peer `Pluto`: the two
         // are one conversation, and a client that folded one side only would mint a twin
@@ -2900,6 +3122,9 @@ mod tests {
             &[(7, "azzurra".to_string())],
         );
         assert_eq!(applied.windows[0].state, None);
+        // Reopened is subscribed again: the topic ended with the close.
+        assert_eq!(applied.opened.len(), 1);
+        assert_eq!(applied.opened[0].window, "pluto");
     }
 
     #[test]
@@ -2907,7 +3132,7 @@ mod tests {
         let payload =
             json!({ "kind": "window_pending", "network": "azzurra", "channel": "#nuovo" });
         let applied = apply("grappa:user:azzurra", &payload, talking());
-        let opened = applied.opened.expect("a subscription");
+        let opened = applied.opened.first().expect("a subscription");
         assert_eq!(opened.network, "azzurra");
         assert_eq!(opened.window, "#nuovo");
         assert_eq!(
@@ -3144,27 +3369,56 @@ mod tests {
 
     #[test]
     fn our_own_modes_move_on_the_window_and_the_change_is_what_redraws_it() {
-        let payload = json!({ "kind": "umode_changed", "network": "azzurra",
+        // The event names the network by **id** and never by slug (§3): the window
+        // that carries that id is the one the switches land on, and the payload the
+        // one a live server sends (`tests/live_umode.rs`).
+        let stamped = || {
+            let mut windows = talking();
+            for window in &mut windows {
+                if window.name == SERVER_WINDOW {
+                    window.network_id = Some(7);
+                }
+            }
+            windows
+        };
+        let payload = json!({ "kind": "umode_changed", "network_id": 7,
                               "modes": ["i", "w"] });
-        let applied = apply("grappa:user:azzurra", &payload, talking());
+        let applied = apply("grappa:user:vjt", &payload, stamped());
         let server = applied
             .windows
             .iter()
             .find(|window| window.name == SERVER_WINDOW)
             .expect("the server window");
         assert_eq!(server.umodes, Some(vec!["i".to_string(), "w".to_string()]));
-        assert!(applied.row.is_some());
+        assert!(applied.row.is_some(), "the row lands in $server");
+        assert!(applied.changed, "a change of ours is what redraws the dialog");
         // The supported list is not a change of ours: it is the menu the dialog draws,
         // and `changed` is what makes it redraw.
-        let supported = json!({ "kind": "supported_umodes_changed", "network": "azzurra",
+        let supported = json!({ "kind": "supported_umodes_changed", "network_id": 7,
                                 "modes": ["i", "w", "x"] });
-        let applied = apply("grappa:user:azzurra", &supported, talking());
+        let applied = apply("grappa:user:vjt", &supported, stamped());
         let server = applied
             .windows
             .iter()
             .find(|window| window.name == SERVER_WINDOW)
             .expect("the server window");
         assert_eq!(server.supported_umodes.as_ref().map(Vec::len), Some(3));
+        assert!(!applied.changed, "the menu is not a change of ours");
+        // A session whose windows were never stamped still has `/boot`'s pairs, and
+        // that is the one table that can turn the id into a name.
+        let applied = apply_with(
+            "grappa:user:vjt",
+            &payload,
+            talking(),
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        let server = applied
+            .windows
+            .iter()
+            .find(|window| window.name == SERVER_WINDOW)
+            .expect("the server window");
+        assert_eq!(server.umodes, Some(vec!["i".to_string(), "w".to_string()]));
     }
 
     #[test]
@@ -3210,12 +3464,19 @@ mod tests {
     #[test]
     fn a_lusers_tally_keeps_the_numbers_and_drops_everything_else() {
         let payload = json!({ "kind": "lusers_bundle", "network": "azzurra",
-                              "users": 12, "invisible": 3, "servers": 1, "note": "x" });
+                              "users": 12, "invisible": 0, "operators": 0, "servers": 1,
+                              "unknown": null, "note": "x" });
         let applied = apply("grappa:user:azzurra", &payload, windows());
         match applied.frame.expect("a frame") {
             crate::digest::Frame::Lusers { network, counts } => {
                 assert_eq!(network, "azzurra");
                 assert_eq!(counts.get("users"), Some(&12));
+                // A zero is an answer: an ircd with no operators, or nothing invisible.
+                assert_eq!(counts.get("invisible"), Some(&0));
+                assert_eq!(counts.get("operators"), Some(&0));
+                // `null` is the reply that did not carry the count, and a key that is not
+                // a number is not a count at all.
+                assert!(!counts.contains_key("unknown"));
                 assert!(!counts.contains_key("note"));
             }
             other => panic!("expected lusers, got {other:?}"),

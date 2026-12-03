@@ -112,13 +112,19 @@ impl Window {
     ///
     /// A name beginning with a channel sigil is a channel and anything else is a
     /// conversation, which is the same rule the wire's own window payloads follow.
+    ///
+    /// The sigils are the **wide** set (RFC 2812 §2.3.1): a name carries no `CHANTYPES`
+    /// with it, and a network that publishes `+` or `!` would otherwise see the window it
+    /// just had joined drawn as a conversation — no rail, no channel menu, no topic —
+    /// while the same window read from `/boot` was the channel it is.
     pub fn blank(network: &str, name: &str) -> Window {
         Window {
             id: format!("{network}/{name}"),
             name: name.to_string(),
             network: network.to_string(),
             network_id: None,
-            kind: if name.starts_with('#') || name.starts_with('&') {
+            kind: if matches!(name.chars().next(), Some('#') | Some('&') | Some('+') | Some('!'))
+            {
                 WindowKind::Channel
             } else {
                 WindowKind::Dm
@@ -274,10 +280,12 @@ pub struct Applied {
     /// `NAMES` burst, a settings push, a scan. The windows are untouched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<crate::digest::Frame>,
-    /// A window this frame brought into being: the relay joined its topics at connect
-    /// time, so it has to be told about this one or it would never carry a line.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub opened: Option<Opened>,
+    /// The windows this frame brought into being or reopened: the relay joined its
+    /// topics at connect time, so it has to be told about these or they would never
+    /// carry a line. A list, because one frame can mint more than one — a
+    /// `query_windows_list` from another device carries every conversation at once.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub opened: Vec<Opened>,
     /// Ids the scrollback ceiling forgot (`thread::Thread`): the shell draws from its
     /// own array, so it can only let go of a row this session names.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -348,6 +356,17 @@ impl Applied {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_sigil_the_rfc_allows_makes_a_channel() {
+        // A name carries no `CHANTYPES`: a network that publishes `+` or `!` had the
+        // window it just joined drawn as a conversation, with no rail and no menu, while
+        // `/boot` called the same window a channel.
+        for name in ["#tazzina", "&altro", "+prova", "!gruppo"] {
+            assert_eq!(Window::blank("azzurra", name).kind, WindowKind::Channel, "{name}");
+        }
+        assert_eq!(Window::blank("azzurra", "pippo").kind, WindowKind::Dm);
+    }
 
     #[test]
     fn a_channel_name_makes_a_channel_and_anything_else_a_conversation() {

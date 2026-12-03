@@ -213,7 +213,7 @@ impl Live {
         }
         // A window the fold brought into being has no topic yet: the relay joined the
         // ones it knew at connect time and would never carry a line for this one.
-        if let Some(opened) = applied.opened.clone() {
+        for opened in applied.opened.clone() {
             self.subscribe(&opened.network, &opened.window);
         }
         // The scrollback is a cache, and the ceiling is this side's to keep: the row
@@ -477,7 +477,7 @@ mod tests {
             &event::user_topic("tazzina"),
             &json!({ "kind": "window_pending", "network": "azzurra", "channel": "#nuovo" }),
         );
-        assert!(applied.opened.is_some());
+        assert!(!applied.opened.is_empty());
         let joins = live.drain_topics();
         // `$server` and the window: a network whose only window is a channel still has
         // news of its own to carry.
