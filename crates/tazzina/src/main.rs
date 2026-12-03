@@ -585,18 +585,17 @@ async fn tail(cli: &Cli, user: Option<&str>, as_json: bool, messages_only: bool)
     // own topic. A client that joins only the user topic sees window state and
     // never a line of traffic, which is the mistake this avoids.
     let boot = rest.boot().await.map_err(hint)?;
-    let mut next_ref = 2;
-    for (network, channels) in &boot.channels {
-        for channel in channels {
-            let channel_topic = event::channel_topic(&user, network, &channel.name);
-            eprintln!("joining          {channel_topic}");
-            ws::send(
-                &mut sink,
-                &Frame::join(channel_topic, json!({})).with_ref(next_ref.to_string()),
-            )
-            .await?;
-            next_ref += 1;
-        }
+    // The list is the one both shells already share: a DM lives nowhere but in `heads`,
+    // and a network's own news on `$server`, so a walk over `channels` alone printed the
+    // window state and never a private message or a server row.
+    for (next_ref, (network, window)) in (2..).zip(tazzina_core::live::windows_of(&boot)) {
+        let channel_topic = event::channel_topic(&user, &network, &window);
+        eprintln!("joining          {channel_topic}");
+        ws::send(
+            &mut sink,
+            &Frame::join(channel_topic, json!({})).with_ref(next_ref.to_string()),
+        )
+        .await?;
     }
 
     let mut heartbeat = tokio::time::interval(HEARTBEAT);

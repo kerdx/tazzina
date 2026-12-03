@@ -849,7 +849,10 @@ async fn room_page(
         // A full page means the session had it; a short one means the cache ran out and
         // the archive has to be asked, even if a few rows came back.
         if held.len() == limit {
-            return Ok(json!({ "messages": held, "count": held.len() }));
+            // The cache keeps the fold's rows, which carry no resolved runs: dressing them
+            // here is what keeps a page from drawing raw mIRC codes.
+            let count = held.len();
+            return Ok(json!({ "messages": tazzina_doors::room::cached(held), "count": count }));
         }
     }
 
@@ -1156,6 +1159,7 @@ fn batch_payload(lines: &mut Vec<String>) -> String {
 async fn relay(
     user: &str,
     boot: &tazzina_core::wire::Boot,
+    first: bool,
     mut upstream: ws::Sink,
     mut frames: ws::Stream,
     commands: &mut mpsc::Receiver<Outgoing>,
@@ -1183,11 +1187,19 @@ async fn relay(
                 .map(|network| (network.slug.clone(), network.nick.clone()))
                 .collect(),
         );
-        // The ceiling counts the thread the reader has, and its first page came from
-        // `/boot`: a cap computed on the socket's rows alone would forget a row the shell
-        // is drawing.
-        live.seed(boot);
-        live.hello(&tazzina_core::live::windows_of(boot))
+        if first {
+            // The ceiling counts the thread the reader has, and its first page came from
+            // `/boot`: a cap computed on the socket's rows alone would forget a row the
+            // shell is drawing.
+            live.seed(boot);
+            live.hello(&tazzina_core::live::windows_of(boot))
+        } else {
+            // A reconnect is not a new session. `hello` would find every topic already
+            // subscribed — it inserted them before the socket dropped — and re-join the
+            // user topic alone: the shell would look healthy and hear nothing from any
+            // window for the rest of the session.
+            live.reconnect()
+        }
     };
     let _ = user;
     for topic in joins {
@@ -1348,6 +1360,7 @@ async fn supervise(
         if let Some((upstream, frames)) = socket.take() {
             // The first open is the door's own session; every later one is a
             // socket that came back, and the only line that says so.
+            let was_open = opened;
             if opened && on_line.send(json!({ "type": "reopened" }).to_string()).is_err() {
                 return;
             }
@@ -1356,6 +1369,7 @@ async fn supervise(
             let ended = relay(
                 &user,
                 &boot,
+                !was_open,
                 upstream,
                 frames,
                 &mut commands,

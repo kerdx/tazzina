@@ -983,7 +983,13 @@ async fn room_page(Json(args): Json<RoomPageArgs>) -> Result<Json<Value>, Failur
             live.page_of(&window, args.before.as_deref(), limit)
         };
         if held.len() == limit {
-            return Ok(Json(json!({ "messages": held, "count": held.len() })));
+            // The cache keeps the fold's rows, which carry no resolved runs: dressing them
+            // here is what keeps a page from drawing raw mIRC codes.
+            let count = held.len();
+            return Ok(Json(json!({
+                "messages": tazzina_doors::room::cached(held),
+                "count": count,
+            })));
         }
     }
 
