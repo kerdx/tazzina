@@ -1005,13 +1005,21 @@ async fn room_page(Json(args): Json<RoomPageArgs>) -> Result<Json<Value>, Failur
     .await
     .map_err(Failure::from)?;
 
+    let mut answer = answer;
+    let mut forgotten: Vec<String> = Vec::new();
     if let Ok(messages) =
         serde_json::from_value::<Vec<tazzina_core::window::Message>>(answer["messages"].clone())
     {
         if let Some(room) = room_of(&args.user) {
             let mut live = room.lock().expect("the room lock was poisoned");
-            live.keep(messages);
+            forgotten = live.keep(messages);
         }
+    }
+    // What the ceiling let go travels with the page: the webview draws from its own array
+    // and can only drop a row this session names (see `Applied::trimmed`). Saying nothing
+    // left it growing by every page ever read.
+    if !forgotten.is_empty() {
+        answer["trimmed"] = json!(forgotten);
     }
     Ok(Json(answer))
 }
@@ -1687,6 +1695,14 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
             boot.networks
                 .iter()
                 .map(|network| (network.id, network.slug.clone()))
+                .collect(),
+        );
+        // And what each network calls this session: a bouncer's account can be on two
+        // connections under two nicks, and `own` is a question per network.
+        live.set_nicks(
+            boot.networks
+                .iter()
+                .map(|network| (network.slug.clone(), network.nick.clone()))
                 .collect(),
         );
         // The ceiling counts the thread the reader has, and its first page came from

@@ -873,12 +873,18 @@ async fn room_page(
 
     // Kept where the ceiling counts it: a reader paging back through a long scrollback
     // must not grow the process, and the next page from the same window is then free.
+    let mut answer = answer;
     if let Ok(messages) = serde_json::from_value::<Vec<tazzina_core::window::Message>>(
         answer["messages"].clone(),
     ) {
         if let Some(room) = rooms.current() {
             let mut live = room.lock().expect("the room lock was poisoned");
-            live.keep(messages);
+            // What the ceiling let go travels with the page: the webview draws from its
+            // own array and can only drop a row this session names.
+            let forgotten = live.keep(messages);
+            if !forgotten.is_empty() {
+                answer["trimmed"] = json!(forgotten);
+            }
         }
     }
     Ok(answer)
@@ -1167,6 +1173,14 @@ async fn relay(
             boot.networks
                 .iter()
                 .map(|network| (network.id, network.slug.clone()))
+                .collect(),
+        );
+        // And what each network calls this session: a bouncer's account can be on two
+        // connections under two nicks, and `own` is a question per network.
+        live.set_nicks(
+            boot.networks
+                .iter()
+                .map(|network| (network.slug.clone(), network.nick.clone()))
                 .collect(),
         );
         // The ceiling counts the thread the reader has, and its first page came from

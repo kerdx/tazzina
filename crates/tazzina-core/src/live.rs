@@ -18,14 +18,15 @@ use serde_json::json;
 use serde_json::Value;
 
 use crate::event;
-use crate::state;
+use crate::state::{self, OwnNicks};
 use crate::window::{Applied, Window};
 
 /// One account's live session: what is drawn, and what the relay owes it.
 pub struct Live {
     user: String,
     windows: Vec<Window>,
-    own_nick: Option<String>,
+    /// Whose rows are whose: the nick the session writes with, and each network's own.
+    own: OwnNicks,
     /// The id → slug pairs `/boot` gave: `query_windows_list` names networks by number.
     networks: Vec<(i64, String)>,
     /// The topics already asked for, so one topic is one join and not one per frame.
@@ -41,7 +42,7 @@ impl Live {
         Live {
             user: user.to_string(),
             windows: Vec::new(),
-            own_nick: None,
+            own: OwnNicks::none(),
             networks: Vec::new(),
             subscribed: BTreeSet::new(),
             pending: Vec::new(),
@@ -56,10 +57,15 @@ impl Live {
     pub fn seed(&mut self, boot: &crate::wire::Boot) {
         // The nick the account uses on this network, which is what `own` is a comparison
         // with: `/boot` carries it per network and a session has one.
-        let nick = boot
-            .networks
-            .iter()
-            .find_map(|network| (!network.nick.is_empty()).then(|| network.nick.clone()));
+        // The row's own network decides whose line it is: `find_map` here collapsed a
+        // two-network account into one nick, and every line written on the second read as
+        // somebody else's.
+        self.set_nicks(
+            boot.networks
+                .iter()
+                .map(|network| (network.slug.clone(), network.nick.clone()))
+                .collect(),
+        );
         let mut rows = Vec::new();
         for (slug, heads) in &boot.heads {
             for (name, page) in heads {
@@ -71,7 +77,11 @@ impl Live {
                     let Ok(value) = serde_json::to_value(row) else {
                         continue;
                     };
-                    rows.push(crate::state::row_to_message(&value, &window_id, nick.as_deref()));
+                    rows.push(crate::state::row_to_message(
+                        &value,
+                        &window_id,
+                        self.own.on(Some(slug)),
+                    ));
                 }
             }
         }
@@ -91,11 +101,17 @@ impl Live {
     /// Older rows go in front (`Thread::prepend`), which is the order a thread reads: the
     /// archive answers the page *before* an anchor, and that page is older than what the
     /// session already had.
-    pub fn keep(&mut self, rows: Vec<crate::window::Message>) {
+    ///
+    /// The ceiling applies to what a page brought like it applies to what the socket did:
+    /// a reader paging back through a long scrollback must not fill the process. What it
+    /// forgot comes back **named**, because the shell draws from its own array and can
+    /// only let go of a row this session names (`Applied::trimmed`) — a cap that dropped
+    /// rows here and said nothing left the webview growing by every page ever read, and
+    /// left `oldestId` naming an anchor this thread no longer holds, which is how
+    /// «carica i precedenti» came to re-fetch the page already on screen.
+    pub fn keep(&mut self, rows: Vec<crate::window::Message>) -> Vec<String> {
         self.thread.prepend(rows);
-        // The ceiling applies to what a page brought like it applies to what the socket
-        // did: a reader paging back through a long scrollback must not fill the process.
-        self.thread.trim();
+        self.thread.trim()
     }
 
     /// The newest row of a window this session holds, for a caller that has no anchor.
@@ -120,15 +136,42 @@ impl Live {
 
     pub fn set_windows(&mut self, windows: Vec<Window>) {
         self.windows = windows;
+        let mut stamped = std::mem::take(&mut self.windows);
+        self.stamp(&mut stamped);
+        self.windows = stamped;
     }
 
-    /// The nick `/me` or `own_nick_changed` gave: «is this row mine» is answered by it.
+    /// The nick this session writes with: the one `/me` or `own_nick_changed` gave, when no
+    /// network has a word of its own.
     pub fn own_nick(&self) -> Option<&str> {
-        self.own_nick.as_deref()
+        self.own.on(None)
     }
 
     pub fn set_own_nick(&mut self, nick: Option<String>) {
-        self.own_nick = nick;
+        self.own = match nick {
+            Some(nick) => OwnNicks::one(nick),
+            None => OwnNicks::none(),
+        };
+    }
+
+    /// What each network calls this session, as `/boot` answered it.
+    ///
+    /// A bouncer's whole premise is one account on several networks, and a nick is a
+    /// network's fact: without this the second network's own lines were somebody else's.
+    pub fn set_nicks(&mut self, nicks: Vec<(String, String)>) {
+        let mut own = self.own.clone();
+        for (slug, nick) in nicks {
+            own = own.with(slug, nick);
+        }
+        self.own = own;
+    }
+
+    /// Every window told which nick its network knows this session by.
+    fn stamp(&self, windows: &mut [Window]) {
+        let own = self.own.clone();
+        for window in windows.iter_mut() {
+            window.own_nick = own.on(Some(&window.network)).map(str::to_string);
+        }
     }
 
     pub fn set_networks(&mut self, networks: Vec<(i64, String)>) {
@@ -140,16 +183,33 @@ impl Live {
     /// The answer is the fold's own `Applied`, unchanged: a caller that only draws does
     /// not have to know this type exists.
     pub fn apply(&mut self, topic: &str, payload: &Value) -> Applied {
-        let mut applied = state::apply_with(
+        let mut applied = state::apply_owned(
             topic,
             payload,
             std::mem::take(&mut self.windows),
-            self.own_nick.as_deref(),
+            &self.own,
             &self.networks,
         );
+        // Every window carries the nick its network knows this session by: the rail asks
+        // it «what may I do here», and one session-wide nick is the wrong answer on the
+        // second network.
+        self.stamp(&mut applied.windows);
         self.windows = applied.windows.clone();
         if let Some(renamed) = applied.own_nick.clone() {
-            self.own_nick = Some(renamed.nick);
+            let slug = self
+                .networks
+                .iter()
+                .find(|(id, _)| Some(*id) == renamed.network_id)
+                .map(|(_, slug)| slug.clone());
+            self.own = match slug {
+                Some(slug) => self.own.clone().with(slug, renamed.nick),
+                // A network this session cannot name: the nick is the account's, and the
+                // per-network answers already held stay right.
+                None => self.own.clone().renamed(renamed.nick),
+            };
+            let mut stamped = std::mem::take(&mut self.windows);
+            self.stamp(&mut stamped);
+            self.windows = stamped;
         }
         // A window the fold brought into being has no topic yet: the relay joined the
         // ones it knew at connect time and would never carry a line for this one.
@@ -368,10 +428,21 @@ mod tests {
         let said = |id: usize| crate::window::Message::bare("azzurra/#tazzina", id.to_string());
         // A reader who pages back for a day: the ceiling is still the room's, and it holds
         // for what the archive brought exactly as it holds for what the socket did.
-        for start in (0..crate::thread::LIMIT * 2).step_by(100) {
-            live.keep((start..start + 100).map(said).collect());
+        let mut forgotten: Vec<String> = Vec::new();
+        // Pages arrive older than the thread, one behind the other, as the archive answers
+        // them: the last one read is the most ancient. Each call names what *it* forgot.
+        for start in (0..crate::thread::LIMIT * 2).step_by(100).rev() {
+            forgotten.extend(live.keep((start..start + 100).map(said).collect()));
         }
         assert_eq!(live.thread().len_of("azzurra/#tazzina"), crate::thread::LIMIT);
+        // And what the cap let go is named back: the shell draws from its own array and
+        // can only drop a row this session names. It said nothing before, so a reader
+        // paging back grew the webview by every page ever read, and `oldestId` named an
+        // anchor this thread no longer held.
+        assert_eq!(forgotten.len(), crate::thread::LIMIT, "{forgotten:?}");
+        // The first page the cap crossed is the first one it let go.
+        assert_eq!(forgotten.first().map(String::as_str), Some("300"));
+        assert_eq!(forgotten.last().map(String::as_str), Some("99"));
     }
 
     #[test]

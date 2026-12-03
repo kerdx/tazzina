@@ -80,6 +80,14 @@ pub struct Window {
     pub pinned: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub presence: Option<String>,
+    /// The nick this network knows the session by.
+    ///
+    /// One account can be on two networks under two names, which is what a bouncer is
+    /// for: «is this row mine» is a question per network, not per session
+    /// (`state::OwnNicks`). Absent means no `/boot` has said, and the caller's own nick is
+    /// the only answer there is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_nick: Option<String>,
     /// The clock as the list sorts on it, and the same instant in ms.
     pub last_activity: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -134,6 +142,7 @@ impl Window {
             channel_created_at: None,
             umodes: None,
             supported_umodes: None,
+            own_nick: None,
             members: Vec::new(),
         }
     }

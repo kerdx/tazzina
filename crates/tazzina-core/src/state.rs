@@ -98,30 +98,119 @@ pub fn is_phrased(kind: &str) -> bool {
     )
 }
 
-/// One frame's topic, split the way grappa spells it: `grappa:user:<user>/<network>`,
-/// `grappa:network:<id>/<network>`, and the channel topic with the window's name last.
-pub struct Topic<'a> {
-    pub user: &'a str,
-    pub network: Option<&'a str>,
-    pub window: Option<&'a str>,
+/// One frame's topic, split the way grappa spells it — by `event::parse_topic`, which is
+/// the only parser this tree has.
+///
+/// The duplicate that used to live here split on the **first** `:` and `/`, so
+/// `grappa:user:vjt/network:azzurra/channel:#tazzina` answered the whole tail as the
+/// window's name and no network at all. The two pushes that name their window only on the
+/// topic — `read_cursor_set`, which carries no `channel`, and `window_counts`, which
+/// carries a `channel` but no `network` — therefore matched nothing, and a badge neither
+/// moved nor cleared while the socket was open (`docs/STATE.md` §5.19, §5.39).
+fn parsed(topic: &str) -> Option<crate::event::ParsedTopic> {
+    crate::event::parse_topic(topic)
 }
 
-pub fn parse_topic(topic: &str) -> Option<Topic<'_>> {
-    let rest = topic.strip_prefix("grappa:")?;
-    let (scope, tail) = rest.split_once(':')?;
-    // `user:<user>`, `network:<id>` — the window, when there is one, is after the slash.
-    let (head, window) = match tail.split_once('/') {
-        Some((head, window)) => (head, Some(window)),
-        None => (tail, None),
-    };
-    Some(Topic {
-        user: head,
-        network: match scope {
-            "user" => None,
-            _ => window,
-        },
-        window: if scope == "user" { window } else { None },
-    })
+/// Whose rows are whose: the nick this session writes with, and the nick each network
+/// knows it by.
+///
+/// One account can be connected to two networks under two names — that is what a bouncer
+/// is for — and `own` is a question per network. A single session-wide nick (the first
+/// one `/boot` carried) left every line written on the second network looking like somebody
+/// else's, and the member list's «what may I do» blind there too (`roster::PLAIN`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnNicks {
+    /// The nick the account writes with, when no network says otherwise.
+    session: Option<String>,
+    /// `(network slug, the nick there)`, as `/boot` answered it.
+    per_network: Vec<(String, String)>,
+}
+
+impl OwnNicks {
+    /// Nobody: a fold with no `/boot` behind it (`apply`), which says `own: false` rather
+    /// than guessing.
+    pub fn none() -> OwnNicks {
+        OwnNicks::default()
+    }
+
+    /// One nick for the whole account: the answer before `/boot` has said more.
+    pub fn one(nick: impl Into<String>) -> OwnNicks {
+        OwnNicks {
+            session: Some(nick.into()),
+            per_network: Vec::new(),
+        }
+    }
+
+    /// The same, plus what one network calls this session.
+    pub fn with(mut self, network: impl Into<String>, nick: impl Into<String>) -> OwnNicks {
+        let network = network.into();
+        let nick = nick.into();
+        if nick.is_empty() {
+            return self;
+        }
+        match self.per_network.iter_mut().find(|(known, _)| *known == network) {
+            Some(entry) => entry.1 = nick,
+            None => self.per_network.push((network, nick)),
+        }
+        self
+    }
+
+    /// The account's own fallback nick, keeping whatever each network said.
+    ///
+    /// A rename arrives per network (`own_nick_changed` names an id); one that names a
+    /// network this session cannot resolve is the account's, and it must not wipe the
+    /// per-network answers that are already right.
+    pub fn renamed(mut self, nick: impl Into<String>) -> OwnNicks {
+        self.session = Some(nick.into());
+        self
+    }
+
+    /// The nick on `network`: what that network calls this session, else the session's.
+    pub fn on(&self, network: Option<&str>) -> Option<&str> {
+        network
+            .and_then(|slug| {
+                self.per_network
+                    .iter()
+                    .find(|(known, _)| known == slug)
+                    .map(|(_, nick)| nick.as_str())
+            })
+            .or(self.session.as_deref())
+    }
+
+    /// Whether `nick` is this session, on `network`.
+    ///
+    /// IRC names are case-insensitive, so the comparison folds — the wire keeps its own
+    /// spelling and a client that compared bytes left `Pluto`'s lines as somebody else's.
+    pub fn is_me(&self, network: Option<&str>, nick: &str) -> bool {
+        match self.on(network) {
+            Some(ours) => same_nick(ours, nick),
+            None => false,
+        }
+    }
+}
+
+/// Two IRC names are the same name without regard to case.
+///
+/// ASCII folding only: grappa folds `A-Z` server-side, and Unicode case folding would call
+/// two different nicks one (`İ` is not `i` on a wire that never folds it).
+pub fn same_nick(left: &str, right: &str) -> bool {
+    left.eq_ignore_ascii_case(right)
+}
+
+/// The same question, answered with the network's own folding (`casemapping`).
+///
+/// `rfc1459` — what the ircds this client has met advertise — calls `anna[` and `anna{` one
+/// person, and a byte comparison left a second copy of that member in the rail. With no
+/// table the answer is the ASCII fold, which is what the wire itself does.
+pub fn same_nick_on(
+    left: &str,
+    right: &str,
+    table: Option<&crate::isupport::Isupport>,
+) -> bool {
+    match table {
+        Some(table) => crate::isupport::same_in(left, right, &table.casemapping),
+        None => same_nick(left, right),
+    }
 }
 
 /// Fold one event into the screen's state.
@@ -156,12 +245,27 @@ pub fn apply_with(
     own_nick: Option<&str>,
     networks: &[(i64, String)],
 ) -> Applied {
+    let own = match own_nick {
+        Some(nick) => OwnNicks::one(nick),
+        None => OwnNicks::none(),
+    };
+    apply_owned(topic, payload, windows, &own, networks)
+}
+
+/// The same fold, told whose rows are whose on **every** network the account is on.
+pub fn apply_owned(
+    topic: &str,
+    payload: &Value,
+    windows: Vec<Window>,
+    own: &OwnNicks,
+    networks: &[(i64, String)],
+) -> Applied {
     let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("");
-    let parsed = parse_topic(topic);
+    let parsed = parsed(topic);
     let network = payload
         .get("network")
         .and_then(Value::as_str)
-        .or_else(|| parsed.as_ref().and_then(|parsed| parsed.network));
+        .or_else(|| parsed.as_ref().and_then(|parsed| parsed.network.as_deref()));
 
     match kind {
         "web_session_severed" => Applied {
@@ -344,17 +448,17 @@ pub fn apply_with(
             let Some(name) = payload
                 .get("channel")
                 .and_then(Value::as_str)
-                .or_else(|| parsed.as_ref().and_then(|parsed| parsed.window))
+                .or_else(|| parsed.as_ref().and_then(|parsed| parsed.window.as_deref()))
             else {
                 return Applied::untouched(windows);
             };
             let Some(slug) = network else {
                 return Applied::untouched(windows);
             };
-            let folded = name.to_lowercase();
+            let folded = name.to_ascii_lowercase();
             let at = windows
                 .iter()
-                .position(|window| window.network == slug && window.name.to_lowercase() == folded);
+                .position(|window| window.network == slug && window.name.to_ascii_lowercase() == folded);
             // Only the five frames that say a channel **exists** may create a window;
             // everything else — a PART, a `closed` — is a fact about one, and a fact with
             // nothing to be about is dropped rather than turned into an empty row.
@@ -373,6 +477,13 @@ pub fn apply_with(
                 let mut next = windows;
                 let mut window = Window::blank(slug, name);
                 window.state = Some(state);
+                // A window the fold brings into being needs the network's number as much
+                // as a `/boot` one does: `isupport_changed` names a network by **id**, so
+                // a channel opened by a live `joined` never received the 005 table — no
+                // MODE dialog, `DEFAULT_RANKS` instead of the network's ladder, no
+                // `nicklen`. The pairs `/boot` gave are the first door; a window of the
+                // same network already open is the second.
+                window.network_id = network_id_of(slug, &next, networks);
                 next.push(window);
                 let mut applied = Applied::changed(next);
                 // The relay joined its topics at connect time, so it has to be told
@@ -406,10 +517,10 @@ pub fn apply_with(
             let Some(slug) = network else {
                 return Applied::untouched(windows);
             };
-            let folded = name.to_lowercase();
+            let folded = name.to_ascii_lowercase();
             let Some(at) = windows
                 .iter()
-                .position(|window| window.network == slug && window.name.to_lowercase() == folded)
+                .position(|window| window.network == slug && window.name.to_ascii_lowercase() == folded)
             else {
                 return Applied::untouched(windows);
             };
@@ -420,7 +531,7 @@ pub fn apply_with(
             next.remove(at);
             Applied::changed(next)
         }
-        "message" => apply_row(payload, windows, own_nick),
+        "message" => apply_row(payload, windows, own),
         "window_counts" => {
             let Some(name) = name(payload, parsed.as_ref()) else {
                 return Applied::untouched(windows);
@@ -498,14 +609,14 @@ pub fn apply_with(
                 return Applied::untouched(windows);
             }
             // The DM it is about, else the network's own window.
-            let folded = peer.to_lowercase();
+            let folded = peer.to_ascii_lowercase();
             let target = network.and_then(|slug| {
                 windows
                     .iter()
                     .find(|window| {
                         window.network == slug
                             && window.kind == WindowKind::Dm
-                            && window.name.to_lowercase() == folded
+                            && window.name.to_ascii_lowercase() == folded
                     })
                     .or_else(|| {
                         windows
@@ -795,7 +906,7 @@ pub fn apply_with(
                     if target.is_empty() {
                         continue;
                     }
-                    let lower = target.to_lowercase();
+                    let lower = target.to_ascii_lowercase();
                     // A key that is not a number is a slug: an older server named the
                     // network instead of numbering it, and the name is used as it stands.
                     let numbered = entry
@@ -818,7 +929,7 @@ pub fn apply_with(
                     // a twin for every nick with an uppercase letter.
                     if copy
                         .iter()
-                        .any(|window| window.network == slug && window.name.to_lowercase() == lower)
+                        .any(|window| window.network == slug && window.name.to_ascii_lowercase() == lower)
                     {
                         continue;
                     }
@@ -840,7 +951,7 @@ pub fn apply_with(
                     if window.kind != WindowKind::Dm {
                         return window;
                     }
-                    let key = format!("{}\u{0}{}", window.network, window.name.to_lowercase());
+                    let key = format!("{}\u{0}{}", window.network, window.name.to_ascii_lowercase());
                     if held.contains(&key) {
                         if window.state != Some(WindowState::Closed) {
                             return window;
@@ -1167,10 +1278,10 @@ pub fn join_reply(topic: &str, payload: &Value, windows: Vec<Window>) -> Applied
     let (Some(slug), Some(name)) = (parsed.network, parsed.window) else {
         return Applied::untouched(windows);
     };
-    let folded = name.to_lowercase();
+    let folded = name.to_ascii_lowercase();
     let Some(at) = windows
         .iter()
-        .position(|window| window.network == slug && window.name.to_lowercase() == folded)
+        .position(|window| window.network == slug && window.name.to_ascii_lowercase() == folded)
     else {
         return Applied::untouched(windows);
     };
@@ -1191,12 +1302,13 @@ pub fn join_reply(topic: &str, payload: &Value, windows: Vec<Window>) -> Applied
 }
 
 /// The name a frame names, when it names one: the payload's `channel` first, then the
-/// channel topic's last segment.
-fn name<'a>(payload: &'a Value, parsed: Option<&'a Topic<'_>>) -> Option<&'a str> {
+/// channel topic's last segment. The topic is where `read_cursor_set` — which carries no
+/// `channel` at all — says which window it is about.
+fn name<'a>(payload: &'a Value, parsed: Option<&'a crate::event::ParsedTopic>) -> Option<&'a str> {
     payload
         .get("channel")
         .and_then(Value::as_str)
-        .or_else(|| parsed.and_then(|parsed| parsed.window))
+        .or_else(|| parsed.and_then(|parsed| parsed.window.as_deref()))
 }
 
 fn number(payload: &Value, key: &str) -> u32 {
@@ -1260,7 +1372,7 @@ fn members_from(
 ///
 /// A row with no channel is the server talking about itself, and its window is the one the
 /// network owns — the only place those lines are not thrown away.
-fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> Applied {
+fn apply_row(payload: &Value, windows: Vec<Window>, own: &OwnNicks) -> Applied {
     let Some(row) = payload.get("message").filter(|row| row.is_object()) else {
         return Applied::untouched(windows);
     };
@@ -1268,6 +1380,9 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
     let sender = row.get("sender").and_then(Value::as_str).unwrap_or("");
     let body = row.get("body").and_then(Value::as_str).unwrap_or("");
     let network = row.get("network").and_then(Value::as_str);
+    // Whose line this is depends on the **network** the row names: one account, two
+    // connections, two nicks.
+    let own_nick = own.on(network);
 
     if row.get("channel").and_then(Value::as_str).is_none() {
         let name = network.unwrap_or("");
@@ -1294,9 +1409,9 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
         .and_then(Value::as_str)
         .or_else(|| row.get("channel").and_then(Value::as_str))
         .unwrap_or("");
-    let folded = name.to_lowercase();
+    let folded = name.to_ascii_lowercase();
     let Some(at) = windows.iter().position(|window| {
-        window.name.to_lowercase() == folded && network.is_none_or(|slug| window.network == slug)
+        window.name.to_ascii_lowercase() == folded && network.is_none_or(|slug| window.network == slug)
     }) else {
         return Applied::untouched(windows);
     };
@@ -1317,13 +1432,16 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
 
     // Our own PART ends the window, whoever typed it: the session is out of the channel,
     // and grappa has archived it, so the row has no thread to be read in.
-    if kind == "part" && own_nick.is_some_and(|ours| ours == sender) {
+    if kind == "part" && own_nick.is_some_and(|ours| same_nick(ours, sender)) {
         next.remove(at);
         return Applied::changed(next);
     }
 
     match kind {
-        "privmsg" | "action" => {
+        // A `notice` is speech (`is_speech`) and often the only way services speak: a
+        // channel notice that did not land as a row was a warning nobody saw until a
+        // reload re-read the archive.
+        "privmsg" | "action" | "notice" => {
             appended = Some(row_to_message(row, &target.id, own_nick));
             // The sortable stamp follows the printed clock: the list is ordered by what a
             // human just read, not by when the client happened to paint it.
@@ -1332,7 +1450,12 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
             changed = true;
         }
         "join" => {
-            if !sender.is_empty() && !target.members.iter().any(|member| member.nick == sender) {
+            if !sender.is_empty()
+                && !target
+                    .members
+                    .iter()
+                    .any(|member| same_nick_on(&member.nick, sender, target.isupport.as_ref()))
+            {
                 let modes: Vec<String> = meta
                     .and_then(|meta| meta.get("modes"))
                     .and_then(Value::as_str)
@@ -1357,11 +1480,16 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
                 args.first().map(String::as_str).or(Some(sender))
             };
             if let Some(who) = who {
-                if target.members.iter().any(|member| member.nick == who) {
+                let table = target.isupport.as_ref();
+                if target
+                    .members
+                    .iter()
+                    .any(|member| same_nick_on(&member.nick, who, table))
+                {
                     window.members = target
                         .members
                         .iter()
-                        .filter(|member| member.nick != who)
+                        .filter(|member| !same_nick_on(&member.nick, who, table))
                         .cloned()
                         .collect();
                     changed = true;
@@ -1376,7 +1504,7 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
                     .members
                     .iter()
                     .map(|member| crate::window::Member {
-                        nick: if member.nick == sender {
+                        nick: if same_nick(&member.nick, sender) {
                             to.clone()
                         } else {
                             member.nick.clone()
@@ -1400,8 +1528,12 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
                 let mut members: Vec<crate::window::Member> = target
                     .members
                     .iter()
-                    .map(
-                        |member| match became.get(&member.nick).and_then(Value::as_array) {
+                    .map(|member| {
+                        // `member_modes` is keyed by the server's spelling of each nick:
+                        // a byte lookup missed the member whose name this window spelled
+                        // differently and then added a second copy of them.
+                        let held = became.iter().find(|(nick, _)| same_nick(nick, &member.nick));
+                        match held.map(|(_, modes)| modes).and_then(Value::as_array) {
                             Some(modes) => {
                                 let modes: Vec<String> = modes
                                     .iter()
@@ -1414,12 +1546,16 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
                                 }
                             }
                             None => member.clone(),
-                        },
-                    )
+                        }
+                    })
                     .collect();
                 // A mode row can name somebody the seeded list did not have.
                 for (who, modes) in &became {
-                    if target.members.iter().any(|member| &member.nick == who) {
+                    if target
+                        .members
+                        .iter()
+                        .any(|member| same_nick(&member.nick, who))
+                    {
                         continue;
                     }
                     let modes: Vec<String> = modes
@@ -1445,14 +1581,22 @@ fn apply_row(payload: &Value, windows: Vec<Window>, own_nick: Option<&str>) -> A
         _ => {}
     }
 
-    if !changed {
+    // A row that is *about* the window rather than said in it — a join, a part, a kick,
+    // a rename, a mode change, a new topic — is a row like any other: the kind, the
+    // sender and the `meta` are the content and the catalogue writes the sentence
+    // (`phrased.rs`, `systemLine`). Shaping it and then dropping it left the thread
+    // missing exactly the lines the archive hands back on a reload.
+    if appended.is_none() && is_phrased(kind) {
+        appended = Some(row_to_message(row, &target.id, own_nick));
+    }
+    if !changed && appended.is_none() {
         return Applied::untouched(next);
     }
     next[at] = window;
     Applied {
         windows: next,
         row: appended,
-        changed: true,
+        changed,
         ..Applied::default()
     }
 }
@@ -1530,12 +1674,23 @@ pub fn row_to_message(row: &Value, window_id: &str, own_nick: Option<&str>) -> M
             ..base
         };
     }
-    if !is_speech(kind) && body.trim().is_empty() {
+    // A row that is not a person speaking is a *sentence about* the window: its kind and
+    // its `meta` are the content, and the words are the catalogue's (`rows.join`,
+    // `rows.kick`, …). The `body` such a row can carry is content too — a `part`'s or a
+    // `quit`'s reason, a `topic`'s text — so it travels in `meta` under `body`, which is
+    // where the renderer reads it.
+    if !kind.is_empty() && !is_speech(kind) {
+        let mut meta = row.get("meta").filter(|meta| meta.is_object()).cloned();
+        if !body.trim().is_empty() {
+            if let Value::Object(map) = meta.get_or_insert_with(|| json!({})) {
+                map.insert("body".into(), Value::String(body.to_string()));
+            }
+        }
         return Message {
             event: Some(MessageEvent {
                 kind: kind.to_string(),
                 sender: sender.to_string(),
-                meta: row.get("meta").filter(|meta| meta.is_object()).cloned(),
+                meta,
             }),
             ..base
         };
@@ -1572,13 +1727,13 @@ fn with_window(
     name: &str,
     change: impl Fn(&Window) -> Window,
 ) -> Applied {
-    let folded = name.to_lowercase();
+    let folded = name.to_ascii_lowercase();
     let mut changed = false;
     let next: Vec<Window> = windows
         .into_iter()
         .map(|window| {
             let same_network = network.is_none_or(|slug| window.network == slug);
-            if !same_network || window.name.to_lowercase() != folded {
+            if !same_network || window.name.to_ascii_lowercase() != folded {
                 return window;
             }
             changed = true;
@@ -1617,6 +1772,21 @@ fn objects(payload: &Value, key: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// The numeric id of a network: from the pairs `/boot` gave, or from a window of the same
+/// network this session already holds.
+fn network_id_of(slug: &str, windows: &[Window], networks: &[(i64, String)]) -> Option<i64> {
+    networks
+        .iter()
+        .find(|(_, known)| known == slug)
+        .map(|(id, _)| *id)
+        .or_else(|| {
+            windows
+                .iter()
+                .find(|window| window.network == slug)
+                .and_then(|window| window.network_id)
+        })
+}
+
 /// The `$server` window of a network: where a connection's own news lands.
 fn server_of<'a>(windows: &'a [Window], network: Option<&str>) -> Option<&'a Window> {
     let slug = network?;
@@ -1625,17 +1795,29 @@ fn server_of<'a>(windows: &'a [Window], network: Option<&str>) -> Option<&'a Win
         .find(|window| window.network == slug && window.name == SERVER_WINDOW)
 }
 
+/// One id for one row this crate mints, and never the same twice.
+///
+/// These rows are not the archive's: nothing ever answers an id that begins `local-`. But
+/// both ceilings that hold rows — `Thread::push` here and `settle` in the webview — drop a
+/// row whose `(window, id)` they already hold, so an id derived from the row's *kind* was
+/// shared by every row of that kind in that window: the second MOTD line, the second
+/// mention of a bundle, every recovery step after the first, all silently dropped.
+fn next_local_id() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!(
+        "local-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 /// One row that carries an event and no words.
 ///
 /// The id is not a wire id and must not pretend to be one: these rows are drawn once,
 /// from a frame, and nothing ever answers them (`local-` is the prefix `live.ts` used).
+/// It is unique per row — see [`next_local_id`].
 fn event_row(window_id: &str, kind: &str, meta: Value) -> Message {
     Message {
-        id: if kind.is_empty() {
-            String::new()
-        } else {
-            format!("local-{kind}-{window_id}")
-        },
+        id: next_local_id(),
         window_id: window_id.to_string(),
         author: String::new(),
         // The clock is the renderer's: this is data, not the reader's time.
@@ -1723,14 +1905,69 @@ mod tests {
         assert_eq!(row.event.as_ref().map(|event| event.sender.as_str()), Some("pippo"));
     }
 
+    /// The topic is the only place two pushes say which window they are about:
+    /// `read_cursor_set` carries no `channel` at all and `window_counts` a `channel` but
+    /// no `network` (§3, §5.19). Both are read off the topic in the shape grappa really
+    /// spells — `grappa:user:<user>/network:<slug>/channel:<name>`. A parser that split
+    /// on the first `:` and `/` answered the whole tail as the window's name, so neither
+    /// push matched a window and a badge never moved.
+    #[test]
+    fn the_two_pushes_that_name_their_window_only_on_the_topic_land_in_it() {
+        let topic = "grappa:user:tazzina/network:azzurra/channel:#tazzina";
+
+        let mut window = Window::blank("azzurra", "#tazzina");
+        window.unread = 4;
+        window.mention = true;
+        let read = apply(
+            topic,
+            &json!({ "kind": "read_cursor_set", "last_read_message_id": 45, "badge_count": 0 }),
+            vec![window.clone()],
+        );
+        assert!(read.changed, "a cursor moved on another device clears the badge");
+        assert_eq!(read.windows[0].unread, 0);
+        assert!(!read.windows[0].mention);
+
+        let counts = apply(
+            topic,
+            &json!({ "kind": "window_counts", "messages": 3, "mentions": 1,
+                     "severity": "mention" }),
+            vec![window],
+        );
+        assert_eq!(counts.windows[0].unread, 3);
+        assert_eq!(counts.windows[0].mentions, Some(1));
+        // And the caller is told to re-read `/me` once the burst is over.
+        assert_eq!(counts.counts, Some(true));
+    }
+
+    /// A `window_counts` on one network does not count the window of the same name on
+    /// another: with no slug on the payload the topic's is the only one there is.
+    #[test]
+    fn a_counts_frame_names_one_network_and_not_every_window_of_that_name() {
+        let windows = vec![
+            Window::blank("azzurra", "#tazzina"),
+            Window::blank("libera", "#tazzina"),
+        ];
+        let applied = apply(
+            "grappa:user:tazzina/network:azzurra/channel:#tazzina",
+            &json!({ "kind": "window_counts", "messages": 5, "mentions": 0, "severity": "message" }),
+            windows,
+        );
+        let unread: Vec<u32> = applied.windows.iter().map(|window| window.unread).collect();
+        assert_eq!(unread, [5, 0]);
+    }
+
     #[test]
     fn a_topic_says_which_user_network_and_window_a_frame_belongs_to() {
-        let topic = parse_topic("grappa:user:tazzina/azzurra").expect("a topic");
+        let topic = crate::event::parse_topic("grappa:user:tazzina/network:azzurra")
+            .expect("a topic");
         assert_eq!(topic.user, "tazzina");
-        assert_eq!(topic.window, Some("azzurra"));
-        let topic = parse_topic("grappa:channel:azzurra/#tazzina").expect("a topic");
-        assert_eq!(topic.network, Some("#tazzina"));
-        assert!(parse_topic("something:else").is_none());
+        assert_eq!(topic.network.as_deref(), Some("azzurra"));
+        assert_eq!(topic.window, None);
+        let topic = crate::event::parse_topic("grappa:user:tazzina/network:azzurra/channel:#tazzina")
+            .expect("a topic");
+        assert_eq!(topic.network.as_deref(), Some("azzurra"));
+        assert_eq!(topic.window.as_deref(), Some("#tazzina"));
+        assert!(crate::event::parse_topic("something:else").is_none());
     }
 
     #[test]
@@ -1869,6 +2106,51 @@ mod tests {
         assert_eq!(applied.windows.len(), 2);
     }
 
+    /// A window the fold brings into being carries its network's number, because the 005
+    /// table arrives naming the network by **id**: without it a channel opened by a live
+    /// `joined` never learned the network's modes or its rank ladder.
+    #[test]
+    fn a_window_born_from_a_frame_knows_which_network_it_is_on() {
+        let payload = json!({"kind": "joined", "network": "azzurra", "channel": "#nuovo"});
+        let applied = apply_with(
+            "grappa:user:vjt/network:azzurra",
+            &payload,
+            windows(),
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        let created = applied
+            .windows
+            .iter()
+            .find(|window| window.name == "#nuovo")
+            .expect("a window");
+        assert_eq!(created.network_id, Some(7));
+
+        // And the table lands on it, which is what the id was for.
+        let table = json!({
+            "kind": "isupport_changed", "network_id": 7, "casemapping": "rfc1459",
+            "prefix": { "o": "@", "v": "+" }, "prefix_order": ["o", "v"],
+            "chanmodes_a": ["b"], "chanmodes_b": ["k"], "chanmodes_c": ["l"], "chanmodes_d": [],
+            "chantypes": ["#"], "list_modes_queryable": ["b"],
+        });
+        let applied = apply_with(
+            "grappa:user:vjt/network:azzurra",
+            &table,
+            applied.windows,
+            None,
+            &[(7, "azzurra".to_string())],
+        );
+        let created = applied
+            .windows
+            .iter()
+            .find(|window| window.name == "#nuovo")
+            .expect("a window");
+        assert_eq!(
+            created.isupport.as_ref().map(|table| table.casemapping.as_str()),
+            Some("rfc1459")
+        );
+    }
+
     #[test]
     fn a_part_is_not_a_frame_and_this_fold_does_not_imagine_one() {
         // `CLIENT_PROTOCOL.md` §9a: an own-PART archives the window by **removing** it
@@ -1916,6 +2198,58 @@ mod tests {
             .find(|w| w.name == "#tazzina")
             .unwrap();
         assert_eq!(window.last_at, Some(1_700_000_000));
+    }
+
+    /// A channel `notice` is speech: services and the ircd itself use it, and a row
+    /// that never left the fold was a warning read only after a reload.
+    #[test]
+    fn a_notice_in_a_channel_is_a_row_and_not_a_silence() {
+        let payload = json!({
+            "kind": "message",
+            "message": { "id": 21, "kind": "notice", "network": "azzurra", "channel": "#tazzina",
+                         "sender": "ChanServ", "body": "il topic è stato bloccato",
+                         "server_time": 1_700_000_100 },
+        });
+        let applied = apply_as("grappa:channel:azzurra/#tazzina", &payload, windows(), Some("me"));
+        let row = applied.row.expect("a row");
+        assert_eq!(row.body, "il topic è stato bloccato");
+        assert_eq!(row.author, "ChanServ");
+        assert_eq!(row.kind.as_deref(), Some("message"));
+        assert_eq!(row.wire.as_deref(), Some("notice"));
+        assert!(applied.changed);
+    }
+
+    /// One account, two connections, two nicks: `own` is a question per network — and so
+    /// is the rank the member list asks about.
+    #[test]
+    fn a_second_network_has_its_own_nick_and_its_own_own_rows() {
+        let own = OwnNicks::one("tazzina").with("libera", "tazzina_afk");
+        let line = |network: &str, sender: &str| {
+            json!({ "kind": "message", "message": {
+                "id": 1, "kind": "privmsg", "network": network, "channel": "#tazzina",
+                "sender": sender, "body": "mio", "server_time": 1_700_000_000 } })
+        };
+        let both = || {
+            let mut windows = windows();
+            windows.push(Window::blank("libera", "#tazzina"));
+            windows
+        };
+        let row = |network: &str, sender: &str| {
+            let applied = apply_owned(
+                "grappa:user:vjt/network:libera/channel:#tazzina",
+                &line(network, sender),
+                both(),
+                &own,
+                &[],
+            );
+            applied.row.expect("a row").own
+        };
+        assert_eq!(row("libera", "tazzina_afk"), Some(true));
+        assert_eq!(row("libera", "tazzina"), Some(false));
+        assert_eq!(row("azzurra", "tazzina"), Some(true));
+        // And the fallback is the session's nick, for a network that never said one.
+        assert_eq!(row("azzurra", "tazzina_afk"), Some(false));
+        assert_eq!(own.on(Some("sconosciuta")), Some("tazzina"));
     }
 
     #[test]
@@ -1992,8 +2326,57 @@ mod tests {
                 .map(|m| m.mode.as_str()),
             Some("@")
         );
-        // No row is drawn for a join: it is state, and a thread of joins is noise.
-        assert!(applied.row.is_none());
+        // And the row is drawn: the archive draws a join (`room::one`, `boot_fold`), so a
+        // live one that vanished made the thread depend on whether the reader was looking
+        // when it happened. The words are the renderer's: `event.kind` and `sender`, an
+        // empty body, `rows.join` in the catalogue.
+        let row = applied.row.expect("a row");
+        assert_eq!(row.body, "");
+        assert_eq!(row.kind.as_deref(), Some("system"));
+        let event = row.event.expect("event");
+        assert_eq!(event.kind, "join");
+        assert_eq!(event.sender, "vjt");
+    }
+
+    /// The rest of the family the thread phrases: a part's reason, a quit's, a kick, a
+    /// rename, a mode change and a new topic. Each one is a row with its `event`, and the
+    /// body the wire sent travels in `meta.body` rather than posing as speech.
+    #[test]
+    fn a_row_about_the_window_is_a_row_with_its_event_and_its_reason() {
+        let mut start = windows();
+        start[0].members = vec![crate::window::Member {
+            nick: "anna".into(),
+            mode: "".into(),
+        }];
+        let cases = [
+            (31, "part", "anna", "vado", Some("vado")),
+            (32, "quit", "anna", "Ping timeout", Some("Ping timeout")),
+            (33, "kick", "vjt", "", None),
+            (34, "nick_change", "anna", "", None),
+            (35, "mode", "vjt", "", None),
+            (36, "topic", "vjt", "nuovo topic", Some("nuovo topic")),
+        ];
+        for (id, kind, sender, body, reason) in cases {
+            let payload = json!({ "kind": "message", "message": {
+                "id": id, "kind": kind, "network": "azzurra", "channel": "#tazzina",
+                "sender": sender, "body": body, "server_time": 1_700_000_200,
+                "meta": { "args": ["anna", "basta"] },
+            } });
+            let applied = apply("grappa:channel:azzurra/#tazzina", &payload, start.clone());
+            let drawn = applied.row.unwrap_or_else(|| panic!("no row for {kind}"));
+            let event = drawn.event.unwrap_or_else(|| panic!("no event for {kind}"));
+            assert_eq!(event.kind, kind);
+            assert_eq!(event.sender, sender);
+            assert_eq!(
+                event
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("body"))
+                    .and_then(|body| body.as_str()),
+                reason,
+                "the reason of a {kind} travels in meta.body"
+            );
+        }
     }
 
     #[test]
@@ -2731,6 +3114,32 @@ mod tests {
         assert_eq!(rows[1].body, "Benvenuto");
         // A line has no event: the words *are* the row.
         assert!(rows[1].event.is_none());
+    }
+
+    /// Every row a frame mints carries its own id, because both ceilings that hold rows
+    /// (`Thread::push`, and `settle` in the webview) drop a `(window, id)` they already
+    /// have — an id shared by the rows of one kind left one MOTD line, one mention, one
+    /// recovery step on screen.
+    #[test]
+    fn every_row_a_frame_draws_has_an_id_of_its_own() {
+        let motd = json!({ "kind": "server_reply", "network": "azzurra", "source": "motd",
+                          "lines": ["uno", "due", "tre"] });
+        let mentions = json!({ "kind": "mentions_bundle", "network": "azzurra",
+            "messages": [{ "channel": "#a", "sender": "vjt", "body": "uno" },
+                         { "channel": "#b", "sender": "vjt", "body": "due" }] });
+        let step = json!({ "kind": "recover_progress", "network": "azzurra",
+                           "step": "identify", "status": "ok" });
+        let mut ids: Vec<String> = Vec::new();
+        for payload in [motd.clone(), motd.clone(), mentions, step.clone(), step] {
+            for row in apply("grappa:user:azzurra", &payload, talking()).rows.unwrap_or_default() {
+                ids.push(row.id);
+            }
+        }
+        // The MOTD is drawn twice, and its second copy is not the first one.
+        assert_eq!(ids.len(), 4 + 4 + 3 + 1 + 1);
+        let unique: std::collections::BTreeSet<&String> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "two rows share an id: {ids:?}");
+        assert!(ids.iter().all(|id| id.starts_with("local-")));
     }
 
     #[test]
