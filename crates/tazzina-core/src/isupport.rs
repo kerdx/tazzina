@@ -153,14 +153,19 @@ pub fn fold(payload: &Value) -> Option<Isupport> {
 /// client has not been handed folds ASCII — which is exactly what the wire does to a topic
 /// (`event::fold`), and is the answer that invents nothing.
 pub fn fold_by(name: &str, casemapping: &str) -> String {
+    // The value a 005 publishes is `strict-rfc1459`; the reversed spelling is accepted
+    // because this file wrote it that way for a while, and a network that publishes one
+    // must not be folded as if it had published the other.
+    let rfc = matches!(casemapping, "rfc1459" | "strict-rfc1459" | "rfc1459-strict");
+    let tilde = casemapping == "rfc1459";
     let mut out = String::with_capacity(name.len());
     for character in name.chars() {
         let lower = character.to_ascii_lowercase();
-        let folded = match (casemapping, lower) {
-            ("rfc1459" | "rfc1459-strict", '[') => '{',
-            ("rfc1459" | "rfc1459-strict", ']') => '}',
-            ("rfc1459" | "rfc1459-strict", '\\') => '|',
-            ("rfc1459", '~') => '^',
+        let folded = match lower {
+            '[' if rfc => '{',
+            ']' if rfc => '}',
+            '\\' if rfc => '|',
+            '~' if tilde => '^',
             _ => lower,
         };
         out.push(folded);
@@ -336,6 +341,19 @@ mod tests {
 
     /// RFC 1459 §2.2: `[]\~` are the upper case of `{}|^`, and `rfc1459-strict` leaves the
     /// tilde out. `ascii` folds nothing but the letters.
+    #[test]
+    fn a_strict_network_still_folds_its_brackets() {
+        // The value the 005 publishes is `strict-rfc1459`, and the strict variant leaves
+        // out the tilde alone: a client that read the spelling backwards folded it as
+        // ASCII and split `anna[` from `anna{` on a network that says they are one person.
+        assert!(same_in("anna[", "anna{", "strict-rfc1459"));
+        assert!(same_in("anna]", "anna}", "strict-rfc1459"));
+        assert!(same_in("anna\\", "anna|", "strict-rfc1459"));
+        assert!(!same_in("anna~", "anna^", "strict-rfc1459"), "the tilde is what strict drops");
+        assert!(same_in("anna~", "anna^", "rfc1459"));
+        assert!(!same_in("anna[", "anna{", "ascii"));
+    }
+
     #[test]
     fn a_name_folds_the_way_the_network_says_it_does() {
         assert!(same_in("Anna[1]", "anna{1}", "rfc1459"));

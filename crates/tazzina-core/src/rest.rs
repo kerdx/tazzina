@@ -944,6 +944,17 @@ pub struct Rest {
     client_id: String,
 }
 
+/// The wait a refusal asks for, in **milliseconds**.
+///
+/// Two sources answer it and they do not share a unit: the body's own `retry_after_ms`
+/// is already milliseconds, and the `Retry-After` header is a count of seconds (RFC 7231
+/// §7.1.3). The field is one field, so the conversion happens here rather than at every
+/// reader — a caller that waited `30` as if it were milliseconds would retry a rate
+/// limiter a thousand times too early.
+fn retry_after(body: Option<u64>, header_seconds: Option<u64>) -> Option<u64> {
+    body.or_else(|| header_seconds.map(|seconds| seconds.saturating_mul(1000)))
+}
+
 impl Rest {
     pub fn new(base: Url) -> Result<Self, RestError> {
         Ok(Self {
@@ -1091,10 +1102,10 @@ impl Rest {
                 .get("error")
                 .and_then(Value::as_str)
                 .map(str::to_string),
-            retry_after_ms: body
-                .get("retry_after_ms")
-                .and_then(Value::as_u64)
-                .or(retry_after_header),
+            retry_after_ms: retry_after(
+                body.get("retry_after_ms").and_then(Value::as_u64),
+                retry_after_header,
+            ),
             body,
         }))
     }
@@ -3263,6 +3274,16 @@ mod tests {
         );
         assert_eq!(flood.retry_after_ms, Some(900_000));
         assert!(!flood.is_bad_credential());
+    }
+
+    #[test]
+    fn the_two_retry_answers_are_both_milliseconds() {
+        // The body already speaks milliseconds; the header speaks seconds. The field
+        // does not, so one of the two has to be converted — and the body wins when it
+        // is there, because it is the server's own arithmetic.
+        assert_eq!(retry_after(Some(900_000), Some(30)), Some(900_000));
+        assert_eq!(retry_after(None, Some(30)), Some(30_000));
+        assert_eq!(retry_after(None, None), None);
     }
 
     #[test]
