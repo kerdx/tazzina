@@ -954,6 +954,8 @@ async fn read_cursor(
 enum Outgoing {
     Verb(command::Command),
     Open { network: String, window: String },
+    /// A window that went away: the topic it lived on is no longer wanted.
+    Leave { network: String, window: String },
     /// A `watchlist` push that answers. The `ref` is the webview's own: the
     /// reply is the only frame that matches it, so it may not be the relay's
     /// next number — `hi-…` against `7` keeps the two apart.
@@ -1270,12 +1272,27 @@ async fn relay(
                         verb.frame(event::user_topic(user), reference)
                     }
                     Outgoing::Open { network, window } => {
-                        // The session decides whether this topic is new at all: asking
-                        // twice is a join the server counts and a replay it sends again.
+                        // The session's bookkeeping, then the join **the reader asked
+                        // for** — the same one the browser shell writes on every
+                        // `open` line. It used to join only what the session had not
+                        // seen, so an `open` on a window already subscribed sent
+                        // nothing at all, where the server answers a second
+                        // `phx_join` by re-sending `members_seeded` (§3): the two
+                        // transports disagreed about what opening a window means,
+                        // and a roster that had drifted stayed wrong for the rest of
+                        // the session. `Live::hello` is the other rule and keeps it:
+                        // a reconnect joins what is new, not what is held.
+                        let asked = event::channel_topic(user, &network, &window);
                         let owed = {
                             let mut live = room.lock().expect("the room lock was poisoned");
                             live.subscribe(&network, &window);
-                            live.drain_topics()
+                            let mut owed = live.drain_topics();
+                            // First open of a network owes its `$server` too; a
+                            // window already held owes the join that refreshes it.
+                            if !owed.contains(&asked) {
+                                owed.push(asked);
+                            }
+                            owed
                         };
                         let mut sent = None;
                         for topic in owed {
@@ -1292,6 +1309,20 @@ async fn relay(
                             Some(frame) => frame,
                             None => continue,
                         }
+                    }
+                    Outgoing::Leave { network, window } => {
+                        // The counterpart of `open`, and the one the relay never had:
+                        // a session kept every topic it ever asked for, so a `/part`
+                        // left the socket joined to a channel the reader had left and
+                        // the server kept feeding a window nobody draws.
+                        let topic = {
+                            let mut live = room.lock().expect("the room lock was poisoned");
+                            live.forget(&network, &window)
+                        };
+                        let Some(topic) = topic else { continue };
+                        let reference = next_ref.to_string();
+                        next_ref += 1;
+                        Frame::leave(topic).with_ref(reference)
                     }
                     // The caller's ref, not the relay's: the answer has to come
                     // back to the caller that is waiting for it.
@@ -1430,6 +1461,26 @@ async fn open(network: String, window: String, live: State<'_, Live>) -> Result<
     session
         .commands
         .send(Outgoing::Open { network, window })
+        .await
+        .map_err(|_| "il socket si è chiuso".to_string())
+}
+
+/// Stop subscribing to a window that is gone (`/part`, a closed conversation).
+///
+/// The mirror of [`open`], and the reason the relay can forget a topic at all: a
+/// session that only ever subscribed kept feeding windows the reader had left.
+#[tauri::command(rename_all = "snake_case")]
+async fn leave(network: String, window: String, live: State<'_, Live>) -> Result<(), String> {
+    let session = live.0.lock().expect("the session lock was poisoned").clone();
+    let Some(session) = session else {
+        return Err("nessun socket aperto".into());
+    };
+    if !session.connected.load(Ordering::Relaxed) {
+        return Err("il socket si è chiuso".into());
+    }
+    session
+        .commands
+        .send(Outgoing::Leave { network, window })
         .await
         .map_err(|_| "il socket si è chiuso".to_string())
 }
@@ -1791,6 +1842,7 @@ pub fn run() {
             server_pass,
             nick,
             open,
+            leave,
             read_cursor,
             socket_start,
             verb,

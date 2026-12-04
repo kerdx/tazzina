@@ -234,7 +234,9 @@ function openIpc(target: Target, handlers: Handlers, api: Required<Internals>): 
       const command =
         control.type === 'open'
           ? api.invoke('open', { network: control.network, window: control.window })
-          : control.type === 'watchlist'
+          : control.type === 'leave'
+            ? api.invoke('leave', { network: control.network, window: control.window })
+            : control.type === 'watchlist'
             ? api.invoke('watchlist_push', {
                 action: control.action,
                 pattern: control.pattern ?? null,

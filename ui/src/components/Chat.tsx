@@ -12,7 +12,8 @@ import { ChatPane } from './ChatPane';
 import { ChannelMenu } from './ChannelMenu';
 import { ProfileRail } from './ProfileRail';
 import { useT } from '../i18n';
-import { orderWindows } from '../settings';
+import { drawnWindows } from '../settings';
+import { modalOpen } from '../keys';
 import type { Locale } from '../i18n';
 import { Resizer } from './Resizer';
 import { Sidebar } from './Sidebar';
@@ -277,6 +278,9 @@ export function Chat({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      // No shortcut reaches under a dialog: ⌘K focused a search field behind the
+      // panel the reader was in, and the trap gave the keyboard away with it.
+      if (modalOpen()) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         searchRef.current?.focus();
@@ -284,7 +288,10 @@ export function Chat({
       // Alt and an arrow walks the same list the sidebar draws: pinned first,
       // then the chosen order, and it wraps at both ends.
       if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-        const list = orderWindows(windows, display.order);
+        // The list the sidebar draws, not a flat one: in the grouped layout the
+        // arrows walked across the headings, so «the next window» was in another
+        // network while the row below on screen belonged to this one.
+        const list = drawnWindows(windows, display.order, display.layout);
         if (list.length === 0) return;
         event.preventDefault();
         const at = list.findIndex((window) => window.id === active?.id);

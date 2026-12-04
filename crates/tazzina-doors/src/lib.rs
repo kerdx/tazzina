@@ -886,6 +886,16 @@ pub async fn e2e_requests(server: &str, token: &str, network: &str, kind: &str, 
         }
         "dismiss" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("dismissing needs an `id`"))?;
+            // A dismissal that names a device is a CANCEL — a line to the peer — and one
+            // that names none is a plain dismissal of an answer or a lapsed asking. The
+            // body is completed here (`e2e_lines::dismissal`) because `from` alone used
+            // to travel as *no body at all*, which the wire reads as the second call:
+            // the row went and the peer was never told.
+            let body = e2e_lines::dismissal(from, payload);
+            let (from, payload) = match &body {
+                Some((from, payload)) => (Some(from.as_str()), Some(payload.as_str())),
+                None => (None, None),
+            };
             rest.e2e_request_dismiss(network, wanted, from, payload)
                 .await
                 .map_err(|error| Refusal::rest(&error))

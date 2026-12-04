@@ -288,10 +288,14 @@ impl Command {
             } => match grant.mode_letters() {
                 // Only `mode` takes a target plus a letter list; the others take
                 // the channel and the nicks and build the MODE server-side.
+                //
+                // The letters are **one per nick**: an ircd pairs them in order,
+                // so `+h a b` is a grant of `h` to `a` and a letter left with no
+                // parameter — the refusal that replaced the grant of `b`.
                 Some(letters) => json!({
                     "network_id": network,
                     "target": channel,
-                    "modes": letters,
+                    "modes": repeated(letters, nicks.len()),
                     "params": nicks,
                 }),
                 None => json!({
@@ -591,6 +595,7 @@ pub const VERBS: &[&str] = &[
     "mode",
     "topic",
     "banlist",
+    "invite",
     // The person questions.
     "whois",
     "whowas",
@@ -625,10 +630,12 @@ pub const VERBS: &[&str] = &[
 /// {"type":"verb","event":"voice","network":1,"payload":{"channel":"#x","nicks":["a"]}}
 /// ```
 ///
-/// `raw` and `invite` are **not** here. A webview gets the verbs a member menu
-/// and a slash command need; a line the client would have to compose itself
-/// is the CLI's job. Anything unknown, or missing a field the verb cannot do
-/// without, is `None` — the caller answers, it does not send.
+/// `raw` is **not** here: a line the client would have to compose itself is the
+/// CLI's job. `invite` is, because `/invite` is a slash command and a row in the
+/// member menu, and leaving it out of the vocabulary made both a silent no-op:
+/// the guard below refused the line before the match could build it.
+/// Anything unknown, or missing a field the verb cannot do without, is `None` —
+/// the caller answers, it does not send.
 pub fn from_json(value: &Value) -> Option<Command> {
     if value.get("type").and_then(Value::as_str) != Some("verb") {
         return None;
@@ -765,6 +772,13 @@ pub fn from_json(value: &Value) -> Option<Command> {
             channel: text("channel")?,
             text: text("text"),
         },
+        // A request, not an effect: the answer is a `NOTICE` upstream and an
+        // `invited` row here, and both carry the channel and the nick.
+        "invite" => Command::Invite {
+            network,
+            channel: text("channel")?,
+            nick: text("nick")?,
+        },
         // The four read-only server queries: two bare, two with an optional
         // target server. An empty string is not a target — the ircd would have
         // to refuse it — so a blank one is dropped here, not sent.
@@ -794,6 +808,16 @@ pub fn from_json(value: &Value) -> Option<Command> {
     })
 }
 
+/// One mode letter per parameter, the way an ircd pairs them.
+///
+/// `letters` is a sign and one letter (`+h`, `-h`), and the ircd consumes one
+/// letter per parameter in order: two nicks are `+hh`, and `+h` with two of them
+/// leaves the second without one — a refusal in place of the grant.
+fn repeated(letters: &str, count: usize) -> String {
+    let (sign, letter) = letters.split_at(1);
+    format!("{sign}{}", letter.repeat(count.max(1)))
+}
+
 /// One wire token, as `Identifier.safe_oper_token?/1` means it: something with
 /// no space in it and no CR/LF/NUL. The server's gate is the authority; this is
 /// the same shape, checked where the refusal can be a sentence.
@@ -818,8 +842,12 @@ pub const ERROR_TOKENS: &[&str] = &[
     "not_explicit",
     "forbidden",
     "rate_limited",
+    // The catch-all: a frame naming a verb this build of the server does not
+    // have (`grappa_channel.ex`'s fallback, and what `watchlist.rs` and
+    // `highlights.ts` already spell). It is an answer, not a crash.
     // `banlist` with a letter this network never published (§5c, #1251).
     "unsupported_list_mode",
+    "unknown_event",
     // `recover` (#581): an identified session has nothing to recover, and two
     // recoveries of one session do not run at once. The third refusal,
     // `:not_visitor`, is never a wire token — `grappa_channel.ex` maps it to
@@ -1323,9 +1351,6 @@ mod tests {
         let raw =
             json!({"type": "verb", "event": "raw", "network": 1, "payload": {"line": "JOIN #x"}});
         assert_eq!(from_json(&raw), None);
-        let invite = json!({"type": "verb", "event": "invite", "network": 1,
-                            "payload": {"channel": "#x", "nick": "a"}});
-        assert_eq!(from_json(&invite), None);
         // A verb missing the field it cannot do without is not a verb.
         let opless = json!({"type": "verb", "event": "op", "network": 1, "payload": {}});
         assert_eq!(from_json(&opless), None);
@@ -1386,8 +1411,10 @@ mod tests {
         claimed.sort_unstable();
         listed.sort_unstable();
         // A decoder that grew an arm this test could not read would make both
-        // lists short together, so the count is pinned first: 30 is what the
-        // match answers today, and a change there is meant to be looked at.
+        // lists short together, so the count is pinned first: a change there is
+        // meant to be looked at, and a new verb is a change to this line too.
+        const ARMS: usize = 31;
+        assert_eq!(VERBS.len(), ARMS, "the vocabulary grew or shrank");
         assert_eq!(claimed.len(), listed.len(), "arms named: {claimed:?}");
         assert_eq!(claimed, listed);
     }
@@ -1409,6 +1436,75 @@ mod tests {
             }
             _ => panic!("a mode line decodes as a Mode"),
         }
+    }
+
+    #[test]
+    fn an_invite_is_a_verb_the_webview_may_send() {
+        // `/invite` and the member menu both build this line, and the guard that
+        // reads [`VERBS`] used to refuse it before the match could run: the
+        // command left the shell, answered nothing, and changed nothing.
+        let line = json!({"type": "verb", "event": "invite", "network": 4,
+                          "payload": {"channel": "#tazzina", "nick": "pippo"}});
+        let command = from_json(&line).expect("invite is a verb now");
+        assert_eq!(
+            command,
+            Command::Invite {
+                network: 4,
+                channel: "#tazzina".into(),
+                nick: "pippo".into(),
+            }
+        );
+        assert_eq!(
+            command.payload(),
+            json!({"network_id": 4, "channel": "#tazzina", "nick": "pippo"})
+        );
+        // Both halves are required: INVITE with no channel has no target.
+        let incomplete = json!({"type": "verb", "event": "invite", "network": 4,
+                                "payload": {"nick": "pippo"}});
+        assert_eq!(from_json(&incomplete), None);
+    }
+
+    #[test]
+    fn a_half_op_letters_one_sign_per_nick() {
+        // An ircd pairs one mode letter with one parameter, in order: `+h` with
+        // two nicks gave the second nick's grant away to the letter that had
+        // none, and the server refused the line instead of op-ing both.
+        let two = Command::Grant {
+            network: 1,
+            channel: "#c".into(),
+            grant: Grant::Halfop,
+            nicks: vec!["a".into(), "b".into()],
+        };
+        assert_eq!(
+            two.payload(),
+            json!({"network_id": 1, "target": "#c", "modes": "+hh", "params": ["a", "b"]})
+        );
+        let one = Command::Grant {
+            network: 1,
+            channel: "#c".into(),
+            grant: Grant::Halfop,
+            nicks: vec!["a".into()],
+        };
+        assert_eq!(
+            one.payload(),
+            json!({"network_id": 1, "target": "#c", "modes": "+h", "params": ["a"]})
+        );
+        // The removal spells the same way, and the native grants keep the
+        // payload grappa builds the MODE from: no letters at all.
+        let off = Command::Grant {
+            network: 1,
+            channel: "#c".into(),
+            grant: Grant::Dehalfop,
+            nicks: vec!["a".into(), "b".into(), "c".into()],
+        };
+        assert_eq!(off.payload()["modes"], json!("-hhh"));
+        let voice = Command::Grant {
+            network: 1,
+            channel: "#c".into(),
+            grant: Grant::Voice,
+            nicks: vec!["a".into(), "b".into()],
+        };
+        assert_eq!(voice.payload(), json!({"network_id": 1, "channel": "#c", "nicks": ["a", "b"]}));
     }
 
     #[test]

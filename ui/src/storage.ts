@@ -124,9 +124,18 @@ export async function flush(): Promise<void> {
       // flight keeps its newer value and goes out with the next flush.
       if (dirty.get(key) === value) dirty.delete(key);
     }
-    // The shell is the truth after a merge: a key another window removed is not in the
-    // answer, and keeping our copy would resurrect it on the next read.
-    for (const [key, value] of Object.entries(merged)) cache[key] = value;
+    // The shell is the truth after a merge, and it **replaces** the cache: a key
+    // another window removed is absent from the answer, and adding the answer's
+    // entries one by one left our copy in place — so the next read resurrected a
+    // preference that had been deleted, and the deletion never took.
+    //
+    // What is still dirty is exempt: it was written here after the merge left, so
+    // the answer predates it, and it keeps its value until the next flush carries it.
+    const unsent: Record<string, string> = {};
+    for (const key of dirty.keys()) {
+      if (Object.hasOwn(cache, key)) unsent[key] = cache[key];
+    }
+    cache = { ...merged, ...unsent };
   } catch {
     // Left dirty on purpose: the next flush retries, and `pending()` lets a test see it.
   }

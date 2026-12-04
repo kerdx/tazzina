@@ -24,6 +24,7 @@ import { historyOf, recall, rememberAndPersist } from '../drafts';
 import { NamesDialog } from './NamesDialog';
 import { DccBanner } from './DccBanner';
 import { FLOORS, speaks } from '../protocol';
+import { modalOpen } from '../keys';
 import { compose } from '../api';
 import type { DccOffer } from '../api';
 import type { ModeWant } from '../mode';
@@ -219,7 +220,9 @@ export function ChatPane({
   // their own: the reader may have clicked a face and let the pointer go.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+      // Not under a dialog: the search bar lives in this pane, and opening it
+      // from a modal took the keyboard out of the modal's own trap.
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f' && !modalOpen()) {
         event.preventDefault();
         setSearch((value) => value ?? '');
         return;

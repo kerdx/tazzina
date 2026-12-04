@@ -241,6 +241,25 @@ export function groupByNetwork(windows: GrappaWindow[], order: Order): NetworkGr
 }
 
 /**
+ * The rows in the order the sidebar draws them, for the layout in use.
+ *
+ * In the tab layout that is one flat list. In the grouped one it is the groups,
+ * network by network — so «the row above this one» is a question the list has to
+ * answer, and a flat `orderWindows` answered it across networks: a `/part` in the
+ * second group landed on somebody else's channel, three headings away.
+ */
+export function drawnWindows(
+  windows: GrappaWindow[],
+  order: Order,
+  layout: Layout,
+): GrappaWindow[] {
+  const listed = windows.filter((window) => window.kind !== 'server');
+  return layout === 'grouped'
+    ? groupByNetwork(listed, order).flatMap((group) => group.windows)
+    : orderWindows(listed, order);
+}
+
+/**
  * The row a reader lands on when the window they were reading goes away.
  *
  * The one *above* it first, then the one below: a list is read downwards, so the

@@ -311,7 +311,12 @@ struct NotifyRemoveArgs {
     server: String,
     token: String,
     network: String,
-    nick: String,
+    /// Absent is the door's other request: `notify_remove` takes `Option<&str>`, and
+    /// no nick means «clear the list» (`DELETE …/notify`). A required field here made
+    /// that a serde refusal on this transport while Tauri, whose command already takes
+    /// `Option<String>`, answered it — one door, two spellings.
+    #[serde(default)]
+    nick: Option<String>,
 }
 
 /// One ignore entry. `watching` is the same word the watch list uses for
@@ -1457,7 +1462,7 @@ async fn notify_remove(Json(args): Json<NotifyRemoveArgs>) -> Result<Json<Value>
         &args.server,
         &args.token,
         &args.network,
-        Some(&args.nick),
+        args.nick.as_deref(),
     )
     .await
     .map_err(Failure::from)?;
@@ -1832,6 +1837,32 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                             }
                             continue;
                         }
+                        if value.get("type").and_then(Value::as_str) == Some("leave") {
+                            // The mirror of `open`, and the one this relay never had: a
+                            // window that went away kept its topic, so the server went
+                            // on feeding a window nobody draws.
+                            if let (Some(slug), Some(window)) = (
+                                value.get("network").and_then(Value::as_str),
+                                value.get("window").and_then(Value::as_str),
+                            ) {
+                                let topic = event::channel_topic(&args.user, slug, window);
+                                let current = {
+                                    let mut live =
+                                        room.lock().expect("the room lock was poisoned");
+                                    live.forget(slug, window).is_some()
+                                };
+                                if current {
+                                    let reference = next_ref.to_string();
+                                    next_ref += 1;
+                                    let _ = ws::send(
+                                        &mut upstream,
+                                        &Frame::leave(topic).with_ref(reference),
+                                    )
+                                    .await;
+                                }
+                            }
+                            continue;
+                        }
                         if value.get("type").and_then(Value::as_str) == Some("watchlist") {
                             // A push that answers, so the caller brings its own
                             // `ref`: the reply is the only frame matching it.
@@ -1940,11 +1971,20 @@ struct Failure(StatusCode, String);
 impl From<tazzina_doors::Refusal> for Failure {
     /// A door's refusal knows the status the server chose; the transport's only
     /// job is to keep it instead of flattening every refusal into one number.
+    ///
+    /// A **success** code is the one thing it may not keep. On this transport the
+    /// status is the only word that says «refusal» — `ui/src/api.ts::call` reads it,
+    /// which is what Tauri's rejected `Err` is on the other side — and the core still
+    /// calls a legacy `2xx` login body with an `error` token a refusal
+    /// (`rest::login_step_of` answers `status: 202`). Handed over as it stands, that
+    /// refusal would arrive looking like an answer: a login with no token. It is a
+    /// server answering a shape this client reads as a refusal, which is the 502 that
+    /// already means «answered badly».
     fn from(refusal: tazzina_doors::Refusal) -> Self {
-        Self(
-            StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::BAD_REQUEST),
-            refusal.message,
-        )
+        let status =
+            StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::BAD_REQUEST);
+        let status = if status.is_success() { StatusCode::BAD_GATEWAY } else { status };
+        Self(status, refusal.message)
     }
 }
 
@@ -1957,5 +1997,54 @@ impl Failure {
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (self.0, Json(json!({ "error": self.1 }))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The watch list's remove is **one door with two requests**, and only the
+    /// presence of `nick` tells them apart: `tazzina_doors::notify_remove` takes
+    /// `Option<&str>`, a nick removes that row and nothing clears the whole list
+    /// (`DELETE …/notify`). The Tauri command parses `Option<String>`, so a required
+    /// field here was the browser's «svuota la lista» refusing to exist — serde said
+    /// 422 before the door was ever called.
+    #[test]
+    fn a_watch_list_remove_takes_a_nick_or_the_clear() {
+        let one: NotifyRemoveArgs = serde_json::from_value(json!({
+            "server": "https://grappa.example",
+            "token": "tok",
+            "network": "azzurra",
+            "nick": "anna",
+        }))
+        .expect("a nick is a remove");
+        assert_eq!(one.nick.as_deref(), Some("anna"));
+
+        let all: NotifyRemoveArgs = serde_json::from_value(json!({
+            "server": "https://grappa.example",
+            "token": "tok",
+            "network": "azzurra",
+        }))
+        .expect("no nick is the clear");
+        assert_eq!(all.nick, None);
+    }
+
+    /// A refusal is the **status**: this is the rule `ui/src/api.ts::call` reads on
+    /// the browser side, and the one Tauri's `Err` is on the other. If a door ever
+    /// answered a refusal with a 2xx, that side would read the body as an answer — so
+    /// a success code is spent on the way out.
+    #[test]
+    fn a_refusal_keeps_its_own_code_and_never_answers_a_success() {
+        let unauthorised = Failure::from(tazzina_doors::Refusal::new(401, "invalid_credentials"));
+        assert_eq!(unauthorised.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(unauthorised.1, "invalid_credentials");
+
+        // `rest::login_step_of` refuses a legacy `2xx` body with an `error` token at
+        // `status: 202`: a refusal that must not arrive looking like a login.
+        let legacy = Failure::from(tazzina_doors::Refusal::new(202, "two_factor_required"));
+        assert!(!legacy.0.is_success(), "{:?} is an answer, not a refusal", legacy.0);
+        assert_eq!(legacy.0, StatusCode::BAD_GATEWAY);
+        assert_eq!(legacy.1, "two_factor_required");
     }
 }

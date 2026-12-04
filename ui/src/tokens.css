@@ -60,7 +60,15 @@
   /* Red for text on --danger-soft: 5.8:1, where --danger is 4.1:1. */
   --danger-ink: #f08a92;
   --accent-soft: rgba(82, 136, 193, 0.16);
+  /* A tint, for a hairline that picks a row out. `--accent-line` is an alpha over
+     whatever is behind it, so it is decoration and never an indicator: at 42% it
+     measures 1.84:1 on this surface, and a focus ring needs 3:1 (WCAG 1.4.11). */
   --accent-line: rgba(82, 136, 193, 0.42);
+  /* The ink every focus ring is painted in: opaque, so it is not a tint of the
+     page under it. Measured against all four grounds a ring lands on here —
+     --surface 7.16:1, --canvas 7.98:1, --popover 6.66:1, --surface-raised
+     6.65:1. 3:1 is the floor. */
+  --focus: #7ab0ea;
 
   --danger: #e5606b;
   --danger-soft: rgba(229, 96, 107, 0.13);
@@ -130,6 +138,9 @@
   --danger-ink: #b3261e;
   --accent-soft: rgba(51, 144, 236, 0.11);
   --accent-line: rgba(51, 144, 236, 0.35);
+  /* 5.59:1 on the canvas, 6.56:1 on a raised one: the ring is drawn on the page
+     too, and white is the ground it has least room on. */
+  --focus: #125a9e;
 
   --danger: #d94848;
   --danger-soft: rgba(217, 72, 72, 0.1);
@@ -203,6 +214,9 @@
   --danger-ink: #f08a92;
   --accent-soft: rgba(126, 200, 227, 0.14);
   --accent-line: rgba(126, 200, 227, 0.4);
+  /* The accent itself, opaque: 9.70:1 on the surface and 8.73:1 on the raised
+     one, so this skin needs no second blue for the ring. */
+  --focus: #7ec8e3;
 
   --danger: #e06c75;
   --danger-soft: rgba(224, 108, 117, 0.14);
@@ -268,6 +282,9 @@
   --danger-ink: #b3322f;
   --accent-soft: rgba(31, 111, 159, 0.1);
   --accent-line: rgba(31, 111, 159, 0.32);
+  /* 5.44:1 on the sunken ground, 6.61:1 on the surface: a paper page leaves the
+     least room on the grey one. */
+  --focus: #155a80;
 
   --danger: #b3322f;
   --danger-soft: rgba(179, 50, 47, 0.09);
@@ -317,7 +334,11 @@
   --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(10, 132, 255, 0.1), transparent 70%);
 
   --bubble-in: #23282f;
-  --bubble-out: linear-gradient(180deg, #3396ff 0%, #0a7cff 100%);
+  /* iMessage's blue, darkened until the white on it is legal: the shipped pair
+     (#3396ff → #0a7cff) measured 3.02:1 at the top stop, where the first line of
+     the bubble sits. This one is 5.99:1 / 7.12:1, and every ink of the bubble is
+     measured against the lighter stop, which is the one it can fail on. */
+  --bubble-out: linear-gradient(180deg, #0060c8 0%, #0050a8 100%);
 
   --text-primary: #f5f5f7;
   --text-secondary: #a3a3ac;
@@ -325,9 +346,11 @@
   --text-on-accent: #ffffff;
   --text-on-outgoing: #ffffff;
   --own-link: #eaf3ff;
-  --own-meta: rgba(255, 255, 255, 0.75);
+  /* 0.85, not 0.75: an 11px clock at 75% of white on the old blue was 2.33:1,
+     and alpha is where a "quieter" ink is paid for — 4.77:1 here. */
+  --own-meta: rgba(255, 255, 255, 0.85);
   --own-quote-author: #eaf3ff;
-  --own-quote-text: rgba(255, 255, 255, 0.8);
+  --own-quote-text: rgba(255, 255, 255, 0.88);
 
   --accent: #0a84ff;
   --accent-hover: #3f9dff;
@@ -337,6 +360,10 @@
   --danger-ink: #ff7a72;
   --accent-soft: rgba(10, 132, 255, 0.18);
   --accent-line: rgba(10, 132, 255, 0.44);
+  /* 6.01:1 at worst (on a raised control), 7.22:1 on the surface. The system
+     blue is the ink everywhere else; as a ring it measures 3.62–4.05:1, under
+     the floor, so the ring gets its own. */
+  --focus: #5aa9ff;
 
   --danger: #ff453a;
   --danger-soft: rgba(255, 69, 58, 0.15);
@@ -388,7 +415,10 @@
   --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(0, 122, 255, 0.07), transparent 70%);
 
   --bubble-in: #f0f0f2;
-  --bubble-out: linear-gradient(180deg, #3a9bff 0%, #0a7cff 100%);
+  /* The same blue, a hair lighter than the dark skin's: #3a9bff → #0a7cff measured
+     2.87:1 for the body and 2.57:1 for `--own-link`, and this pair measures
+     5.77:1 and 5.15:1 at its lightest stop. */
+  --bubble-out: linear-gradient(180deg, #0a63c9 0%, #0050a8 100%);
 
   --text-primary: #1d1d1f;
   --text-secondary: #6b6b70;
@@ -396,9 +426,11 @@
   --text-on-accent: #ffffff;
   --text-on-outgoing: #ffffff;
   --own-link: #eaf3ff;
-  --own-meta: rgba(255, 255, 255, 0.78);
+  /* 0.78 was 2.31:1 on the old bubble and 0.85 is 4.62:1 on this one; the quote
+     goes with it, 2.41 → 4.84. */
+  --own-meta: rgba(255, 255, 255, 0.85);
   --own-quote-author: #eaf3ff;
-  --own-quote-text: rgba(255, 255, 255, 0.82);
+  --own-quote-text: rgba(255, 255, 255, 0.88);
 
   --accent: #007aff;
   --accent-hover: #0069e0;
@@ -408,6 +440,9 @@
   --danger-ink: #d70015;
   --accent-soft: rgba(0, 122, 255, 0.12);
   --accent-line: rgba(0, 122, 255, 0.36);
+  /* 5.70:1 on the sunken ground, 6.65:1 on the surface. `--accent` here is
+     3.62:1 on a raised one, which is under the floor a ring has to clear. */
+  --focus: #0058b8;
 
   --danger: #d70015;
   --danger-soft: rgba(215, 0, 21, 0.09);
@@ -589,7 +624,9 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  /* `--focus`, not `--accent`: the accent is a fill in this app, and as a ring it
+     measures 2.63:1 on the light page. See the `--focus` comment in each palette. */
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }

@@ -243,17 +243,29 @@ impl Store {
 
     /// The pickle key of a profile, created the first time and then kept: a new key
     /// would make every file written before it unreadable.
+    ///
+    /// A key that is **there** and cannot be read or parsed is a refusal, never a new
+    /// key. Overwriting it would orphan the account pickle beside it, and the `did` the
+    /// peers pinned is derived from the account inside that pickle: the honest outcome
+    /// is a client that says which file is broken, not one that silently becomes a
+    /// different device.
     pub fn key(&self, profile: &str) -> Result<[u8; 32], StoreError> {
         let path = self.dir(profile).join("key");
-        if let Ok(text) = fs::read_to_string(&path) {
-            return decode_key(text.trim());
+        match fs::read_to_string(&path) {
+            Ok(text) => decode_key(text.trim()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // 32 bytes from vodozemac's own OS-backed RNG: this key has to be
+                // unguessable, and a second randomness crate for one file would be a
+                // dependency for nothing.
+                let fresh = Curve25519SecretKey::new().to_bytes();
+                let text = STANDARD.encode(fresh.as_ref());
+                self.write(profile, "key", &text)?;
+                decode_key(&text)
+            }
+            // Any other reason — a permission, a file that is not text, a disk that
+            // answered half a read — leaves a key we must not replace.
+            Err(error) => Err(StoreError::Io(error)),
         }
-        // 32 bytes from vodozemac's own OS-backed RNG: this key has to be unguessable,
-        // and a second randomness crate for one file would be a dependency for nothing.
-        let fresh = Curve25519SecretKey::new().to_bytes();
-        let text = STANDARD.encode(fresh.as_ref());
-        self.write(profile, "key", &text)?;
-        decode_key(&text)
     }
 
     fn read(&self, profile: &str, name: &str) -> Result<Option<String>, StoreError> {
@@ -394,6 +406,35 @@ mod tests {
         // The same profile is always the same directory, or nothing would be found on
         // the next launch.
         assert_eq!(store.dir("grappa/vjt"), store.dir("grappa/vjt"));
+    }
+
+    #[test]
+    fn an_unreadable_key_file_is_a_refusal_and_keeps_its_bytes() {
+        let store = Store::new(scratch());
+        // A profile that has run once: the key exists and every pickle is sealed under it.
+        let first = store.key("grappa/vjt").expect("a key");
+        let path = store.dir("grappa/vjt").join("key");
+        // A write that was cut short, a file restored by another user, a disk that
+        // answered garbage: the key is there and it is not thirty-two bytes of base64.
+        fs::write(&path, [0xffu8, 0xfe, 0x00]).expect("written");
+        // Reading it again must refuse. Handing back a *new* key would orphan every
+        // pickle written under the old one, and the device's `did` lives in them.
+        let error = match store.key("grappa/vjt") {
+            Ok(key) => panic!("an unreadable key was replaced by {key:?}"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(error, StoreError::Io(_) | StoreError::Format(_)),
+            "{error}"
+        );
+        assert_eq!(
+            fs::read(&path).expect("the file is still there"),
+            [0xffu8, 0xfe, 0x00],
+            "the unreadable key must not be overwritten"
+        );
+        // And the key a good read gives is the same one it always was.
+        fs::write(&path, STANDARD.encode(first.as_ref())).expect("written");
+        assert_eq!(store.key("grappa/vjt").expect("the key"), first);
     }
 
     #[test]

@@ -47,9 +47,15 @@
   transition: background var(--fast) var(--ease);
 }
 
-.resizer:hover::after,
-.resizer:focus-visible::after {
+.resizer:hover::after {
   background: var(--accent-line);
+}
+
+/* A keyboard reader lands here to resize a pane, so the handle draws the ring every
+ * other control draws: the 1px tint it kept to itself measured 1.48:1, and it had
+ * `outline: none` on top of that. */
+.resizer:focus-visible::after {
+  background: var(--focus);
 }
 
 .resizer.is-active::after {
@@ -59,7 +65,9 @@
 }
 
 .resizer:focus-visible {
-  outline: none;
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+  border-radius: var(--radius-sm);
 }
 
 /* ---------------------------------------------------------------- top bar */
@@ -273,7 +281,7 @@ kbd {
 }
 
 .search-field:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--focus);
   background: var(--surface);
 }
 
@@ -438,7 +446,7 @@ kbd {
 }
 
 .dir-search {
-  background: var(--control);
+  background: var(--surface-sunken);
   border: 1px solid var(--divider-strong);
   color: var(--text-primary);
   border-radius: var(--radius-md);
@@ -594,7 +602,7 @@ kbd {
 }
 
 .dir-join:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -975,7 +983,7 @@ kbd {
 }
 
 .settings-theme:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -1169,7 +1177,7 @@ kbd {
 
 .network-door:focus-visible,
 .network-dir:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -1286,28 +1294,28 @@ kbd {
   width: 100%;
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
-  background: var(--control);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
   font-size: var(--font-12);
   padding: 3px var(--space-2);
 }
 
 .watch-add input:focus-visible,
 .ignore-add input:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
 /* An alias row: the invented word, then what it becomes. The expansion is code,
    so it keeps the mono face and the word keeps the slash a reader typed. */
 .alias-name {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-12);
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .alias-expansion {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-12);
   color: var(--text-secondary);
 }
@@ -1322,15 +1330,15 @@ kbd {
   width: 100%;
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
-  background: var(--control);
-  color: var(--text);
-  font-family: var(--mono, ui-monospace, monospace);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
   font-size: var(--font-12);
   padding: 3px var(--space-2);
 }
 
 .alias-add input:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -1340,7 +1348,7 @@ kbd {
   display: block;
   font-size: var(--font-11);
   color: var(--text-tertiary);
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
 }
 
 /* The perform form: the raw lines grappa runs at 001, and the oper password
@@ -1351,9 +1359,9 @@ kbd {
   resize: vertical;
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
-  background: var(--control);
-  color: var(--text);
-  font-family: var(--mono, ui-monospace, monospace);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
   font-size: var(--font-12);
   line-height: 1.5;
   padding: var(--space-2);
@@ -1361,7 +1369,7 @@ kbd {
 
 .perform-list:focus-visible,
 .perform-secret input:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -1375,8 +1383,8 @@ kbd {
   flex: 1;
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
-  background: var(--control);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
   font-size: var(--font-12);
   padding: 3px var(--space-2);
 }
@@ -1394,15 +1402,15 @@ kbd {
 .perform-save {
   border: 1px solid var(--divider);
   border-radius: var(--radius-md);
-  background: var(--control);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--text-primary);
   font-size: var(--font-12);
   padding: 4px var(--space-3);
   cursor: pointer;
 }
 
 .perform-save:hover {
-  background: color-mix(in srgb, var(--text) 8%, var(--control));
+  background: var(--surface-hover);
 }
 
 .perform-saved {
@@ -1461,7 +1469,7 @@ kbd {
    is a `listbox` and is walked with the arrow keys, so this is the only thing
    that says where the keyboard is. */
 .chat-row:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -1911,7 +1919,7 @@ kbd {
 }
 
 .load-older button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -1960,9 +1968,13 @@ kbd {
   color: var(--text-tertiary);
 }
 
-/* An action (`/me`) is somebody *doing* something, in the third person. It keeps the
- * people's ink — the author is coloured like any other line — and drops the bubble,
- * because the sentence is not addressed to the channel. */
+/* An action (`/me`) is somebody *doing* something, in the third person. It drops the
+ * bubble, because the sentence is not addressed to the channel — and the author's
+ * ink is `--accent-ink`, not the pair `authorColor` hands out. That pair is drawn
+ * for a dark bubble: on paper the same name measured 1.53:1 on the light canvas and
+ * 1.93:1 on the terminal one, and a 13px name has to clear 4.5. `--accent-ink` is
+ * the token that already means «the accent as a word», and it is measured AA on
+ * every palette's canvas (4.86:1 at worst, on `light`). */
 .action-line {
   display: flex;
   align-items: baseline;
@@ -1981,6 +1993,9 @@ kbd {
 
 .action-author {
   flex: none;
+  /* `!important` because the colour arrives as an inline style from `authorColor`:
+     the same lever, and for the same reason, as `[data-nicks='mono']` below. */
+  color: var(--accent-ink) !important;
   font-weight: 600;
 }
 
@@ -2133,7 +2148,8 @@ kbd {
 
 /* The server's `colored_nicklist: false`: a nick reads in the text colour, and
    the tint that picks somebody out is gone. */
-[data-nicks='mono'] .bubble-author {
+[data-nicks='mono'] .bubble-author,
+[data-nicks='mono'] .action-author {
   color: inherit !important;
 }
 
@@ -2196,7 +2212,7 @@ kbd {
 }
 
 .chan:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -2354,7 +2370,7 @@ kbd {
 }
 
 .attachment-link:focus-visible {
-  outline: 2px solid var(--accent-line);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -2475,7 +2491,7 @@ kbd {
 }
 
 .composer:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--focus);
 }
 
 .composer textarea {
@@ -2713,7 +2729,7 @@ kbd {
 }
 
 .member-search:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--focus);
 }
 
 .member-search input {
@@ -2768,7 +2784,7 @@ kbd {
 }
 
 .member-row:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -2905,7 +2921,7 @@ kbd {
 }
 
 .member-menu-item:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -3010,7 +3026,7 @@ kbd {
 }
 
 .door-settings:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -3047,7 +3063,7 @@ kbd {
 }
 
 .language-pill button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -3076,7 +3092,7 @@ kbd {
 }
 
 .theme-labeled:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -3283,7 +3299,7 @@ kbd {
 }
 
 .door-help summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -3441,7 +3457,7 @@ kbd {
 }
 
 .input-pick:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -3614,7 +3630,7 @@ kbd {
 .server-drop:focus-visible,
 .server-new:focus-visible,
 .server-row:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -3832,7 +3848,7 @@ kbd {
 }
 
 .input-shell:focus-within {
-  border-color: var(--accent-line);
+  border-color: var(--focus);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
@@ -3913,7 +3929,7 @@ kbd {
 }
 
 .input-reveal:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -4074,7 +4090,7 @@ kbd {
 /* The selected pill and the focused pill were the same drawing: a keyboard
    reader could not tell «the group is here» from «this is the choice». */
 .segmented button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -4099,7 +4115,7 @@ kbd {
 }
 
 .alert-details summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -4202,7 +4218,7 @@ kbd {
 }
 
 .crash button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -4234,7 +4250,7 @@ kbd {
   justify-items: start;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--divider);
-  border-radius: var(--radius-2);
+  border-radius: var(--radius-md);
   background: var(--surface-raised);
   color: var(--text-primary);
   text-align: left;
@@ -4268,9 +4284,9 @@ kbd {
 .theme-copy {
   flex: none;
   background: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider-strong);
   border-radius: var(--radius-sm, 6px);
-  color: var(--fg-muted, var(--muted));
+  color: var(--text-secondary);
   font: inherit;
   font-size: 0.85em;
   padding: 2px 8px;
@@ -4278,7 +4294,7 @@ kbd {
 }
 
 .theme-copy:hover {
-  color: var(--fg);
+  color: var(--text-primary);
   border-color: var(--accent);
 }
 
@@ -4331,7 +4347,7 @@ kbd {
   width: 100%;
   height: 26px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider-strong);
   border-radius: var(--radius-sm, 6px);
   background: none;
   cursor: pointer;
@@ -4365,7 +4381,7 @@ kbd {
   flex: none;
   margin-left: var(--space-2);
   padding: 1px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
   border-radius: var(--radius-sm, 6px);
   font-size: var(--font-11);
   font-variant-numeric: tabular-nums;
@@ -4424,7 +4440,7 @@ kbd {
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--divider);
   border-radius: var(--radius-sm, 6px);
 }
 
@@ -4590,7 +4606,7 @@ kbd {
   display: block;
   margin: var(--space-1) 0;
   padding: var(--space-1) var(--space-2);
-  background: var(--control);
+  background: var(--surface-sunken);
   border: 1px solid var(--divider-strong);
   border-radius: var(--radius-md);
   font-family: var(--font-mono);

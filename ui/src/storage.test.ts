@@ -110,6 +110,26 @@ describe('the preferences cache', () => {
     expect(file.document['tazzina.sidebar']).toBe('260');
   });
 
+  it('reads back what the file says, not what was read before: a removal takes', async () => {
+    // Another window removed a key, so the merge's answer does not have it. The
+    // cache used to add the answer's keys and keep everything else, which brought
+    // the deleted preference back on the next read.
+    const file = fake({ 'tazzina.theme': 'chiaro', 'tazzina.draft.vjt': 'bozza' });
+    await hydrate(file.transport, null);
+    expect(storage.getItem('tazzina.draft.vjt')).toBe('bozza');
+    delete file.document['tazzina.draft.vjt'];
+    storage.setItem('tazzina.theme', 'scuro');
+    await flush();
+    expect(storage.getItem('tazzina.draft.vjt')).toBe(null);
+    expect(storage.getItem('tazzina.theme')).toBe('scuro');
+    // ...and what this window wrote after the merge left is still here.
+    const later = fake({ 'tazzina.theme': 'scuro' });
+    await hydrate(later.transport, null);
+    storage.setItem('tazzina.width', '260');
+    await flush();
+    expect(storage.getItem('tazzina.width')).toBe('260');
+  });
+
   it('keeps the cache even when the answer of a merge is missing keys we sent', async () => {
     const file = fake();
     await hydrate(file.transport, null);

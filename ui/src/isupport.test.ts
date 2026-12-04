@@ -12,6 +12,27 @@ describe('folding a name the way the network folds it', () => {
     expect(sameName('anna[', 'anna{', 'ascii')).toBe(false);
     expect(foldBy('Anna', undefined)).toBe('anna');
   });
+
+  it('folds ASCII and nothing else, as the Rust twin does', () => {
+    // A name goes on the wire as bytes and the network's `CASEMAPPING` is `ascii`:
+    // `isupport::fold_by` calls `to_ascii_lowercase`, so `É` stays `É`. JavaScript's
+    // `toLowerCase()` folded the Unicode way, and `/msg #café` then matched a window
+    // the server considers another one.
+    expect(foldBy('#CAFÉ', 'ascii')).toBe('#cafÉ');
+    expect(foldBy('#café', 'ascii')).toBe('#café');
+    // What folds is the ASCII letters, and only them: two spellings that differ in an
+    // accent are two windows on the wire, and must be two here.
+    expect(sameName('#CAFÉ', '#cafÉ', 'ascii')).toBe(true);
+    expect(sameName('#café', '#cafÉ', 'ascii')).toBe(false);
+    expect(sameName('#café', '#CAFÉ', 'ascii')).toBe(false);
+    // A lowercase `é` and an uppercase `É` are not one name either way round.
+    expect(sameName('pippé', 'PIPPÉ', 'strict-rfc1459')).toBe(false);
+    expect(foldBy('ÀNNÀ', 'rfc1459')).toBe('ÀnnÀ');
+    // The bracket fold is unaffected by the case fold it rides on.
+    expect(foldBy('Anna[', 'rfc1459')).toBe('anna{');
+    expect(foldBy('Anna~', 'rfc1459')).toBe('anna^');
+    expect(foldBy('Anna~', 'strict-rfc1459')).toBe('anna~');
+  });
 });
 
 describe('is this a channel', () => {

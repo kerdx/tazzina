@@ -354,11 +354,18 @@ impl Engine {
             }],
         };
         if let Some(id) = frame.id {
-            // A frame that produced a line is read and can go; one that produced a
-            // refusal stays queued, because `nack` says so and a retry may succeed.
-            let read = effects
-                .iter()
-                .all(|effect| !matches!(effect, Effect::Unreadable { .. }));
+            // A frame that produced a line, or the peer's own word, is read and can go;
+            // one this device could not use stays queued, because `nack` says so and a
+            // retry may succeed. An **alarm** is the second kind: the body was refused
+            // over a pin only the user can settle, so an ack would drain the queue and
+            // take the message with it — the notice would survive the re-pin and the
+            // message would not. It owes the peer no `nack` either (see `refuse`).
+            let read = effects.iter().all(|effect| {
+                !matches!(
+                    effect,
+                    Effect::Unreadable { .. } | Effect::Alarm { .. }
+                )
+            });
             if read {
                 effects.push(Effect::Ack { id });
             }
@@ -848,6 +855,40 @@ mod tests {
             }
             other => panic!("expected the key alarm, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_alarm_row_is_not_acked_away() {
+        let (mut alice, mut bob, _keys) = pair();
+        let first = alice.seal_text("bob", "primo").expect("sealed");
+        bob.on_message(&frame("alice", "pkmsg", "m1", first[0].payload.clone()));
+
+        let mut impostor = Engine::new(Device::create());
+        impostor.bundles = alice.bundles.clone();
+        let forged = impostor.seal_text("bob", "sono io").expect("sealed");
+        let mut row = frame("alice", "pkmsg", "m9", forged[0].payload.clone());
+        row.id = Some(21);
+        let effects = bob.on_message(&row);
+        assert!(matches!(&effects[0], Effect::Alarm { .. }), "{effects:?}");
+        // Not acked, for the reason an unreadable row is not: `ack` drains the queue,
+        // and this body is refused over a pin the user settles by hand — after the
+        // re-pin it must still be there to read.
+        assert!(
+            !effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Ack { .. })),
+            "{effects:?}"
+        );
+        // And no `nack` either: the peer did nothing wrong.
+        assert!(bob.refuse(&effects[0]).is_none());
+        // A line, by contrast, is read and does go.
+        let later = alice.seal_text("bob", "secondo").expect("sealed");
+        let mut read = frame("alice", "pkmsg", "m10", later[0].payload.clone());
+        read.id = Some(22);
+        assert!(bob
+            .on_message(&read)
+            .iter()
+            .any(|effect| matches!(effect, Effect::Ack { id: 22 })));
     }
 
     #[test]

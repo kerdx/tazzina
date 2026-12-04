@@ -919,9 +919,23 @@ mod tests {
         assert_eq!(nick_slot(""), 0);
         assert_eq!(nick_slot("vjt"), 4);
         assert_eq!(nick_slot("anna"), 14);
-        assert_eq!(nick_slot("vjt"), nick_slot("vjt"));
         for nick in ["vjt", "anna", "x", "#tazzina", "mario_rossi"] {
             assert!(nick_slot(nick) < 16, "{nick}");
+        }
+        // The slot the hash picks is the slot the palette is read at: one answer, not
+        // two. Pinning the slot against itself — what this test used to assert — could
+        // not see a drift on either side of the pair.
+        for nick in ["vjt", "anna", "x", "#tazzina", "mario_rossi"] {
+            let role = NICK_ROLES[nick_slot(nick)];
+            // …and the vocabulary is indexed the way the hash assumes it is.
+            assert_eq!(role, format!("nick_{}", nick_slot(nick)), "{nick}");
+            let mut colours = Map::new();
+            colours.insert(role.to_string(), json!("#123456"));
+            assert_eq!(
+                theme_nick(nick, &Value::Object(colours)).as_deref(),
+                Some("#123456"),
+                "{nick} lands in {role} and is read out of another slot"
+            );
         }
 
         let colors = json!({"nick_4": "#111111", "nick_14": "#222222"});

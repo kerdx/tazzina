@@ -31,6 +31,13 @@ export const DEFAULT_RANKS = ['~', '&', '@', '%', '+'] as const;
  * `rfc1459` — what the ircds this client has met advertise — folds `[]\~` to `{}|^` on top
  * of the ASCII case fold, so `anna[` and `anna{` are one person. Without a table the fold is
  * ASCII, which is what the wire itself does (`event::fold`).
+ *
+ * The case fold is **ASCII only**, like the Rust twin (`isupport::fold_by`, which calls
+ * `to_ascii_lowercase`): a name travels as bytes and the network's `CASEMAPPING` is `ascii`,
+ * so `É` is not `é` here and must not become one. JavaScript's `toLowerCase()` folds the
+ * Unicode way — and on a decomposed or dotted capital it does not even keep the length — so
+ * the two sides of one fact disagreed: `/msg #café` was one window on the server and two
+ * here.
  */
 export function foldBy(name: string, casemapping: string | undefined): string {
   // The value a 005 publishes is `strict-rfc1459`; the reversed spelling is accepted
@@ -40,9 +47,12 @@ export function foldBy(name: string, casemapping: string | undefined): string {
     casemapping === 'rfc1459' ||
     casemapping === 'strict-rfc1459' ||
     casemapping === 'rfc1459-strict';
+  const tilde = casemapping === 'rfc1459';
   let out = '';
+  // `for … of` walks code points, as Rust's `chars()` does: an accented letter or an
+  // emoji is one character on both sides and is copied through untouched.
   for (const character of name) {
-    const lower = character.toLowerCase();
+    const lower = character >= 'A' && character <= 'Z' ? character.toLowerCase() : character;
     out +=
       rfc && lower === '['
         ? '{'
@@ -50,7 +60,7 @@ export function foldBy(name: string, casemapping: string | undefined): string {
           ? '}'
           : rfc && lower === '\\'
             ? '|'
-            : casemapping === 'rfc1459' && lower === '~'
+            : tilde && lower === '~'
               ? '^'
               : lower;
   }

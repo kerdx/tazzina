@@ -139,7 +139,8 @@ cd src-tauri && cargo tauri dev
 
 Inside the bundle the commands are in-process `#[tauri::command]`s: the UI never opens a socket and
 grappa's lack of CORS headers never matters. The socket is a task in Rust that joins the user topic
-and every channel topic and streams frames to the webview through a `tauri::ipc::Channel` — one
+and every channel topic — and leaves the topic of a window the reader leaves — and streams
+frames to the webview through a `tauri::ipc::Channel` — one
 crossing per wakeup, the frames already sitting in the socket's buffer travelling as one array, so
 a replay wakes the webview once instead of once per row.
 

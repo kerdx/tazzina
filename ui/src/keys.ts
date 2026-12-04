@@ -17,3 +17,16 @@ export function isMac(source: Platform): boolean {
 export function modLabel(source: Platform = navigator): string {
   return isMac(source) ? '⌘' : 'Ctrl+';
 }
+
+/**
+ * Is a modal dialog on screen?
+ *
+ * Every dialog in the app says `aria-modal="true"`, so this is the one question
+ * the global shortcuts have to ask: ⌘K, ⌘F and ⌘, are listeners on `window` and
+ * `document`, and they fired while a dialog was open — the search field took the
+ * keyboard out of the trap, behind the panel the reader was in. A shortcut that
+ * rearranges the window underneath a modal is not a shortcut, it is a leak.
+ */
+export function modalOpen(root: ParentNode = document): boolean {
+  return root.querySelector('[aria-modal="true"]') !== null;
+}

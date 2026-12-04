@@ -5,6 +5,7 @@
 //! instance config, log in, read the boot payload, and stream the user topic
 //! with a real heartbeat.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -1256,6 +1257,9 @@ fn verb_hint(token: &str) -> &'static str {
         "nothing_to_recover" => "this session holds no identity to recover",
         "already_identified" => "already identified to Services: there is nothing to recover",
         "recovery_in_progress" => "a recovery is already running on this session",
+        // The server's catch-all for a verb this build of grappa does not have: the
+        // answer is real, and what it says is that nothing is wrong on this side.
+        "unknown_event" => "this grappa build does not know that verb: nothing was sent",
         _ => "refused by the server (unknown token: read the payload)",
     }
 }
@@ -1360,13 +1364,35 @@ fn write_token(token: &str) -> Result<PathBuf> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&path, token)?;
+    // The file is **created** at 0600, not created and then corrected: between a plain
+    // write and a `chmod` the token is a file any local reader could open, and this one
+    // file is the whole credential. `mode` only applies at creation, so the `chmod`
+    // below stays for a file an older build (or another tool) left loose.
+    let mut file = private_file(&path)?;
+    file.write_all(token.as_bytes())?;
+    file.flush()?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(path)
+}
+
+/// A file for its owner only, from the moment it exists.
+///
+/// `OpenOptions::mode` is the only way to have the mode right at creation: a `write`
+/// followed by a `chmod` leaves the token (or the pickle key beside it) legible to the
+/// whole machine for as long as the two calls are apart.
+fn private_file(path: &std::path::Path) -> Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    Ok(options.open(path)?)
 }
 
 /// One installation id, kept next to the token: the server's per-(client,
@@ -1403,6 +1429,29 @@ fn resolved_token(cli: &Cli) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The token is the whole credential, so the mode has to be right from the moment
+    /// the file exists. A plain `fs::write` under the usual umask leaves 0644, and the
+    /// `chmod` that used to follow it made the window small — not absent.
+    #[test]
+    fn a_fresh_token_file_belongs_to_its_owner_only() {
+        let path = std::env::temp_dir().join(format!("tazzina-token-{}", uuid::Uuid::new_v4()));
+        let mut file = private_file(&path).expect("a new file");
+        file.write_all(b"un-token").expect("written");
+        drop(file);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).expect("metadata").permissions().mode();
+            assert_eq!(
+                mode & 0o777,
+                0o600,
+                "the token file is for its owner only, from creation"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "un-token");
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn every_documented_refusal_has_its_own_sentence() {

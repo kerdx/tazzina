@@ -63,6 +63,23 @@ pub const NOTE_UNSUPPORTED: &str = "live.e2eUnsupported";
 /// The body a consent line carries: a hint at the protocol version, never a proof.
 pub const CONSENT_PAYLOAD: &str = "{\"v\":2}";
 
+/// The body a **dismissal** carries, if any: the device and the payload when the reader
+/// names a device, and nothing at all otherwise.
+///
+/// `DELETE …/e2e/requests/:id` is two calls in one: a plain dismissal — an answer, or a
+/// lapsed asking, which just goes — and a **CANCEL**, which is a line to the peer and
+/// therefore needs `{from, payload}`. Half a pair is not a smaller body, it is the first
+/// call, and that is the mistake this function exists to make impossible: a caller that
+/// names a device gets the same one-line hint `ask` and `accept` carry, so the peer hears
+/// about the withdrawal instead of waiting for an answer that never comes.
+pub fn dismissal(from: Option<&str>, payload: Option<&str>) -> Option<(String, String)> {
+    let from = from?;
+    Some((
+        from.to_string(),
+        payload.unwrap_or(CONSENT_PAYLOAD).to_string(),
+    ))
+}
+
 /// The state of a request that waits for **this** reader's answer.
 pub const STATE_INCOMING: &str = "incoming";
 
@@ -273,6 +290,25 @@ pub fn device_label(device: &Value) -> String {
     trimmed(device, "ed25519").chars().take(8).collect()
 }
 
+/// The key a device is recognised by, in groups of four so a person can read it back.
+///
+/// The `did` routes and is what `label` draws, but the key is the identity — the thing
+/// the other device shows and a verification compares. A row that carried only the `did`
+/// leaves «which one is that» unanswered for a device the server never named, so the key
+/// travels with it. The cut is taken on **characters**, never on bytes: a value that is
+/// not the base64 this function expects must not be split in the middle of one.
+pub fn device_fingerprint(device: &Value) -> String {
+    let key = trimmed(device, "ed25519");
+    let mut out = String::with_capacity(key.len() + key.len() / 4);
+    for (index, character) in key.chars().enumerate() {
+        if index > 0 && index % 4 == 0 {
+            out.push(' ');
+        }
+        out.push(character);
+    }
+    out
+}
+
 /// When a device was last seen reading its own inbox, or `None`.
 ///
 /// `null` and absent are the same answer — an older server omits the field and a newer
@@ -320,10 +356,12 @@ fn dressed_device(entry: Value) -> Value {
     }
     let label = device_label(&entry);
     let seen = last_seen(&entry);
+    let fingerprint = device_fingerprint(&entry);
     let mut entry = entry;
     if let Value::Object(fields) = &mut entry {
         fields.insert("label".into(), Value::String(label));
         fields.insert("lastSeen".into(), json!(seen));
+        fields.insert("fingerprint".into(), Value::String(fingerprint));
     }
     entry
 }
@@ -729,7 +767,57 @@ mod tests {
         assert_eq!(with_e2e_devices(devices(json!([]))), devices(json!([])));
     }
 
+    /// The `did` is a routing label the wire derives; the key is what a reader checks
+    /// against the other device. A row has to carry both, or «which one is that» has no
+    /// answer for a device the server never named.
+    #[test]
+    fn every_device_carries_its_key_as_a_fingerprint() {
+        // The published vector: the RFC 8032 test-1 key, in groups of four.
+        let key = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+        let answer = with_e2e_devices(devices(json!([
+            { "did": "If4x36FUomE", "ed25519": key },
+            { "did": "noname" },
+        ])));
+        let rows = answer["devices"].as_array().expect("a list of devices");
+        assert_eq!(
+            rows[0]["fingerprint"].as_str(),
+            Some("11qY AYKx CrfV S/7T yWQH Og7h cvPa piMl rwIa aPcH URo")
+        );
+        // A row with no key has no fingerprint — `""`, never a made-up one.
+        assert_eq!(rows[1]["fingerprint"].as_str(), Some(""));
+
+        // The cut is taken on characters, not bytes: a value that is not base64 must
+        // not split a multi-byte one in half, and must not panic on it either.
+        let wide = json!({ "devices": [{ "did": "d", "ed25519": "àèìòùàèìòù" }] });
+        let row = with_e2e_devices(wide);
+        assert_eq!(row["devices"][0]["fingerprint"].as_str(), Some("àèìò ùàèì òù"));
+    }
+
+    // ---- the dismissals ------------------------------------------------------
+
+    /// A dismissal that names a device is a **CANCEL**, and a CANCEL is a line: the
+    /// body has to travel or the peer is never told. Half a pair is not a smaller
+    /// body — `DELETE …/e2e/requests/:id` is either a plain dismissal (no body) or a
+    /// withdrawal (both fields), and `from` alone used to collapse to the first.
+    #[test]
+    fn a_dismissal_that_names_a_device_carries_the_consent_payload() {
+        assert_eq!(
+            dismissal(Some("If4x36FUomE"), None),
+            Some(("If4x36FUomE".to_string(), CONSENT_PAYLOAD.to_string())),
+            "a withdrawal with no payload would reach the peer as a dismissal"
+        );
+        // A payload the caller sent is kept, not replaced.
+        assert_eq!(
+            dismissal(Some("did"), Some("{\"v\":2,\"note\":\"x\"}")),
+            Some(("did".to_string(), "{\"v\":2,\"note\":\"x\"}".to_string()))
+        );
+        // No device, no line: an answer or a lapsed asking just goes.
+        assert_eq!(dismissal(None, None), None);
+        assert_eq!(dismissal(None, Some(CONSENT_PAYLOAD)), None);
+    }
+
     // ---- the consent table ---------------------------------------------------
+
 
     /// What waits for an answer comes first, then what waits for a dismissal, then the
     /// news — whatever order the table had.

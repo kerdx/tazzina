@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
 import { e2eDevices as fetchDevices, e2eList as fetchList } from '../api';
 import type { NetworkRef } from '../boot';
-import { listedButMissing } from '../e2eDevices';
+import { identityMissing, listedButMissing } from '../e2eDevices';
 import type { DressedDevice } from '../e2eDevices';
+import { explain } from '../doorError';
+import type { Explanation } from '../doorError';
 import { E2eRequestsPane } from './E2eRequestsPane';
 import { ChevronDownIcon } from './Icons';
 
@@ -31,18 +33,26 @@ interface Props {
  *
  * The rows arrive dressed from Rust (`e2e_lines::with_e2e_devices`): the `label` each
  * device is called by (empty when it has no name), whether it has ever read its inbox,
- * and the server's own order. That order is kept, not re-sorted: the first row is the
- * device that created the identity, and «which one do I revoke» is a question about age
- * as much as about names.
+ * the `fingerprint` a person checks on the other device, and the server's own order. That
+ * order is kept, not re-sorted: the first row is the device that created the identity,
+ * and «which one do I revoke» is a question about age as much as about names.
+ *
+ * A failure is a **sentence**, not the transport's own words: `doorError::explain` turns
+ * what the call threw into the reader's language and keeps the raw text in the title of
+ * the paragraph, where a bug report can still find it. The one refusal that is not a
+ * failure — a `404`, an account with no identity yet — has a sentence of its own, which
+ * is only reachable if the *devices* read says so (`identityMissing`); a signed list we
+ * could not read is not evidence that the identity is gone.
  */
 export function E2eDevicesPane({ server, token, networks, consentPing }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
   const [devices, setDevices] = useState<DressedDevice[] | null>(null);
   const [listed, setListed] = useState<string[] | undefined>(undefined);
-  /** Distinguishes «no identity yet» (a 404) from «the read failed». */
+  /** Distinguishes «no identity yet» (a 404 on the devices read) from «the read failed». */
   const [noIdentity, setNoIdentity] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** What the failed read threw, before it is put into words. */
+  const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(
     (network: string) => {
@@ -54,14 +64,21 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
         // are the crate's reading, and in the order the server keeps them — oldest
         // first, which is the order this pane draws and never sorts.
         .then((answer) => setDevices(answer.devices as DressedDevice[]))
-        .catch((why: unknown) => setError(String(why)));
+        .catch((why: unknown) => {
+          if (identityMissing(why)) {
+            // «No identity on this network» is an answer, and the pane has the words
+            // for it; it is the devices read that decides this, never the list beside it.
+            setDevices([]);
+            setNoIdentity(true);
+            return;
+          }
+          setError(why);
+        });
       void fetchList(server, token, network)
         .then((answer) => setListed(answer.devices ?? []))
-        .catch(() => {
-          // No list is not a failure: it is an account that never made an identity.
-          setListed(undefined);
-          setNoIdentity(true);
-        });
+        // No signed list is not a failure and not the same fact as no identity: the
+        // devices are the answer to «do I have one», and this read only dresses them.
+        .catch(() => setListed(undefined));
     },
     [server, token],
   );
@@ -70,6 +87,11 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
     setError(null);
     load(slug);
   }, [load, slug]);
+
+  // A 404 never reaches this line — it is the identity-missing answer, handled where it
+  // arrives — so everything here is a refusal and is explained as one.
+  const explained: Explanation | null =
+    error === null ? null : explain(error, server, tr, 'token');
 
   const missing = listedButMissing(listed, devices ?? undefined);
 
@@ -93,7 +115,13 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
       )}
 
       {devices === null ? (
-        <p className="settings-note">{error ?? tr('shell.e2e.reading')}</p>
+        explained === null ? (
+          <p className="settings-note">{tr('shell.e2e.reading')}</p>
+        ) : (
+          <p className="settings-note" title={explained.detail}>
+            {explained.text}
+          </p>
+        )
       ) : devices.length === 0 ? (
         <p className="settings-note">
           {noIdentity ? tr('shell.e2e.none') : tr('shell.e2e.empty')}
@@ -117,6 +145,9 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
                     {device.inserted_at
                       ? ` · ${tr('shell.e2e.added', { at: device.inserted_at })}`
                       : ''}
+                    {device.fingerprint === ''
+                      ? ''
+                      : ` · ${tr('shell.e2e.fingerprint', { key: device.fingerprint })}`}
                   </span>
                 </span>
               </li>
@@ -128,7 +159,11 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
       {missing.length > 0 && (
         <p className="settings-note">{tr('shell.e2e.missing', { n: missing.length })}</p>
       )}
-      {error !== null && devices !== null && <p className="settings-note">{error}</p>}
+      {explained !== null && devices !== null && (
+        <p className="settings-note" title={explained.detail}>
+          {explained.text}
+        </p>
+      )}
 
       {/* Consent lives on the same page as the identity because it needs the same
           thing: the devices this account has here, one of whose `did`s signs the

@@ -14,6 +14,10 @@
  * is a `setProperty` per entry on `<html>` — which outranks the palette blocks in
  * `tokens.css`, so clearing them is enough to go back to a local palette, with no
  * rule to undo.
+ *
+ * The door projects the colours; the ink that rides them is not part of the wire's
+ * vocabulary, so `--text-on-accent` and the two hover fills are derived here from
+ * the accent, by measurement (see `projected`).
  */
 
 /** The slice of a document element this module touches, so a stub can stand in. */
@@ -56,6 +60,112 @@ export function variablesOf(slot: unknown): Record<string, string> | null {
   return Object.keys(out).length === 0 ? null : out;
 }
 
+/** The floor every ink of a projected accent has to clear. */
+export const MIN_TEXT_RATIO = 4.5;
+
+/** The two inks a projected accent can carry, as the palettes here write them. */
+const INK_ON_DARK = '#ffffff';
+const INK_ON_LIGHT = '#0b0b0b';
+
+/** How far a hover fill moves away from the accent, as a share of the distance. */
+const HOVER_STEP = 0.12;
+
+/** A `#rgb`/`#rrggbb` as three channels, or `null` for anything else. */
+function channels(hex: string): [number, number, number] | null {
+  const digits = hex.trim().replace('#', '');
+  const full =
+    digits.length === 3
+      ? digits
+          .split('')
+          .map((digit) => digit + digit)
+          .join('')
+      : digits;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return null;
+  return [
+    parseInt(full.slice(0, 2), 16),
+    parseInt(full.slice(2, 4), 16),
+    parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+/** WCAG relative luminance of a bare hex, or `null` when it is not one. */
+export function luminance(hex: string): number | null {
+  const rgb = channels(hex);
+  if (rgb === null) return null;
+  const linear = rgb.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+/** The WCAG ratio between two colours, or `null` when either is not a bare hex. */
+export function contrast(one: string, other: string): number | null {
+  const a = luminance(one);
+  const b = luminance(other);
+  if (a === null || b === null) return null;
+  const [high, low] = a > b ? [a, b] : [b, a];
+  return (high + 0.05) / (low + 0.05);
+}
+
+/**
+ * The ink a server theme's accent carries: whichever of white and near-black
+ * measures the better ratio on it.
+ *
+ * A theme is a *closed vocabulary of colours*, not a pair, so the ink is the
+ * client's to pick — and picking it by measurement is the difference between the
+ * pastel default (`#5fafd7`, where white is 2.44:1) and a label that reads. Ties
+ * go to white, which is what a reader expects on a blue.
+ */
+export function accentInk(accent: string): string | null {
+  const white = contrast(INK_ON_DARK, accent);
+  const black = contrast(INK_ON_LIGHT, accent);
+  if (white === null || black === null) return null;
+  return white >= black ? INK_ON_DARK : INK_ON_LIGHT;
+}
+
+/**
+ * A hover fill for an accent: the accent moved *away* from its own ink, so the
+ * pointer landing on a control never costs it contrast.
+ *
+ * Without this the hover came from the local palette (`--accent-hover` is ours,
+ * not the theme's), so a pink gallery theme turned Telegram blue under the
+ * pointer.
+ */
+export function accentHover(accent: string, ink: string): string | null {
+  const rgb = channels(accent);
+  if (rgb === null) return null;
+  const away = ink === INK_ON_DARK ? 0 : 255;
+  const moved = rgb.map((channel) => Math.round(channel + (away - channel) * HOVER_STEP));
+  return `#${moved.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * The projection the door resolved, plus the three tokens that are a fact about
+ * the accent rather than about our palette.
+ *
+ * `theme_model` maps grappa's roles onto our tokens but stops at the colours
+ * themselves: `accent` lands on `--accent`, `--accent-ink` and `--accent-fill`,
+ * while `--text-on-accent` and the two hover fills keep *this* skin's values. A
+ * theme with a pale accent then drew white on pale blue (2.44:1 for the server's
+ * own default palette), and one with a dark accent drew near-black on black in
+ * `irssi-dark`. A value the door sends always wins, so a future projection can
+ * take these over.
+ */
+export function projected(variables: Record<string, string>): Record<string, string> {
+  const out = { ...variables };
+  const accent = variables['--accent'];
+  if (accent === undefined) return out;
+  const ink = accentInk(accent);
+  if (ink === null) return out;
+  if (out['--text-on-accent'] === undefined) out['--text-on-accent'] = ink;
+  const hover = accentHover(accent, out['--text-on-accent']);
+  if (hover === null) return out;
+  if (out['--accent-hover'] === undefined) out['--accent-hover'] = hover;
+  if (out['--accent-fill-hover'] === undefined) out['--accent-fill-hover'] = hover;
+  return out;
+}
+
 /**
  * Write a theme's projection onto the root, clearing what a previous one wrote.
  *
@@ -76,11 +186,10 @@ export function applyServerTheme(
   // gallery said «no theme» while the page still wore the last one, and the local palette
   // could not come back without a reload.
   for (const name of previous) root.style.removeProperty(name);
-  active = variables;
-  applied = [];
-  if (variables === null) return applied;
-  applied = Object.keys(variables);
-  for (const [name, value] of Object.entries(variables)) root.style.setProperty(name, value);
+  active = variables === null ? null : projected(variables);
+  applied = active === null ? [] : Object.keys(active);
+  if (active === null) return applied;
+  for (const [name, value] of Object.entries(active)) root.style.setProperty(name, value);
   return applied;
 }
 

@@ -280,6 +280,22 @@ impl Live {
         }
     }
 
+    /// Stop carrying a window: the topic it lived on is no longer asked for.
+    ///
+    /// `subscribe` had no counterpart, so every window ever opened kept its topic
+    /// for the whole session: a `/part` left the socket joined to a channel the
+    /// reader had left, and the server went on feeding a window nobody draws. The
+    /// network's `$server` stays — it belongs to the connection, and another
+    /// window of the same network still needs it.
+    pub fn forget(&mut self, network: &str, window: &str) -> Option<String> {
+        let topic = event::channel_topic(&self.user, network, window);
+        if !self.subscribed.remove(&topic) {
+            return None;
+        }
+        self.pending.retain(|owed| owed != &topic);
+        Some(topic)
+    }
+
     /// The topics still owed, in the order they were discovered.
     ///
     /// Draining rather than reading is deliberate: a relay that re-sent every join on

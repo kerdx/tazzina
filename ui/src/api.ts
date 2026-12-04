@@ -69,9 +69,21 @@ async function call<T>(
     body: JSON.stringify(args),
     signal,
   });
-  const body = (await response.json()) as T & { error?: string };
-  if (!response.ok || body?.error) {
-    throw new Error(body?.error ?? `http ${response.status}`);
+  const body = (await response.json()) as T & { error?: unknown };
+  // A refusal is the **status**, and nothing else. `Failure` in
+  // `crates/tazzina-serve` carries the code the door chose (`Refusal::status`), so a
+  // non-2xx here is exactly the `Err` Tauri rejects with on the other transport: one
+  // rule, two carriers, and the caller reads the same sentence either way.
+  //
+  // A 2xx is the door's answer, *whatever keys it carries*: `compose::alias` answers
+  // `{line, error}` for a cycle **on a successful call**, and this side reading any
+  // `error` field as a transport failure made that refusal silent in the browser —
+  // the sentence `App` prints for `expanded.error` never ran, and the reader's line
+  // vanished with no word. The field belongs to the answer's shape, not to the
+  // transport, and only the caller knows which keys its answer has.
+  if (!response.ok) {
+    const message = typeof body?.error === 'string' ? body.error : `http ${response.status}`;
+    throw new Error(message);
   }
   return body;
 }
@@ -213,9 +225,19 @@ export const notifyList = (server: string, token: string, network: string) =>
 export const notifyAdd = (server: string, token: string, network: string, nicks: string[]) =>
   call<unknown>('notify_add', { server, token, network, nicks });
 
-/** `DELETE /networks/:slug/notify/:nick`, or the bare path with no nick to clear. */
+/**
+ * `DELETE /networks/:slug/notify/:nick`, or the bare path with no nick to clear.
+ *
+ * One door with two requests, and the only thing that tells them apart is the
+ * **presence** of the field: `tazzina_doors::notify_remove` takes `Option<&str>`, a
+ * nick removes that row and nothing removes the whole list. So `nick` is left out when
+ * there is none and forwarded as given otherwise — a blank one is the caller's mistake
+ * and travels as typed, to be refused, rather than quietly becoming «svuota la lista».
+ * That is exactly the shape the Tauri command's `Option<String>` parses: absent is
+ * `None`, anything else is `Some`.
+ */
 export const notifyRemove = (server: string, token: string, network: string, nick?: string) =>
-  call<unknown>('notify_remove', { server, token, network, ...(nick ? { nick } : {}) });
+  call<unknown>('notify_remove', { server, token, network, ...(nick === undefined ? {} : { nick }) });
 
 /**
  * One ignore rule. The pair is the entry: the same mask twice with two text

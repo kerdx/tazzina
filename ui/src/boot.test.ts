@@ -12,7 +12,11 @@ describe('conversationFrom', () => {
     nick: 'vjt',
     networks: [{ id: 3, slug: 'azzurra' }],
     windows: [
-      { id: 'azzurra/#it-opers', name: '#it-opers', network: 'azzurra', networkId: 3, kind: 'channel', lastAt: 1795000120 },
+      // `lastAt` is the newest row's `server_time`, carried by `boot_fold::last_at` in
+      // the units it arrived in — and `server_time` is **milliseconds** (§3 of STATE).
+      // The fixture said seconds, which is a unit the wire never sends: the assertion
+      // went through `clockOf`, which accepts both, so nothing here noticed.
+      { id: 'azzurra/#it-opers', name: '#it-opers', network: 'azzurra', networkId: 3, kind: 'channel', lastAt: 1795000120_000 },
       { id: 'azzurra/$server', name: '$server', network: 'azzurra', networkId: 3, kind: 'server' },
     ],
     messages: [
@@ -29,12 +33,12 @@ describe('conversationFrom', () => {
     expect(windows.map((window) => window.id)).toEqual(['azzurra/#it-opers', 'azzurra/$server']);
     expect(windows[0].kind).toBe('channel');
     expect(windows[0].networkId).toBe(3);
-    expect(windows[0].lastAt).toBe(1795000120);
+    expect(windows[0].lastAt).toBe(1795000120_000);
   });
 
   it('draws the clock of the newest row, in the reader’s locale', () => {
     const [channel] = conversationFrom(assembled).windows;
-    expect(channel.lastActivity).toBe(clockOf(1795000120));
+    expect(channel.lastActivity).toBe(clockOf(1795000120_000));
     // A window with no row has no clock at all, not 1970.
     expect(conversationFrom(assembled).windows[1].lastActivity).toBe('');
   });

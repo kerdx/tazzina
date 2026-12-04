@@ -95,7 +95,7 @@ nmcli connection modify A11 ipv6.ignore-auto-dns no  && nmcli connection up A11 
 | the four read-only server queries are `info` and `version` with `{network_id}` and nothing else, and `motd`/`admin` with the same plus an **optional** `{target}` server (a blank one is dropped here, not sent to earn a 402). Each answer is ONE ephemeral `server_reply` on the user topic — `{network, source, lines}` — where `source` is the verb that asked and `lines` are the server's own text in wire order, **blank lines included** (INFO art and MOTDs are made of them). This is the one event of the family that names the network by **slug**, and it fires only for an explicit query: the connect-time MOTD stays on `$server` | `tests/live_server_reply.rs`: `info` answered 50 lines of Ergo's banner (with the empty ones), `version` one line, each with `source` matching the verb | `command.rs::Info`/`Version`/`Motd`/`Admin`, `slash.ts` (`/info`, `/version`, `/motd [server]`, `/admin [server]`), `live.ts` (the burst becomes a block in `$server`) | `live_server_reply.rs`, `slash.test.ts`, `live.test.ts`, `command::tests` |
 | `/boot` carries **no `$server` key**: `heads` lists the channels with history and nothing else. The network's own scrollback is behind `GET /networks/:slug/channels/%24server/messages`, and the connect-time MOTD is *stored there*, one row per line, as `kind: "server_event"`, `sender` = the server's host and **the line in `body`** — alongside bare `server_event` markers with no body. `rowToMessage` therefore reads a `server_event` with a body as the server's own text (a system line, no bubble) instead of composing a sentence from the sender, which put the host's name on screen once per MOTD line and threw the words away | `cargo run -p tazzina -- --server http://localhost:4000 history '$server' --limit 12` on the harness: 36 rows of Ergo's banner (`ergo.test`), then the markers; `/boot` on the same instance answers `heads: {azzurra: {"#tazzina": …}}` and no `$server` | `boot.ts::SERVER_WINDOW`/`readableRow`/`rowToMessage`, `thread.ts::threadPage`, `App.tsx` (the newest page is asked for when the window opens) | `boot.test.ts` (the MOTD's text is kept, the bare marker is dropped), `live.test.ts` |
 | paging back is two questions with two different answers: `GET …/messages` takes **one** of six cursors — `before`/`after`/`around` are row **ids**, `before_time`/`after_time`/`around_time` are epoch **milliseconds** (decimal, non-negative, int64-bounded) — and any two together is a `400`, while `GET …/messages/count?after=<id>[&cap=<n>]` answers `{count, messages, events}` (no `cap`) or `{count}` alone (with one: absent keys, not zeros). Measured: `after=0` on `#tazzina` answered `22` exactly as the whole page did, `cap=1` answered `{count: 1}` with no split, `after=-1` was a `400`, and from a pivot row in the middle `before_time` took the 10 rows strictly older while `after_time` took the 11 strictly newer — the bound is **strict**, so the row the cursor names is never in its own page. The split is **not** the count: own-authored rows count for the threshold and not for the pills (#576/#532 A) — on a channel this account writes in, `count: 22` came back with a split of `0/0` | `tests/live_count.rs` against the local grappa (§2) | `rest::Cursor` (one variant per cursor, so two at once is unspellable), `rest::Page`, `rest::MessageCount`/`message_count`; both shells refuse a second cursor before the request leaves; the CLI reaches all six and a `count` verb; `older.ts::olderRemaining` turns the count into «quante righe mancano» for the «Carica i precedenti» label | `rest::tests` (the six query names, the capped shape), `older.test.ts`, `live_count.rs` |
-| a DCC offer is answered on its own three routes, and only one of them is a 202: `GET /networks/:slug/dcc_offers` answers `{offers: [...]}` in the **same shape the live `dcc_offer` event carries** (`offer_id`, `from`, `filename`, `size`, `network`, `channel`) and is a `503 no_session` — not an empty list — when the network is down; `POST …/:offer_id/accept` is **202** with the admission already applied and the transfer detached; `DELETE …/:offer_id` is **200**, and nothing is sent to the peer even though IRC has `DCC REJECT`. `accepted` means *admitted*, never *arrived*: the bytes land later as an ordinary scrollback row (`CLIENT_PROTOCOL.md` §4b) | read from the protocol document and `dcc_offers_controller.ex`; not measured on a socket — no peer here to send one | `rest::DccOffers`/`DccOffer` with `dcc_offers`/`dcc_accept`/`dcc_refuse`, the `dcc` door in both shells, `api.ts::dccOffers`/`dccAccept`/`dccRefuse`; the banner (`DccBanner.tsx`) is drawn in the window the payload names and never in one of its own, and the cold read that recovers a held offer is made **once per network** and cached, because `503 no_session` means the network is down and asking again on every render would ask a dead socket | `upload.test.ts` (the arrival half), `dcc.test.ts` (the fold, the window, the dedupe) |
+| a DCC offer is answered on its own three routes, and only one of them is a 202: `GET /networks/:slug/dcc_offers` answers `{offers: [...]}` in the **same shape the live `dcc_offer` event carries** (`offer_id`, `from`, `filename`, `size`, `network`, `channel`) and is a `503 no_session` — not an empty list — when the network is down; `POST …/:offer_id/accept` is **202** with the admission already applied and the transfer detached; `DELETE …/:offer_id` is **200**, and nothing is sent to the peer even though IRC has `DCC REJECT`. `accepted` means *admitted*, never *arrived*: the bytes land later as an ordinary scrollback row (`CLIENT_PROTOCOL.md` §4b) | read from the protocol document and `dcc_offers_controller.ex`; not measured on a socket — no peer here to send one | `rest::DccOffers`/`DccOffer` with `dcc_offers`/`dcc_accept`/`dcc_refuse`, the `dcc` door in both shells, `api.ts::dccOffers`/`dccAccept`/`dccRefuse`; the banner (`DccBanner.tsx`) is drawn in the window the payload names and never in one of its own, and the cold read that recovers a held offer is made **once per network** and cached, because `503 no_session` means the network is down and asking again on every render would ask a dead socket | `upload.test.ts` (the arrival half), `upload.test.ts` (the fold, the window, the dedupe) |
 | `GET`/`PUT /networks/:slug/dcc-auto-accept` is **one key**: `{"enabled": true|false}` in both directions, and the write answers the value it **stored**, not the value it was handed. A network that never set it reads `false`. `enabled: true` means *auto-accept from peers this network already has a conversation with* — the server owns the other half of the gate, so it is not «accept everything», and an auto-taken offer still arrives as `dcc_offer` then `dcc_offer_resolved` with `"accepted"`; there is no flag distinguishing a human's yes from the setting's. `protocol_version >= 22`: an older server 404s both routes | `tests/live_dcc.rs` against the local grappa: read `false`, `PUT {enabled: true}` answered `true`, the read agreed, `PUT {enabled: false}` took, and the test put the switch back | `rest::DccAutoAccept` with `dcc_auto_accept`/`dcc_auto_accept_set`, the `dcc_auto_accept` door (`status`/`apply`) in both shells, `api.ts::dccAutoAccept`/`dccAutoAcceptSet`, the `DccAutoAcceptPane.tsx` switch, `proto.rs::FEATURES` and `protocol.ts::FLOORS` at 22 | `live_dcc.rs` |
 | the push surface a client token reaches is the **device roster**, not the delivery: `GET /push/vapid-public-key` answers `{"public_key": "BH…"}` (87 chars on the local box) with **no token at all** — it is published material, and the SPA subscribes before login; `GET /push/subscriptions` answers `{subscriptions: [{id, provider, user_agent, label, created_at, last_used_at}]}` and carries **no endpoint and no keys**, so a roster row cannot re-derive another device's credentials; `PATCH …/:id {"label": …}` renames (a `null` makes the row nameless) and `DELETE …/:id` forgets — both answer `404 {"error": "not_found"}` for a missing or someone-else's id, which is probe protection and not a `403`. Registering one is `POST /push/subscriptions {endpoint, keys: {p256dh, auth}, provider?, supersedes?}` → `201 {id, created_at}`, and only a browser's `PushManager.subscribe` can produce those values | `tests/live_push.rs` against the local grappa: the key read without a token, an empty roster (0 devices) and both per-device routes answering `404 not_found` on a ghost id; the request shape read off `push_subscription_controller.ex`, whose moduledoc states the delivery path never branches on `provider` | `rest::{VapidKey, PushDevice, PushDevices}` with `vapid_public_key`/`push_devices`/`push_device_rename`/`push_device_remove`, the `push` door (`vapid`/`list`/`rename`/`remove`) in both shells, `api.ts::vapidPublicKey`/`pushDevices`/`pushDeviceRename`/`pushDeviceForget`, `PushDevicesPane.tsx` and `pushDevices.ts` | `live_push.rs`, `pushDevices.test.ts` |
 | registering a subscription is a **write**, and the server echoes only `{id, created_at}`: the body is `{endpoint, keys: {p256dh, auth}, provider?, supersedes?}` (the keys nested under `keys`, `provider` `webpush` by default), `endpoint` must be an `https` URL on a public host — a reserved `.invalid` name passes, an IP literal or plain `http` does not — `p256dh` caps at 256 B and `auth` at 64, the roster shows `user_agent` **captured from the request header** (our reqwest client sends `tazzina/0.1.0`, so a device registered by a shell is labelled by the shell and not by a browser), `PATCH …/:id {label}` answers the whole device summary, and replaying a **live** endpoint is a `422` carrying `field_errors.endpoint` while a forgotten one re-registers cleanly. The service worker is served from the origin root (`/sw.js`, 200 from the dev shell), which is the scope a push needs | `tests/live_push.rs`, both cases, against the local grappa; the length caps and the `https`-on-a-public-host rule read off `grappa/push/subscription.ex`, the body shape off `push_subscription_controller.ex` | `rest::PushCreated` with `push_subscription_add`, the `register` kind on the `push` door in both shells, `api.ts::pushRegister`, `pushSubscribe.ts` (permission → key → worker → subscribe → register, plus `vapidKeyBytes`/`base64urlOf`) and `ui/public/sw.js` | `live_push.rs`, `pushSubscribe.test.ts` |
@@ -857,6 +857,197 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     the sentence, with Vite up it prints nothing and the webview connects to `:5173`. Tests:
     `dev_server_tests` in `src-tauri/src/lib.rs`.
 
+79. **`/invite` was a verb the vocabulary refused.** `slash.rs` has built `{channel, nick}`
+    for `event: "invite"` since the composer learned it, and `command::from_json` answered
+    `None` — the word was not in `VERBS`, and the guard refuses a word before the match runs.
+    Both shells turn that `None` into «verbo non valido», so the composer row, the member
+    menu's invitation and the CLI's own spelling left nothing at all. The word is in the
+    vocabulary now, with its arm; the door's survey test carried a canary for exactly this
+    (`if event == "invite" { assert!(None) }`) and it fired, so the exception is gone.
+    Tests: `an_invite_is_a_verb_the_webview_may_send`, and `slash.rs`'s
+    `every_verb_the_composer_builds_is_one_the_relay_accepts`.
+
+80. **A half-op of two nicks asked for one letter.** `Grant::Halfop` builds `MODE` through
+    the `mode` verb (`+h`), and the payload carried the letter **once** for any number of
+    nicks: an ircd consumes one letter per parameter, so `+h a b` granted `a`, left the
+    second letter without one, and refused the line — the second nick was never op-ed and
+    the first was, which reads as a half-done command. The letter is repeated per nick
+    (`+hh`, `-hhh`); the native grants (`op`, `voice`) still send `nicks` and let grappa
+    build the MODE. Tests: `a_half_op_letters_one_sign_per_nick`.
+
+81. **A channel verb typed in a conversation named the peer as the channel.** The composer's
+    `channel` is the window's own name, and in a DM that name is the peer's nick: `/ban
+    masquerade`, `/unban`, `/topic`, `/banlist`, `/names`, `/op`, `/kick` all sent it where
+    the wire wants a channel, and the server answered `invalid_channel` about a window the
+    reader never named. `/join` and `/invite` already said it (`notChannel`); now one helper
+    says it for every verb that acts on a channel, and the sentence names the window.
+    `/mode` is untouched — a nick is the wire's own target form. Tests:
+    `a_channel_verb_typed_in_a_conversation_names_the_window`, and `a_bare_ban_...` (which
+    used to say `needChannel`).
+
+82. **`unknown_event` was not a token the CLI knew.** `ERROR_TOKENS` is the list the CLI turns
+    into sentences, and this one — the server's catch-all for a verb its build does not have
+    — was missing, so the one answer that says «nothing is wrong on this side» printed as an
+    unknown token. Added, with its `verb_hint` arm; the list's own test walks both.
+    Tests: `every_documented_refusal_has_its_own_sentence`.
+
+83. **A 2xx with an `error` key was thrown away as a transport failure.** `api.ts::call`
+    treated *any* body carrying `error` as a failed request, and the doors answer a
+    successful `compose` with `{line, error}` on purpose (`/alias` with a cycle). Via Tauri
+    the value arrived intact; via the dev shell the call threw, `run()` rejected without a
+    `catch`, and the reader's line vanished. A refusal is now **the status**, and nothing
+    else: a 2xx is the door's answer whatever keys it carries. Closed on the other side too
+    — a door refusing with a success code (`login_step_of`'s legacy `202`) became a `502` in
+    the proxy instead of a 200 the shell would read as a login without a token.
+    Tests: `api.test.ts`, and `a_refusal_keeps_its_own_code_and_never_answers_a_success`.
+
+84. **`/dev/notify_remove` demanded a `nick` the door does not.** The door takes
+    `Option<&str>` — a nick removes one row, nothing clears the list — and the Tauri command
+    already parsed an `Option`. The browser route declared `nick: String` and passed
+    `Some(&args.nick)`, so «svuota la lista» was not expressible from the browser and a
+    request without the field came back `422`. One optional field, both shells; an empty
+    nick travels as it is instead of silently becoming «clear». Tests:
+    `a_watch_list_remove_takes_a_nick_or_the_clear`, `api.test.ts`.
+
+85. **Two folds for one name, and the wrong one in four lookups.** `isupport.ts::foldBy`
+    lowercased with JavaScript's Unicode `toLowerCase()` while the Rust `fold_by` it must
+    mirror is ASCII, so `É` and `é` were one name on one side of the fact and two on the
+    other: `/msg #café` could land in the wrong window. ASCII-only now, matching
+    `chars().to_ascii_lowercase()`. The same fold was open in `App.tsx`, where four answers
+    about a window (`names`, `invite_ack`, `no_such_nick`, a refused subscription) found it
+    with `.toLowerCase()`; they ask each candidate's own `casemapping` through `sameName`.
+    Tests: `isupport.test.ts` (`#CAFÉ` vs `#café`, `sameName` both ways, the rfc1459 pair).
+
+86. **A test asserted the wire's unit wrong.** `boot.test.ts`'s fixture wrote `lastAt` in
+    **seconds**; `server_time` is milliseconds (§3) and `boot_fold::last_at` passes it
+    through, and the assertion still passed because `clockOf` accepts both. The unit was
+    invisible until somebody read the fixture. Tests: `boot.test.ts`, on milliseconds.
+
+87. **`--control` is a size, used as a colour in ten places.** `background: var(--control)`
+    computes to `32px` and an invalid declaration drops at computed-value time, so the field
+    drew *nothing* — measured in WebKitGTK: `.cred-secret` resolved to `rgba(0,0,0,0)`. The
+    ten sites now name the colour that was meant (nine `--surface-sunken`, one
+    `--surface-raised` for the quiet button); sunken and not raised because on `dark` and
+    `irssi-dark` raised is within a hair of the popover a panel sits on.
+
+88. **Six tokens were used and never defined.** `--text`, `--border`, `--fg`, `--fg-muted`,
+    `--muted`, `--radius-2` (and `--mono`) had no definition, so every border was `0px none`,
+    every radius `0px`, and the ink was inherited — the identity field of a network drew the
+    nick in the *tertiary* colour, 11px grey. Each use now names the token that means that
+    (`--text-primary`, `--divider`/`--divider-strong`, `--text-secondary`, `--radius-md`,
+    `--font-mono`). Checked in the engine the app ships, not only in the stylesheet.
+
+89. **A server theme kept our skin's ink on its own accent.** The projection from grappa's 27
+    colours left `--text-on-accent` and the two hover steps behind, so a theme whose accent
+    was light drew its own text at 2.44:1 on the send button (and black-on-black on
+    `irssi-dark`), and its hover was the local palette's blue. The ink is now chosen by
+    measured ratio on the projected accent (`#0b0b0b` → 8.06:1) and the hovers step *away*
+    from it; a value the door sends still wins. Tests: `serverTheme.test.ts`.
+
+90. **`.action-author` was painted with the raw avatar colour.** 1.53:1 on `light`, 2.00:1 at
+    worst elsewhere — the name in a `/me` row at the edge of legibility. It is
+    `--accent-ink` now (4.86:1 on `light`, 5.48–10.55 elsewhere), and the monochrome-nick
+    preference keeps its own rule.
+
+91. **The macOS own bubble was text at 2.3–3.0:1.** The gradient went too light under the
+    first line, and the meta, quote and link colours were translucent whites on top of it.
+    The Apple blues are deeper (5.99/5.77:1 for the body, 4.77 for the 11px meta, 5.15+ for a
+    link), measured on the lightest stop where the first line lands.
+
+92. **The focus ring measured 1.48–1.86:1.** `--accent-line` is a tint at 32–44%, which is not
+    an indicator: a keyboard user could not see it. There is a `--focus` role now, opaque and
+    per palette, and the 22 `outline: 2px solid` and 4 `:focus-within` rules read it
+    (minimum 5.44:1 on `irssi-light`'s sunken, 8.73 at best). `.resizer:focus-visible` lost
+    its `outline: none` and kept the ring. `--accent-line` stays what it is: a selection tint.
+
+93. **`theme_model.rs` had an assert that could not fail.** `assert_eq!(nick_slot("vjt"),
+    nick_slot("vjt"))` under a name about the reader's palette. It now checks that the slot
+    the hash picks is the slot `theme_nick` reads, for five nicks, and that `NICK_ROLES` is
+    indexed the way the hash assumes.
+
+94. **`trust()` never looked at the signed device list.** S1 is signed by the device that names
+    it, so anybody can mint a block containing a stranger's master; `standing()` — the one
+    rule that decides «listed, not revoked, this version» — had no production caller, and
+    `trust()` accepted the bundle. A pin nobody voted for is a pin poisoned. `trust()` now
+    asks `standing()` per device and refuses `UnlistedDevice`, and a device named twice is
+    `RepeatedDevice` (a `devices[]` over four entries failed `bodies()` and took the whole
+    send with it). Tests: `a_bundle_naming_a_device_the_signed_list_does_not_name_is_refused`,
+    `a_bundle_that_names_the_same_device_twice_is_refused`.
+
+95. **Dismissing a consent request told nobody.** The pane passes `from` without a payload,
+    and the REST pair collapses a half-body to no body: the `DELETE` went out as a plain
+    dismissal, the row disappeared here and the peer waited forever. The body is completed
+    with the consent payload when there is a device (`dismissal`, as `ask` and `accept`
+    already did) — the `CANCEL` the protocol has. Tests:
+    `a_dismissal_that_names_a_device_carries_the_consent_payload`.
+
+96. **An unreadable key file was overwritten.** `e2e_store::key` read the file with
+    `if let Ok(text)` and generated a new key on **every** other error — including «the file
+    is there and I cannot read it» — destroying an identity that was still on the disk. Only
+    `NotFound` creates; anything else is the `StoreError::Io` `read()` already answered.
+    Tests: `an_unreadable_key_file_is_a_refusal_and_keeps_its_bytes`.
+
+97. **An alarm row was acknowledged away.** The engine's `read` excluded `Unreadable` and let
+    `Alarm` through, so the row carrying «this pin changed» produced an `Ack` and the queue
+    emptied: after the re-pin there was nothing left to read, and before it the notice was
+    gone. `Alarm` stays in the queue now, and repeats on every read on purpose. Tests:
+    `an_alarm_row_is_not_acked_away`.
+
+98. **The devices pane named no key and printed the raw failure.** A device row is only useful
+    if it says *which* key it is: the `ed25519` is now a fingerprint in groups of four
+    (trimmed per character, so a non-base64 value neither panics nor truncates), and a
+    failure goes through `doorError::explain` with the raw text kept in `title`. `404
+    not_found` is the only reading that means «this account has no identity» — a 500 on the
+    signed list used to say the same thing. Tests: `every_device_carries_its_key_as_a_fingerprint`,
+    `e2eDevices.test.ts`.
+
+99. **The CLI wrote its token file world-readable, then chmod-ed it.** With umask 0002 the
+    window between `fs::write` and `set_permissions` was a `0664` token. `private_file` opens
+    it `0600` from the start (as `e2e_store` and `prefs.rs` already did); the `chmod` stays to
+    repair a file an older build left wide. Tests: `a_fresh_token_file_belongs_to_its_owner_only`.
+
+100. **A session kept every topic it ever asked for.** `Live::subscribe` had no counterpart:
+    a `/part` took the window off the list and left the socket joined, so the server went on
+    pushing rows into a window nobody draws and the subscription set grew with every channel
+    ever visited. There is a `leave` control line now — `Live::forget` on the session, a
+    `phx_leave` on the socket, the mirror of `open` in both shells — and the webview sends it
+    where a window goes away (`/part`, a closed conversation). The network's `$server` stays:
+    it belongs to the connection.
+
+101. **The desktop did not join what the browser did.** An `open` on a window the session had
+    already subscribed sent **nothing** in `src-tauri` (it joined only the topics
+    `drain_topics` returned, and a known window returns none), while `/dev/socket` joins on
+    every `open` line — and the server answers a second `phx_join` by re-sending
+    `members_seeded` (§3), which is the refresh. So the same gesture refreshed the roster in
+    one shell and did nothing in the other, and a roster that had drifted stayed wrong for
+    the rest of the session. The relay joins the window that was asked for (plus whatever is
+    still owed, `$server` included); `Live::hello` keeps the other rule, because a reconnect
+    must not re-subscribe twice.
+
+102. **The global shortcuts fired under a dialog.** ⌘K and ⌘F are listeners on `window` and
+    `document`, and they focused the search field while a modal was open — the field was
+    behind the panel, and the modal's own focus trap handed the keyboard over with it. `⌘,`
+    opened a second dialog over the first. All three ask `modalOpen()` (the `aria-modal`
+    every dialog already writes) and stay quiet. Tests: `keys.test.ts`.
+
+103. **The cache resurrected a key another window had removed.** A merge answers the document,
+    and the cache added the answer's entries to what it already held: a preference deleted
+    elsewhere stayed here and went back to the disk on the next write. The answer **replaces**
+    the cache now; what is still dirty is exempt, because it was written after the merge
+    left. Tests: `storage.test.ts` (the removal takes, and a later write survives).
+
+104. **`/part` landed three headings away.** The landing row was computed on a flat
+    `orderWindows` while the grouped layout draws network by network, so leaving a channel in
+    the second group focused a row in another one. `drawnWindows` answers «the rows in the
+    order the sidebar draws them» for the layout in use, and the `/part` landing and the
+    alt+arrow walk both read it — the arrows had the same bug, crossing headings.
+
+105. **The memory cited a test and a symbol that do not exist.** The DCC row's test column
+    named `dcc.test.ts` (no such file — the row is covered by `upload.test.ts`) and two
+    entries described `slash.ts::COMMANDS`, which is not a symbol in this tree: the verb
+    vocabulary is `tazzina_core::command::VERBS`, and `slash.test.ts` covers the sentences. A
+    citation that cannot be run is the one thing `docs/STATE.md` §9 promises it is not.
+
 ## 6. What the tests protect
 
 | file | protects |
@@ -877,11 +1068,14 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open, the two lookup bundles, and `query_windows_list` — its numeric map key, the `target_nick` spelling, the network id kept on the window it draws, and no window invented for a network it cannot name |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |
 | `members.test.ts` | rank order, unknown prefix, no mutation, grouping with counts, who may do what (halfop reaches voice and kick, nobody reaches upward) |
-| `slash.test.ts` | every command the relay accepts, the ones it refuses (with a reason), ban-mask expansion, a kick reason keeping its spaces, `/rejoin` taking no argument but a key, and `COMMANDS` being exactly the parser's own `case` list — read out of the file, the way `lib.rs` reads itself |
+| `slash.test.ts` | the half that is still the webview's: one sentence per `NoticeCode` (`NOTICE_KEYS` is a `Record` of them, so a code without one is a compile error), with no placeholder left unfilled. The parse itself is `crates/tazzina-doors/src/slash.rs`, and its cases are pinned there |
 | `rejoin.test.ts` | a rejoin PARTS before it JOINs (the order is the feature), asks nothing back when the part was refused, names the step that failed with the server's own words, and gives the key to the join only |
 | `windowMenu.test.ts` | the channel menu's two rows: nothing is ever disabled, the hover says what the state is, «back in» means `/rejoin` when the client believes it is inside (a plain `/join` there is the `202` that does nothing) and `/join #chan` when it believes it is out, and a conversation gets no menu at all |
 | `complete.test.ts` | Tab completes the word under the caret (not the last one), addresses a nick at the head of the line, leaves the punctuation alone (`anna,` not `anna ,`), gives only the shared prefix when several names fit, and answers `null` — so the key keeps its own meaning — when there is nothing to finish |
 | `theme.test.ts` | all six ids, a unique scheme/skin pair each, `?theme=` over storage over system, the three attributes, the cycle |
+| `api.test.ts` | the one rule both transports share: a **status** is a refusal and a 2xx body is the door's answer, whatever keys it carries (`compose` answers `{line, error}` on purpose); the sentence of a refusal, and `http <status>` when there is none |
+| `keys.test.ts` | which modifier the hint names (`⌘` where the key exists, `Ctrl+` elsewhere) and whether a modal is on screen — the question every global shortcut asks before it fires |
+| `storage.test.ts` | the document on the disk: a debounced merge of the keys that changed, a failed flush left dirty, the migration off `localStorage` once, and the answer of a merge **replacing** the cache, so a key removed in another window stays removed |
 | `i18n.test.ts` | every Italian key has an English one and nothing else, no key claimed by two areas, the same `{placeholders}` in both, no empty text, `?lang=` over storage over browser over Italian, `tc` one/other |
 | `network.test.ts` | the change sets the network pane sends: only the boxes that changed, `""` for a cleared one and no key at all for an untouched one (an untouched save is not a request); the answer folded back in keeps the **live** nick, because the credential carries the stored one, and keeps the network's own names; `failed` is not a state the client offers |
 | `mode.test.ts` | the MODE line computed from a difference: a switch nobody touched never travels, adds go in the network's table order before removes, a value rides only the classes that take one (`-l` never carries the limit it drops, `-k` carries the key it removes), a ban list is not cleared by removing the mode, and an untouched dialog answers `null` — nothing to send |

@@ -90,7 +90,7 @@ import {
   DISPLAY_KEY,
   applyScales,
   neighbourOf,
-  orderWindows,
+  drawnWindows,
   readDisplay,
   serialiseDisplay,
 } from './settings';
@@ -1104,7 +1104,7 @@ export function App() {
             const asked = latest.current.windows.find(
               (window) =>
                 window.network === network &&
-                window.name.toLowerCase() === channel.toLowerCase(),
+                sameName(window.name, channel, window.isupport?.casemapping),
             );
             if (asked) {
               const list = membersFrom(
@@ -1139,7 +1139,7 @@ export function App() {
             const at = latest.current.windows.find(
               (window) =>
                 window.network === network &&
-                window.name.toLowerCase() === channel.toLowerCase(),
+                sameName(window.name, channel, window.isupport?.casemapping),
             );
             if (at) say(at, t('app.inviteAck', { peer, channel: at.name }));
           }
@@ -1150,13 +1150,15 @@ export function App() {
             // encrypted one, which lives here) would otherwise hear nothing, and
             // a nick nobody holds deserves a word rather than silence.
             const { network, nick } = applied.noSuchNick;
-            const folded = nick.toLowerCase();
             const at =
               latest.current.windows.find(
                 (window) =>
                   window.network === network &&
                   window.kind === 'dm' &&
-                  window.name.toLowerCase() === folded,
+                  // The network's own fold, not JavaScript's: `É` and `é` are one
+                  // name upstream and two here, which is how a 401 landed on
+                  // nobody's conversation.
+                  sameName(window.name, nick, window.isupport?.casemapping),
               ) ??
               latest.current.windows.find(
                 (window) => window.network === network && window.name === SERVER_WINDOW,
@@ -1410,7 +1412,7 @@ export function App() {
               const where = refusedWindow
                 ? latest.current.windows.find(
                     (window) =>
-                      window.name.toLowerCase() === refusedWindow.toLowerCase() &&
+                      sameName(window.name, refusedWindow, window.isupport?.casemapping) &&
                       (refusedNetwork === undefined || window.network === refusedNetwork),
                   )
                 : latest.current.windows[0];
@@ -1548,6 +1550,21 @@ export function App() {
       JSON.stringify({ type: 'open', network: window.network, window: window.name }),
     );
     if (sent) askedTopic.current.add(window.id);
+  }, []);
+
+  /**
+   * Tell the socket a window is gone, and release its topic.
+   *
+   * The mirror of `askTopic`, and the half that was missing: a `/part` took the
+   * window off the list and left the session subscribed, so the server went on
+   * pushing rows into a window nobody draws, and a tile for it could come back
+   * with them. Best effort — a refused line is a topic that outlives its window,
+   * and nothing the reader needs to hear about.
+   */
+  const releaseWindow = useCallback((window: GrappaWindow) => {
+    connection.current?.send(
+      JSON.stringify({ type: 'leave', network: window.network, window: window.name }),
+    );
   }, []);
 
   /**
@@ -2166,9 +2183,12 @@ export function App() {
             // looking at: the room's array is insertion order, and a `part` that
             // landed on a row three lines away from the vanished one read as a bug.
             const landing = neighbourOf(
-              orderWindows(latest.current.windows, display.order),
+              drawnWindows(latest.current.windows, display.order, display.layout),
               window.id,
             );
+            // The window is gone for the server too: its topic is released, so the
+            // subscription list stops growing with every channel ever visited.
+            releaseWindow(window);
             setRoom((current) => ({
               ...current,
               ...dropWindow(current.windows, current.messages, window.id),
@@ -2194,6 +2214,7 @@ export function App() {
         // same list.
         onVerb(window, 'close_query_window', { target_nick: parsed.nick });
         say(window, t('commands.closeAsked', { nick: parsed.nick }));
+        releaseWindow(window);
         setRoom((current) => ({ ...current, windows: markClosed(current.windows, window.id) }));
         return;
       }
@@ -2325,7 +2346,7 @@ export function App() {
       if (parsed.body === '' || parsed.body === undefined) return;
       sendText(window, parsed.body);
     },
-    [aliases, onJoin, onQuery, onVerb, say, sendText, stage],
+    [aliases, onJoin, onQuery, onVerb, releaseWindow, say, sendText, stage],
   );
 
   /** The composer's entry point: the parse is a door, so it is awaited. */

@@ -11,6 +11,8 @@ import {
 import type { E2eDevice } from '../api';
 import { lapsed, targetProblem } from '../e2eRequests';
 import type { ConsentRow } from '../e2eRequests';
+import { explain } from '../doorError';
+import type { Explanation } from '../doorError';
 
 interface Props {
   server: string;
@@ -46,7 +48,13 @@ interface Props {
 export function E2eRequestsPane({ server, token, network, devices, reloadKey }: Props) {
   const tr = useT();
   const [rows, setRows] = useState<ConsentRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /**
+   * The sentence to draw under the table, and the transport's own words for its title.
+   *
+   * A refusal is put into words once, here, where `doorError::explain` can be asked:
+   * a raw `String(why)` in this paragraph would be a JSON blob inside an Italian card.
+   */
+  const [error, setError] = useState<Explanation | null>(null);
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState('');
   const [from, setFrom] = useState('');
@@ -74,8 +82,8 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
       // The rows arrive ordered and read (`e2e_lines::with_consent`): `rank`, `stateKey`,
       // `actions`, and an `expired` object on every row whose state can lapse.
       .then((answer) => setRows(answer.requests as ConsentRow[]))
-      .catch((why: unknown) => setError(String(why)));
-  }, [server, token, network]);
+      .catch((why: unknown) => setError(explain(why, server, tr, 'token')));
+  }, [server, token, network, tr]);
 
   useEffect(() => {
     load();
@@ -87,18 +95,19 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
     setError(null);
     void run
       .then(() => load())
-      .catch((why: unknown) => setError(String(why)))
+      .catch((why: unknown) => setError(explain(why, server, tr, 'token')))
       .finally(() => setBusy(false));
   };
 
   const ask = () => {
     const problem = targetProblem(target);
     if (problem !== null || from === '') {
-      setError(
-        problem === 'line'
-          ? tr('shell.e2e.request.badTargetLine')
-          : tr('shell.e2e.request.badTarget'),
-      );
+      setError({
+        text:
+          problem === 'line'
+            ? tr('shell.e2e.request.badTargetLine')
+            : tr('shell.e2e.request.badTarget'),
+      });
       return;
     }
     // The payload (`{"v":2}`) is the door's default: the pane does not keep a second
@@ -108,7 +117,11 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
   };
 
   if (rows === null) {
-    return error === null ? null : <p className="settings-note">{error}</p>;
+    return error === null ? null : (
+      <p className="settings-note" title={error.detail}>
+        {error.text}
+      </p>
+    );
   }
 
   const now = Date.now();
@@ -231,7 +244,11 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
           })}
         </ul>
       )}
-      {error !== null && <p className="settings-note">{error}</p>}
+      {error !== null && (
+        <p className="settings-note" title={error.detail}>
+          {error.text}
+        </p>
+      )}
     </div>
   );
 }

@@ -392,6 +392,9 @@ pub fn parse(line: &str, context: &Context) -> Slash {
         // No nick means you: `/voice` is how you voice yourself in a channel
         // that already trusts you, and asking for your own nick is the same verb.
         Rule::Grant(grant) => {
+            if let Some(notice) = needs_channel(context) {
+                return notice;
+            }
             let nicks: Vec<String> = if args.is_empty() {
                 vec![context.nick.clone()]
             } else {
@@ -423,6 +426,9 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             verb(context, name, "invite", json!({"channel": channel, "nick": nick}))
         }
         Rule::Kick => {
+            if let Some(notice) = needs_channel(context) {
+                return notice;
+            }
             let Some(nick) = args.first() else {
                 return Slash::notice(Notice::NeedNick);
             };
@@ -435,14 +441,13 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             )
         }
         Rule::Ban => {
+            if let Some(notice) = needs_channel(context) {
+                return notice;
+            }
             let Some(mask) = args.first() else {
                 // Bare `/ban` is the join between the two halves of the `ban`
                 // row: the masks an `/unban` needs are the ones the list holds,
-                // so the useful thing an argument-less ban can do is ask. A
-                // conversation has no ban list, and saying so beats asking.
-                if !is_channel(&context.channel, &context.chantypes) {
-                    return Slash::notice(Notice::NeedChannel);
-                }
+                // so the useful thing an argument-less ban can do is ask.
                 return verb(context, name, "banlist", json!({"channel": context.channel}));
             };
             verb(
@@ -453,6 +458,9 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             )
         }
         Rule::Unban => {
+            if let Some(notice) = needs_channel(context) {
+                return notice;
+            }
             let Some(mask) = args.first() else {
                 return Slash::notice_with(Notice::NeedMask, json!({"word": name}));
             };
@@ -478,12 +486,18 @@ pub fn parse(line: &str, context: &Context) -> Slash {
             )
         }
         Rule::Topic => {
+            if let Some(notice) = needs_channel(context) {
+                return notice;
+            }
             // An empty tail clears it: an empty trailing, not a message.
             let said = sentence(tail);
             let text = if said.is_empty() { Value::Null } else { json!(said) };
             verb(context, name, "topic", json!({"channel": context.channel, "text": text}))
         }
         Rule::Banlist => {
+            if let Some(notice) = needs_channel(context) {
+                return notice;
+            }
             // The list is the window you are typing in, so no channel argument.
             // An optional letter asks for another type-A list (`e`, `I`, …); a
             // letter the network never published is the server's refusal to
@@ -524,7 +538,10 @@ pub fn parse(line: &str, context: &Context) -> Slash {
         }
         // The roster is already in the window this line is typed in: the client
         // draws it, so no verb leaves and no network is needed to print it.
-        Rule::Names => Slash::Names,
+        // The roster is this window's, and a conversation has none: asking the
+        // server about a nick is a `names` the ircd refuses `invalid_channel`,
+        // which reaches the reader as a verb that did nothing.
+        Rule::Names => needs_channel(context).unwrap_or(Slash::Names),
         // One ask, no arguments, and the answer is a sequence of rows on the
         // user topic. A visitor is refused by the server, so nothing is gated
         // here: the refusal has a token and a sentence of its own.
@@ -666,6 +683,25 @@ pub fn parse(line: &str, context: &Context) -> Slash {
 fn sentence(text: &str) -> &str {
     let trimmed = text.trim_start();
     trimmed.strip_prefix(':').unwrap_or(trimmed).trim_start()
+}
+
+/// The refusal for a verb that acts on a channel, typed in a window that is not
+/// one.
+///
+/// The composer's `channel` is the window's own name, and in a conversation that
+/// name is the **peer's nick**: `/ban masquerade` there sent a nick where the wire
+/// wants a channel, so the server answered `invalid_channel` and the reader had to
+/// guess which of the two words was wrong. `/join` already says it this way.
+fn needs_channel(context: &Context) -> Option<Slash> {
+    // No network is the older and more complete complaint: without a session
+    // there is no `CHANTYPES` to read, and `verb` answers `noNetwork` anyway.
+    if context.network.is_none() || is_channel(&context.channel, &context.chantypes) {
+        return None;
+    }
+    Some(Slash::notice_with(
+        Notice::NotChannel,
+        json!({"channel": context.channel}),
+    ))
 }
 
 fn verb(context: &Context, typed: &str, event: &'static str, payload: Value) -> Slash {
@@ -1061,8 +1097,42 @@ mod tests {
             answer("/ban", &at()),
             json!({"kind": "verb", "event": "banlist", "payload": {"channel": "#tazzina"}})
         );
-        // A conversation has no ban list: it says so instead of asking.
-        assert_eq!(code(&answer("/ban", &in_channel("pippo"))), "needChannel");
+        // A conversation has no ban list: it says so instead of asking, and the
+        // sentence names the window rather than a missing word.
+        assert_eq!(code(&answer("/ban", &in_channel("pippo"))), "notChannel");
+    }
+
+    #[test]
+    fn a_channel_verb_typed_in_a_conversation_names_the_window() {
+        // The composer's `channel` is the window's own name, and in a conversation
+        // that name is the peer's nick: `/ban masquerade` used to send it as a
+        // channel, so the server answered `invalid_channel` about a window the
+        // reader never named. One rule for every verb that acts on a channel.
+        let dm = in_channel("pippo");
+        for line in [
+            "/op",
+            "/voice pippo",
+            "/kick pippo",
+            "/ban *!*@evil.example",
+            "/unban *!*@evil.example",
+            "/topic benvenuti",
+            "/banlist",
+        ] {
+            let answer = answer(line, &dm);
+            assert_eq!(code(&answer), "notChannel", "`{line}` in a conversation");
+            assert_eq!(answer["params"]["channel"], json!("pippo"), "`{line}` names the window");
+        }
+        // `/names` is a row this client draws, not a verb — but the row is the
+        // *channel's* roster, and the composer used to send the peer's nick as
+        // the channel to ask about.
+        assert_eq!(code(&answer("/names", &dm)), "notChannel");
+        assert_eq!(answer("/names", &at())["kind"], json!("names"));
+        // The verbs that are about a person, not a channel, are untouched: a
+        // conversation is where they belong.
+        assert_eq!(answer("/whois pippo", &dm)["event"], json!("whois"));
+        assert_eq!(answer("/msg pippo ciao", &dm)["kind"], json!("query"));
+        // ...and in a channel the same words still leave as verbs.
+        assert_eq!(answer("/ban *!*@evil.example", &at())["event"], json!("ban"));
     }
 
     #[test]
@@ -1425,14 +1495,10 @@ mod tests {
             }
             asked += 1;
             let event = parsed["event"].as_str().expect("a verb names its event");
-            // The `invite` hole: `command::from_json` refuses it today (its own
-            // test pins that), so a `/invite` reaching a shell is answered
-            // «verb non valido». This line is the canary — when the door learns
-            // invite, it will fail and the exception goes away.
-            if event == "invite" {
-                assert_eq!(composer_line(&parsed), None, "the invite hole has been closed");
-                continue;
-            }
+            // `invite` was the one word this survey had to skip: the relay's
+            // vocabulary did not name it, so a `/invite` from the composer was
+            // answered «verb non valido» and nothing else. The canary fired and
+            // the hole is closed — every word here now builds a real command.
             assert!(
                 composer_line(&parsed).is_some(),
                 "`{line}` builds a `{event}` the relay refuses"

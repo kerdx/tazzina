@@ -51,6 +51,10 @@ pub enum E2eError {
     BadCert,
     #[error("the one-time key signature does not check out")]
     BadOtk,
+    #[error("the master's signed list does not name this device: {0}")]
+    UnlistedDevice(String),
+    #[error("two `devices` entries name the same key: {0}")]
+    RepeatedDevice(String),
     #[error("the version is not an integer in 1..=2^31-1")]
     BadVersion,
     #[error("the Olm body does not open: {0}")]
@@ -618,14 +622,31 @@ pub struct BundleDevice {
 }
 
 impl KeysBundle {
-    /// Check every signature a `KEYS` carries: S1 for each device's curve under the
-    /// master, S2 for each one-time key under its device.
+    /// Check every signature a `KEYS` carries — S1 for each device's curve under the
+    /// master, S2 for each one-time key under its device — **and** that the master's
+    /// signed list names the device at all.
     ///
-    /// The list's own signature is already checked by `parse_keys`; this is the layer
-    /// below it, and it is the one that stops a hostile bundle from sealing a message
-    /// to a curve nobody vouched for.
+    /// The list check is the one that cannot be skipped. S1 is signed by the device it
+    /// names (`irc-e2e:v2:id:<curve>:<master>`), so a block that verifies says «this key
+    /// claims that master» and nothing more: anybody can mint one. Only
+    /// `list.devices`, signed by the master, says «the master vouched for this key», and
+    /// `standing` is the one rule that turns the two facts into a verdict. A key set
+    /// carries no certificate — a device added elsewhere reaches us as a pre-key message
+    /// with one, not as a bundle — so `cert_ver` is `None` here and the list decides
+    /// alone.
     pub fn trust(&self) -> Result<(), E2eError> {
+        let mut seen = std::collections::HashSet::new();
         for device in &self.devices {
+            let key = device.ed25519.to_base64();
+            let listed = self.list.devices.contains(&device.ed25519);
+            if standing(listed, false, None, self.list.ver) != Standing::Trusted {
+                return Err(E2eError::UnlistedDevice(key));
+            }
+            // One device is one entry: a repeat would count twice against the four the
+            // wire takes and collapse to one `did` in `bodies`.
+            if !seen.insert(key.clone()) {
+                return Err(E2eError::RepeatedDevice(key));
+            }
             verify_id(
                 &device.curve25519,
                 &device.ed25519,
@@ -1490,6 +1511,79 @@ mod tests {
         .to_string();
         assert_eq!(parse_keys(&payload).unwrap_err(), E2eError::BadListSignature);
         let _ = device;
+    }
+
+    /// One `devices[]` entry as a `KEYS` carries it: the id block (S1) and a key with
+    /// its signature (S2). Both signatures are made by **the device itself**, which is
+    /// why a block that verifies only ever says «this key claims that master».
+    fn device_entry(account: &Account, master: &Ed25519PublicKey) -> Value {
+        let otk = account.identity_keys().curve25519;
+        json!({ "id": id_block(account, master), "otk": otk_entry(account, &otk) })
+    }
+
+    /// A bundle is sealed to only through `trust`, and `trust` is asked the one question
+    /// a key set cannot answer for itself: does the master's **signed list** name this
+    /// device? S1 is signed by the device, so a stranger can mint a block naming any
+    /// master in the world, and the list is the only thing that says the master agreed.
+    #[test]
+    fn a_bundle_naming_a_device_the_signed_list_does_not_name_is_refused() {
+        let master = key();
+        let listed = Account::new();
+        let stranger = Account::new();
+        let devices = [listed.identity_keys().ed25519.to_base64()];
+        let list = sign_list(&master, 3, &[listed.identity_keys().ed25519]);
+        let payload = json!({
+            "v": 2,
+            "master": {
+                "ed25519": master.public_key().to_base64(),
+                "list": { "ver": 3, "devices": devices },
+                "sig": list["sig"],
+            },
+            "devices": [
+                device_entry(&listed, &master.public_key()),
+                device_entry(&stranger, &master.public_key()),
+            ],
+        })
+        .to_string();
+        let bundle = parse_keys(&payload).expect("a bundle parses");
+        // Both entries check out token by token, and that is exactly the trap: the
+        // stranger's S1 and S2 are its own.
+        assert_eq!(
+            bundle.trust(),
+            Err(E2eError::UnlistedDevice(
+                stranger.identity_keys().ed25519.to_base64()
+            )),
+            "a key the signed list does not name must not be sealed to"
+        );
+    }
+
+    /// One device listed twice is one `did` twice in a `bodies` map, and the map is what
+    /// the wire takes: four entries or fewer. A bundle that repeats one is refused rather
+    /// than counted twice and refused a layer later by `bodies`.
+    #[test]
+    fn a_bundle_that_names_the_same_device_twice_is_refused() {
+        let master = key();
+        let account = Account::new();
+        let devices = [account.identity_keys().ed25519.to_base64()];
+        let list = sign_list(&master, 1, &[account.identity_keys().ed25519]);
+        let entry = device_entry(&account, &master.public_key());
+        let payload = json!({
+            "v": 2,
+            "master": {
+                "ed25519": master.public_key().to_base64(),
+                "list": { "ver": 1, "devices": devices },
+                "sig": list["sig"],
+            },
+            "devices": [entry.clone(), entry],
+        })
+        .to_string();
+        let bundle = parse_keys(&payload).expect("a bundle parses");
+        assert_eq!(
+            bundle.trust(),
+            Err(E2eError::RepeatedDevice(
+                account.identity_keys().ed25519.to_base64()
+            ))
+        );
     }
 
     #[test]
