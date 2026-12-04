@@ -562,7 +562,7 @@ pub async fn perform(server: &str, token: &str, network: &str, perform_list: Opt
 /// endpoint and a P-256 keypair, which only a browser's `PushManager.subscribe`
 /// produces.
 #[allow(clippy::too_many_arguments)]
-pub async fn push(server: &str, token: Option<&str>, kind: &str, id: Option<&str>, label: Option<&str>, endpoint: Option<&str>, p256dh: Option<&str>, auth: Option<&str>, provider: Option<&str>, supersedes: Option<&str>) -> Answer {
+pub async fn push(server: &str, token: Option<&str>, kind: &str, id: Option<&str>, label: Option<Option<&str>>, endpoint: Option<&str>, p256dh: Option<&str>, auth: Option<&str>, provider: Option<&str>, supersedes: Option<&str>) -> Answer {
     if kind == "vapid" {
         let rest = client(server)?;
         let key = rest.vapid_public_key().await.map_err(|error| Refusal::rest(&error))?;

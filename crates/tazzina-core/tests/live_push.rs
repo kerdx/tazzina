@@ -72,7 +72,7 @@ async fn the_vapid_key_and_the_device_roster_are_reachable() {
     // An id nobody holds is the uniform 404, on both routes: the roster is not a
     // way to learn whether someone else's device exists.
     let ghost = "00000000-0000-4000-8000-000000000000";
-    let renamed = rest.push_device_rename(ghost, Some("tazzina")).await;
+    let renamed = rest.push_device_rename(ghost, Some(Some("tazzina"))).await;
     let removed = rest.push_device_remove(ghost).await;
     for (what, answer) in [("PATCH", renamed), ("DELETE", removed)] {
         match answer {
@@ -143,7 +143,7 @@ async fn a_subscription_is_registered_and_forgotten() {
     let id = created.id.to_string().trim_matches('"').to_string();
 
     let renamed = rest
-        .push_device_rename(&id, Some("la prova"))
+        .push_device_rename(&id, Some(Some("la prova")))
         .await
         .expect("the rename was refused");
     println!("renamed: {renamed}");

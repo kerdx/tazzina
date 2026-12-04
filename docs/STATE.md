@@ -1048,6 +1048,19 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     vocabulary is `tazzina_core::command::VERBS`, and `slash.test.ts` covers the sentences. A
     citation that cannot be run is the one thing `docs/STATE.md` §9 promises it is not.
 
+106. **An absent push label was read as «clear the name».** `PATCH /push/subscriptions/:id`
+    takes `label` with two meanings — absent leaves the stored name alone, `null` clears it
+    — and every layer between the webview and the wire carried one: `Option<String>` and
+    `Option<&str>` answer the same for a missing key and a `null`, and the door always sent
+    `{"label": null}`. The door and `rest::push_device_rename` now take a pair
+    (`Option<Option<&str>>`) and an unnamed label sends a body **without** the key. The
+    shells express it each in its own shape: over HTTP the two JSON forms already differ, so
+    `PushArgs` keeps them with `#[serde(default, deserialize_with = "double_option")]`
+    (`Option<Option<…>>` alone reads `null` as the outer `None`, the same answer a missing
+    key gives); Tauri reads command arguments as plain serde types with no field attributes,
+    so presence travels in its own `label_set` flag. Tests:
+    `a_push_label_keeps_absent_and_null_apart`.
+
 ## 6. What the tests protect
 
 | file | protects |

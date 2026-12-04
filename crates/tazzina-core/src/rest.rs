@@ -1734,14 +1734,22 @@ impl Rest {
     /// The label is the only writable field on a subscription, and `""` does not
     /// mean «clear»: the server takes a string or `null`, so a caller that wants
     /// the row nameless sends `None`.
+    /// `PATCH /push/subscriptions/:id` — the label is the only writable field, and
+    /// the wire gives it **two** meanings a client must not confuse: an absent
+    /// field leaves the stored name alone, and a `null` clears it. Collapsing both
+    /// into one `None` — which `Option<&str>` does — turned every request that
+    /// never mentioned the label into a request that erased it.
     pub async fn push_device_rename(
         &self,
         id: &str,
-        label: Option<&str>,
+        label: Option<Option<&str>>,
     ) -> Result<Value, RestError> {
         let path = format!("/push/subscriptions/{}", escape_path(id));
-        self.patch_value(&path, serde_json::json!({ "label": label }))
-            .await
+        let body = match label {
+            Some(label) => serde_json::json!({ "label": label }),
+            None => serde_json::json!({}),
+        };
+        self.patch_value(&path, body).await
     }
 
     /// `DELETE /push/subscriptions/:id` — 204, and nothing is said to the device:

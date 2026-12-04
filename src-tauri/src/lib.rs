@@ -747,14 +747,35 @@ async fn push(
     token: Option<String>,
     kind: String,
     id: Option<String>,
+    // The label, and whether the caller named it at all: the wire gives the field
+    // two meanings (absent leaves the stored name alone, `null` clears it) and this
+    // boundary cannot carry both in an `Option` — Tauri reads command arguments as
+    // plain serde types, so a `null` arrives as the same `None` a missing key does.
     label: Option<String>,
+    label_set: Option<bool>,
     endpoint: Option<String>,
     p256dh: Option<String>,
     auth: Option<String>,
     provider: Option<String>,
     supersedes: Option<String>,
 ) -> Result<Value, String> {
-    tazzina_doors::push(&server, token.as_deref(), &kind, id.as_deref(), label.as_deref(), endpoint.as_deref(), p256dh.as_deref(), auth.as_deref(), provider.as_deref(), supersedes.as_deref())
+    tazzina_doors::push(
+        &server,
+        token.as_deref(),
+        &kind,
+        id.as_deref(),
+        // `None` is «the caller did not name it», which is the one answer that must
+        // not become `{"label": null}` downstream.
+        match label_set.unwrap_or(false) {
+            true => Some(label.as_deref()),
+            false => None,
+        },
+        endpoint.as_deref(),
+        p256dh.as_deref(),
+        auth.as_deref(),
+        provider.as_deref(),
+        supersedes.as_deref(),
+    )
         .await
         .map_err(|refusal| refusal.message)
 }

@@ -944,7 +944,17 @@ export const pushDeviceRename = (
   token: string,
   id: number | string,
   label: string | null,
-) => call<unknown>('push', { server, token, kind: 'rename', id: String(id), label });
+) =>
+  call<unknown>('push', {
+    server,
+    token,
+    kind: 'rename',
+    id: String(id),
+    label,
+    // The label's two meanings are one field on the wire and two on the IPC: the
+    // desktop cannot tell a `null` from a missing key, so presence says so itself.
+    label_set: true,
+  });
 
 /**
  * `POST /push/subscriptions` — register this device, with the three values

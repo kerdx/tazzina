@@ -1258,6 +1258,20 @@ struct E2eArgs {
     after: Option<i64>,
 }
 
+/// Tell «this field was absent» from «this field was null».
+///
+/// `Option<Option<T>>` alone cannot: serde reads a JSON `null` as the outer `None`,
+/// the same answer a missing key gives. This wraps whatever arrived — `null`
+/// included — in a `Some`; `#[serde(default)]` answers `None` for a key that is not
+/// there at all and never calls this.
+fn double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 /// The door is `tazzina_doors::push`; this is the route and its body parser.
 async fn push(Json(args): Json<PushArgs>) -> Result<Json<Value>, Failure> {
     let answer = tazzina_doors::push(
@@ -1265,7 +1279,7 @@ async fn push(Json(args): Json<PushArgs>) -> Result<Json<Value>, Failure> {
         args.token.as_deref(),
         &args.kind,
         args.id.as_deref(),
-        args.label.as_deref(),
+        args.label.as_ref().map(|label| label.as_deref()),
         args.endpoint.as_deref(),
         args.p256dh.as_deref(),
         args.auth.as_deref(),
@@ -1287,9 +1301,11 @@ struct PushArgs {
     kind: String,
     #[serde(default)]
     id: Option<String>,
-    /// `null` clears the label; absent leaves it alone (the wire takes both).
-    #[serde(default)]
-    label: Option<String>,
+    /// `null` clears the label; absent leaves it alone — the wire takes both, and a
+    /// bare `Option` cannot: serde reads `null` as the same absence a missing key
+    /// gives, so every request that never named the label erased it instead.
+    #[serde(default, deserialize_with = "double_option")]
+    label: Option<Option<String>>,
     /// The three values `PushManager.subscribe` handed the browser. They are not
     /// derived here and could not be: only the device that subscribed can talk to
     /// the push service on its own behalf.
@@ -2010,6 +2026,29 @@ mod tests {
     /// (`DELETE …/notify`). The Tauri command parses `Option<String>`, so a required
     /// field here was the browser's «svuota la lista» refusing to exist — serde said
     /// 422 before the door was ever called.
+    /// The push label has **two** meanings on the wire, and the browser's body had
+    /// one: absent leaves the stored name alone, `null` clears it. Collapsed into a
+    /// bare `Option`, every request that never mentioned the label cleared it.
+    #[test]
+    fn a_push_label_keeps_absent_and_null_apart() {
+        let absent: PushArgs =
+            serde_json::from_value(json!({"server": "s", "kind": "rename", "id": "3"}))
+                .expect("a body that does not name the label");
+        assert_eq!(absent.label, None, "absent is not a value");
+
+        let cleared: PushArgs =
+            serde_json::from_value(json!({"server": "s", "kind": "rename", "id": "3",
+                                          "label": null}))
+            .expect("a null is an answer");
+        assert_eq!(cleared.label, Some(None), "null clears");
+
+        let named: PushArgs =
+            serde_json::from_value(json!({"server": "s", "kind": "rename", "id": "3",
+                                          "label": "portatile"}))
+            .expect("a name is a name");
+        assert_eq!(named.label, Some(Some("portatile".to_string())));
+    }
+
     #[test]
     fn a_watch_list_remove_takes_a_nick_or_the_clear() {
         let one: NotifyRemoveArgs = serde_json::from_value(json!({
