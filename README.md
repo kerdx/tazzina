@@ -156,6 +156,11 @@ cargo tauri icon /tmp/icon-1024.png   # writes src-tauri/icons/ (desktop, Androi
 `beforeDevCommand` and `beforeBuildCommand` run with the **repository root** as their working
 directory, not `src-tauri/`: `npm --prefix ui run dev`, not `../ui`.
 
+Every build without the `custom-protocol` feature — so every plain `cargo build`/`cargo run` in
+`src-tauri`, release included — loads the webview from `devUrl`, and the assets embedded from
+`ui/dist` are not served. A `cargo run` alone therefore opens a window that can only show WebKit's
+*connection refused*; the binary says which process is missing (`docs/STATE.md` §5.78).
+
 ## The contract
 
 The contract is grappa's `docs/CLIENT_PROTOCOL.md`. Three rules shape this code:

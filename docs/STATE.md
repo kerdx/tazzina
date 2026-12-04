@@ -844,6 +844,19 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     nothing selected for the value it is actually in. Tests: `serverTheme.test.ts`,
     `drafts.test.ts`, and the shell covers the rest.
 
+78. **A debug build's window is the Vite dev server, and no line said so.** Tauri takes the
+    webview's URL from `build.devUrl` in every build without the `custom-protocol` feature —
+    which is every `cargo build`/`cargo run` in `src-tauri`, release included — and the assets
+    embedded from `ui/dist` are not served in that mode. So `cargo run` with nothing listening
+    on `localhost:5173` opens a window whose entire content is WebKit's *"Could not connect to
+    localhost: Connection refused"*: not a crash, not the fold, and not one line anywhere
+    naming the process that is missing. `run()` probes the dev URL in `setup` — every address
+    the name resolves to, 300 ms each — and prints the sentence with both cures: `npm --prefix
+    ui run dev`, or `cargo tauri dev`, which starts it itself. Only in dev (`tauri::is_dev()`),
+    and only when the probe fails. Measured both ways on this machine: the binary alone prints
+    the sentence, with Vite up it prints nothing and the webview connects to `:5173`. Tests:
+    `dev_server_tests` in `src-tauri/src/lib.rs`.
+
 ## 6. What the tests protect
 
 | file | protects |
@@ -1708,6 +1721,7 @@ npm --prefix ui run build && cd src-tauri && cargo build --release
 git grep -c -E '#\[(tokio::)?test\]' HEAD -- crates | awk -F: '{s+=$NF} END {print s " Rust test fns"}'
 git grep -c -E '(^|[^.a-zA-Z])(it|test)\(' HEAD -- 'ui/src/*.test.ts' | awk -F: '{s+=$NF} END {print s " UI test cases"}'
 cd src-tauri && cargo tauri dev               # the desktop app (needs WebKit + tauri-cli)
+npm --prefix ui run dev                       # ...the Vite server it loads: a bare `cargo run` there needs it (§5.78)
 cargo tauri icon /tmp/icon-1024.png           # regenerate src-tauri/icons/
 cargo run -p tazzina-serve                   # http://127.0.0.1:4173
 scripts/local-grappa.sh up | down | purge

@@ -5,6 +5,7 @@
 //! the network must not happen in the webview — this is the whole reason the
 //! app is not a web page in a frame.
 
+use std::net::ToSocketAddrs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1672,6 +1673,12 @@ pub fn run() {
         .manage(Rooms::default())
         .manage(TrayRows::default())
         .setup(|app| {
+            // A debug build's window is the dev server, not the binary: with nothing
+            // listening there the window can only show WebKit's own "connection
+            // refused", which names neither the missing process nor the cure.
+            if tauri::is_dev() {
+                dev_server_check(app.config().build.dev_url.as_ref());
+            }
             // The tray is the difference between a window and an app: closing it
             // hides it, and the icon is the way back.
             let (show_text, quit_text) = tray_labels("it");
@@ -1825,6 +1832,72 @@ fn silence_black_window() {
     let current = std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").ok();
     if let Some(value) = no_dmabuf(current.as_deref()) {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", value);
+    }
+}
+
+/// Say it out loud when the dev server the window loads is not there.
+///
+/// Tauri's rule, not this app's: a build without the `custom-protocol` feature —
+/// every `cargo build`/`cargo run` here, release included — takes the webview's
+/// URL from `devUrl`, and the assets embedded in the binary are never served. So
+/// `cargo run` alone opens a window that can only show WebKit's "connection
+/// refused", with no hint that a second process is what it wanted.
+fn dev_server_check(dev_url: Option<&Url>) {
+    let Some(url) = dev_url else { return };
+    if !dev_server_answers(url) {
+        eprintln!("{}", dev_server_hint(url));
+    }
+}
+
+/// The sentence itself: what is unreachable, why the window is empty, and the
+/// two ways to give it something to draw.
+fn dev_server_hint(url: &Url) -> String {
+    format!(
+        "tazzina: niente in ascolto su {url} — la build di debug carica \
+         l'interfaccia da lì, non dal binario: avvia `npm --prefix ui run dev`, \
+         oppure `cargo tauri dev`, che lo avvia da sé"
+    )
+}
+
+/// Whether something accepts a connection where the dev server should be.
+///
+/// Every address the name resolves to is tried: `localhost` is both `127.0.0.1`
+/// and `::1`, and Vite binds the one it feels like. A refusal is an answer; so is
+/// a name that does not resolve at all.
+fn dev_server_answers(url: &Url) -> bool {
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return false;
+    };
+    let Ok(addrs) = (host, port).to_socket_addrs() else {
+        return false;
+    };
+    addrs.into_iter().any(|addr| {
+        std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+    })
+}
+
+#[cfg(test)]
+mod dev_server_tests {
+    use super::{dev_server_answers, dev_server_hint};
+    use url::Url;
+
+    /// The sentence is the whole point of the check: it has to name the address
+    /// the window could not reach and both ways to give it one.
+    #[test]
+    fn the_hint_names_the_address_and_both_cures() {
+        let url = Url::parse("http://localhost:5173").unwrap();
+        let hint = dev_server_hint(&url);
+        assert!(hint.contains("http://localhost:5173/"), "{hint}");
+        assert!(hint.contains("npm --prefix ui run dev"), "{hint}");
+        assert!(hint.contains("cargo tauri dev"), "{hint}");
+    }
+
+    /// A closed port is the case that produced this check; a port nothing can
+    /// bind is the same answer.
+    #[test]
+    fn a_closed_port_does_not_answer() {
+        let url = Url::parse("http://127.0.0.1:1").unwrap();
+        assert!(!dev_server_answers(&url));
     }
 }
 
