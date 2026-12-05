@@ -1,0 +1,447 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T21:08:27Z",
+  "title": "Design System: tazzina",
+  "extensions": {
+    "colorMeta": {
+      "harbour-navy": {
+        "role": "neutral",
+        "displayName": "Harbour Navy",
+        "canonical": "#17212b",
+        "tonalRamp": [
+          "#1d262f",
+          "#324354",
+          "#46617b",
+          "#587ea4",
+          "#7f9bb7",
+          "#a6b8ca",
+          "#cbd5df",
+          "#f0f2f5"
+        ],
+        "purpose": "Default surface: rail, header, panes, composer ground."
+      },
+      "harbour-deep": {
+        "role": "neutral",
+        "displayName": "Harbour Deep",
+        "canonical": "#0e1621",
+        "tonalRamp": [
+          "#1b2432",
+          "#2d405a",
+          "#3d5b84",
+          "#4b76b0",
+          "#7595c0",
+          "#a0b4d0",
+          "#c8d3e2",
+          "#eff2f6"
+        ],
+        "purpose": "The canvas behind the thread."
+      },
+      "harbour-raised": {
+        "role": "neutral",
+        "displayName": "Harbour Raised",
+        "canonical": "#1c2733",
+        "tonalRamp": [
+          "#1e262f",
+          "#334354",
+          "#475f7a",
+          "#597ca2",
+          "#809ab6",
+          "#a6b7c9",
+          "#ccd5de",
+          "#f0f2f5"
+        ],
+        "purpose": "Quiet button, lifted row, field at rest."
+      },
+      "bubble-in": {
+        "role": "neutral",
+        "displayName": "Bubble Incoming",
+        "canonical": "#182533",
+        "tonalRamp": [
+          "#1c2631",
+          "#2f4358",
+          "#415f80",
+          "#517cab",
+          "#799abc",
+          "#a2b7ce",
+          "#cad5e1",
+          "#eff2f5"
+        ],
+        "purpose": "Somebody else's sentence."
+      },
+      "bubble-out": {
+        "role": "primary",
+        "displayName": "Bubble Outgoing",
+        "canonical": "#2b5278",
+        "tonalRamp": [
+          "#192634",
+          "#29445e",
+          "#37618a",
+          "#437eb9",
+          "#6f9bc7",
+          "#9cb8d4",
+          "#c6d5e4",
+          "#eef2f6"
+        ],
+        "purpose": "The reader's own sentence."
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink Primary",
+        "canonical": "#f2f6fa",
+        "tonalRamp": [
+          "#192633",
+          "#2a435c",
+          "#396188",
+          "#467eb5",
+          "#729bc4",
+          "#9db8d3",
+          "#c7d5e3",
+          "#eef2f6"
+        ],
+        "purpose": "Sentences."
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "Ink Secondary",
+        "canonical": "#8fa2b5",
+        "tonalRamp": [
+          "#20262c",
+          "#38434f",
+          "#4e6173",
+          "#647e97",
+          "#889bae",
+          "#acb8c4",
+          "#cfd5dc",
+          "#f0f2f4"
+        ],
+        "purpose": "Metadata, last lines, secondary labels."
+      },
+      "ink-tertiary": {
+        "role": "neutral",
+        "displayName": "Ink Tertiary",
+        "canonical": "#8899ab",
+        "tonalRamp": [
+          "#21262b",
+          "#3a434d",
+          "#516070",
+          "#687d93",
+          "#8b9aab",
+          "#aeb8c2",
+          "#d0d5db",
+          "#f1f2f4"
+        ],
+        "purpose": "11px seams: timestamps, counts, day labels. AA floor."
+      },
+      "port-accent": {
+        "role": "primary",
+        "displayName": "Port Accent",
+        "canonical": "#5288c1",
+        "tonalRamp": [
+          "#192634",
+          "#29435e",
+          "#375f8a",
+          "#437cb9",
+          "#6f9ac7",
+          "#9cb7d4",
+          "#c6d5e4",
+          "#eef2f6"
+        ],
+        "purpose": "The one accent: primary fill, selection, unread seam, links."
+      },
+      "port-accent-ink": {
+        "role": "primary",
+        "displayName": "Port Accent Ink",
+        "canonical": "#6ba0d8",
+        "tonalRamp": [
+          "#152637",
+          "#234264",
+          "#2d5f94",
+          "#357cc7",
+          "#6599d1",
+          "#95b7db",
+          "#c2d5e8",
+          "#edf2f7"
+        ],
+        "purpose": "The accent as a word, never as a ground."
+      },
+      "port-accent-fill": {
+        "role": "primary",
+        "displayName": "Port Accent Fill",
+        "canonical": "#4877ad",
+        "tonalRamp": [
+          "#1a2532",
+          "#2c425b",
+          "#3c5e85",
+          "#4a7ab1",
+          "#7598c1",
+          "#9fb6d1",
+          "#c8d4e2",
+          "#eff2f6"
+        ],
+        "purpose": "Ground under a white label (4.65:1)."
+      },
+      "warning": {
+        "role": "tertiary",
+        "displayName": "Lamp Warning",
+        "canonical": "#e5a24c",
+        "tonalRamp": [
+          "#3c2911",
+          "#6d4919",
+          "#a2691f",
+          "#db8920",
+          "#e0a356",
+          "#e5be8b",
+          "#edd8bd",
+          "#f9f3ec"
+        ],
+        "purpose": "Before consent: busy, connecting, unconfirmed."
+      },
+      "danger-ink": {
+        "role": "tertiary",
+        "displayName": "Danger Ink",
+        "canonical": "#f08a92",
+        "tonalRamp": [
+          "#3d1013",
+          "#6f181f",
+          "#a51c27",
+          "#de1d2c",
+          "#e2535e",
+          "#e68a91",
+          "#eebcc0",
+          "#f9eced"
+        ],
+        "purpose": "Refusals and destructive labels on --danger-soft."
+      },
+      "focus-ring": {
+        "role": "primary",
+        "displayName": "Focus Ring",
+        "canonical": "#7ab0ea",
+        "tonalRamp": [
+          "#11253b",
+          "#1a426c",
+          "#205ea1",
+          "#237ad9",
+          "#5798de",
+          "#8cb6e4",
+          "#bed4ec",
+          "#ecf2f9"
+        ],
+        "purpose": "Opaque ring for :focus-visible; 6.65:1 at worst."
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Door Tagline",
+        "purpose": "One surface, once: the door's promise."
+      },
+      "title": {
+        "displayName": "Pane Title",
+        "purpose": "Window names and settings section heads."
+      },
+      "body": {
+        "displayName": "Sentence",
+        "purpose": "Every line in a bubble and every system line."
+      },
+      "label": {
+        "displayName": "Seam",
+        "purpose": "Day seams, unread counts, rail group headings. 11px tracked small caps."
+      },
+      "log": {
+        "displayName": "Log Line",
+        "purpose": "The irssi grammar: one row, one line, clock in front."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-1",
+        "value": "var(--shadow-1)",
+        "purpose": "Controls and raised surfaces: primary button, field at rest, lifted row."
+      },
+      {
+        "name": "shadow-2",
+        "value": "var(--shadow-2)",
+        "purpose": "Floating panes and popovers: composer area, menu, detached search."
+      },
+      {
+        "name": "shadow-3",
+        "value": "var(--shadow-3)",
+        "purpose": "Modals and the top layer: media viewer, theme editor, dialog."
+      },
+      {
+        "name": "bubble-shadow",
+        "value": "var(--bubble-shadow)",
+        "purpose": "A bubble, and nothing else: 1px so it sits on the canvas without becoming a card."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.22, 0.61, 0.36, 1)",
+        "purpose": "The only easing curve in the system."
+      },
+      {
+        "name": "fast",
+        "value": "120ms",
+        "purpose": "Hover, border colour, colour transitions."
+      },
+      {
+        "name": "normal",
+        "value": "180ms",
+        "purpose": "Panes and overlays entering."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "window-min",
+        "value": "900x560",
+        "purpose": "Below this the three columns are a lie; the shell refuses (src-tauri/tauri.conf.json)."
+      },
+      {
+        "name": "rail",
+        "value": "340px"
+      },
+      {
+        "name": "sidebar",
+        "value": "400px"
+      },
+      {
+        "name": "header",
+        "value": "56px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The only filled button: the way into an account.",
+      "html": "<button class=\"ds-btn-primary\">Entra</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 16px;border:0;border-radius:10px;background:var(--accent);color:var(--text-on-accent);font:600 13px/1 Inter Variable,Inter,system-ui,sans-serif;box-shadow:var(--shadow-1);cursor:pointer;transition:background 120ms cubic-bezier(.22,.61,.36,1)}.ds-btn-primary:hover{background:var(--accent-hover)}.ds-btn-primary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.ds-btn-primary:disabled{opacity:.5;cursor:not-allowed}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "The second action: same shape, no fill of its own.",
+      "html": "<button class=\"ds-btn-quiet\">Annulla</button>",
+      "css": ".ds-btn-quiet{display:inline-flex;align-items:center;justify-content:center;height:34px;padding:0 16px;border-radius:10px;border:1px solid var(--divider);background:var(--surface-raised);color:var(--text-primary);font:600 13px/1 Inter Variable,Inter,system-ui,sans-serif;cursor:pointer;transition:background 120ms cubic-bezier(.22,.61,.36,1)}.ds-btn-quiet:hover{background:var(--surface-hover)}.ds-btn-quiet:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Composer Field",
+      "kind": "input",
+      "refersTo": "composer-field",
+      "description": "Where a line is written: a rounded box on the surface, a borderless textarea inside.",
+      "html": "<div class=\"ds-composer\"><textarea rows=\"1\" placeholder=\"Scrivi un messaggio\"></textarea><button class=\"ds-send\" aria-label=\"Invia\">&#10148;</button></div>",
+      "css": ".ds-composer{display:flex;align-items:flex-end;gap:4px;padding:4px 8px 4px 4px;border-radius:12px;background:var(--surface);border:1px solid var(--divider);box-shadow:var(--shadow-2);transition:border-color 120ms cubic-bezier(.22,.61,.36,1)}.ds-composer:focus-within{border-color:var(--accent)}.ds-composer textarea{flex:1;min-width:0;max-height:160px;padding:9px 4px;border:0;outline:none;resize:none;background:none;color:var(--text-primary);font:400 14px/1.45 Inter Variable,Inter,system-ui,sans-serif}.ds-composer textarea::placeholder{color:var(--text-tertiary)}.ds-send{height:32px;width:32px;border:0;border-radius:8px;background:none;color:var(--text-secondary);cursor:pointer}.ds-send:hover{background:var(--surface-hover);color:var(--text-primary)}.ds-send:focus-visible{outline:2px solid var(--focus);outline-offset:2px}"
+    },
+    {
+      "name": "Bubble Incoming",
+      "kind": "custom",
+      "refersTo": "bubble-incoming",
+      "description": "Somebody else's sentence: the 4px tail is on the left.",
+      "html": "<div class=\"ds-row\"><span class=\"ds-avatar ds-avatar-window\">IT</span><div class=\"ds-bubble ds-bubble-in\">carina, quando arriva il pacchetto la guardo con calma<span class=\"ds-clock\">12:41</span></div></div>",
+      "css": ".ds-row{display:flex;align-items:flex-start;gap:8px}.ds-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:34%;background:var(--surface-active);color:var(--text-secondary);font:600 12px/1 Inter Variable,Inter,system-ui,sans-serif;letter-spacing:.01em}.ds-bubble{max-width:min(600px,76%);min-width:84px;padding:4px 10px 5px;border-radius:12px 12px 12px 4px;background:var(--bubble-in);color:var(--text-primary);box-shadow:var(--bubble-shadow);font:400 14px/1.45 Inter Variable,Inter,system-ui,sans-serif}.ds-clock{float:right;margin:6px 0 0 8px;color:var(--text-tertiary);font:400 11px/1 Inter Variable,Inter,system-ui,sans-serif}"
+    },
+    {
+      "name": "Bubble Outgoing",
+      "kind": "custom",
+      "refersTo": "bubble-outgoing",
+      "description": "The reader's own sentence: the tail is on the right and the fill is the accent's shadow.",
+      "html": "<div class=\"ds-row ds-row-own\"><div class=\"ds-bubble ds-bubble-out\">sto provando una UI a bolle sullo stesso bouncer<span class=\"ds-clock ds-clock-own\">12:38</span></div></div>",
+      "css": ".ds-row-own{justify-content:flex-end}.ds-bubble-out{border-radius:12px 12px 4px 12px;background:var(--bubble-out);color:var(--text-on-outgoing)}.ds-clock-own{color:var(--own-meta)}"
+    },
+    {
+      "name": "Day Seam",
+      "kind": "custom",
+      "refersTo": "day-label",
+      "description": "A new day is a felt-tip line, not a pill: a tracked label on a hairline.",
+      "html": "<div class=\"ds-day\">Oggi</div>",
+      "css": ".ds-day{display:flex;align-items:center;gap:8px;margin:12px 0 8px;color:var(--text-tertiary);font:600 11px/1 Inter Variable,Inter,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}.ds-day::after{content:\"\";flex:1;height:1px;background:var(--divider)}"
+    },
+    {
+      "name": "Rail Row",
+      "kind": "nav",
+      "refersTo": "rail-row",
+      "description": "One window in the rail: avatar, name, last line, clock; the selected row gets a 2px marker.",
+      "html": "<button class=\"ds-rail ds-rail-on\"><span class=\"ds-avatar ds-avatar-person\">VJ</span><span class=\"ds-rail-text\"><span class=\"ds-rail-name\">#it-opers</span><span class=\"ds-rail-last\">carina, quando arriva il pacchetto…</span></span><span class=\"ds-rail-clock\">12:41</span></button>",
+      "css": ".ds-rail{position:relative;display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px 6px 10px;border:0;border-radius:10px;background:none;text-align:left;cursor:pointer;transition:background 120ms cubic-bezier(.22,.61,.36,1)}.ds-rail:hover{background:var(--surface-hover)}.ds-rail-on{background:var(--surface-active)}.ds-rail-on::before{content:\"\";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--accent)}.ds-rail:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}.ds-rail-text{display:grid;min-width:0;flex:1;gap:2px}.ds-rail-name{color:var(--text-primary);font:600 14px/1.28 Inter Variable,Inter,system-ui,sans-serif}.ds-rail-last{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary);font:400 13px/1.28 Inter Variable,Inter,system-ui,sans-serif}.ds-rail-clock{flex:none;align-self:flex-start;color:var(--text-tertiary);font:500 11px/1 Inter Variable,Inter,system-ui,sans-serif}.ds-avatar-person{border-radius:50%}"
+    },
+    {
+      "name": "Log Row",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "The irssi grammar: the same row as one line of text with the clock in front.",
+      "html": "<div class=\"ds-log\"><span class=\"ds-log-clock\">12:01</span><span class=\"ds-log-nick\">&lt;Sonic&gt;</span> buongiorno. ieri notte qualcuno ha aperto 400 connessioni</div>",
+      "css": ".ds-log{display:flex;align-items:baseline;gap:6px;padding:1px 8px;color:var(--text-primary);font:400 13px/1.45 ui-monospace,SF Mono,JetBrains Mono,Cascadia Code,monospace}.ds-log-clock{order:-2;flex:none;color:var(--text-tertiary)}.ds-log-nick{order:-1;flex:none;color:var(--accent-ink)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Il bancone",
+    "overview": "tazzina is not a log you read and not a dashboard you operate: it is the counter where people stand and talk, and the client's job is to keep the surface quiet enough that the conversation is the loudest thing in the room. The character is quiet and precise: every number in this system was measured, contrast ratios are recorded next to the token they justify, and nothing is improvised. The three grammars (bubbles, log, macOS) are three idioms of the same voice, not three products.",
+    "keyCharacteristics": [
+      "Three palettes x three grammars on two independent axes, all from one token file.",
+      "A dark harbour navy as the default ground, with a single port-blue accent.",
+      "Inter for the interface; monospace only where the grammar is a log.",
+      "A 4px grid, a 34px row that scales with the reader type size.",
+      "Depth from four shadow tokens, each tied to a role; flat never means unfinished.",
+      "Labels in tracked small caps; no uppercase shouting beyond 11px seams."
+    ],
+    "rules": [
+      {
+        "name": "The Role Rule",
+        "body": "A colour is a role, never a value. A component reads var(--text-secondary); it never types a hex, and it never invents a fourth ink because the third looked weak.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two-Measure Rule",
+        "body": "Every ink that carries words is measured against every ground it can land on, and the measurement lives next to the token.",
+        "section": "colors"
+      },
+      {
+        "name": "The Axis Rule",
+        "body": "A palette may not decide a grammar. data-scheme says light or dark, data-skin says bubbles, log or macOS, and any of the eighteen palettes can wear any of the three.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Dial Rule",
+        "body": "Every size is a base multiplied by --type-scale, and the row height is --row-base x --type-scale: bigger text never lands in a row measured for smaller text.",
+        "section": "typography"
+      },
+      {
+        "name": "The Small Caps Are Seams Rule",
+        "body": "Uppercase tracking exists for 11px seams only. A sentence in uppercase is a dashboard shouting.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Layer Higher Rule",
+        "body": "A shadow may only be one level above the thing it sits on. Two --shadow-3 panels in the same view are a stacking bug.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Bubble Is Not a Card Rule",
+        "body": "A bubble carries --bubble-shadow and never a pane shadow. If a bubble needed --shadow-2 to be seen, the ground is wrong.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Signature Edge Rule",
+        "body": "A shape that means somebody is speaking gets the 4px tail; a shape that means something happened is a seam and has no fill at all.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do read every colour, radius and size from ui/src/tokens.css.",
+      "Do give the focus ring outline: 2px solid var(--focus); outline-offset: 2px, the same ring everywhere.",
+      "Do keep the 4px grid for layout, and treat the bubble 4/10/4 as declared optical values.",
+      "Do express a seam with a hairline and tracked small caps, and a bubble with the 4px tail.",
+      "Do let the lexicons diverge per grammar (-!-, --- OGGI ---, the > prompt) while the data stays identical."
+    ],
+    "donts": [
+      "Don't build a web dashboard: no card-on-card stacking, no metric tiles, no shadow standing in for hierarchy.",
+      "Don't use the accent as body ink (#5288c1 fails AA on a surface); use --accent-ink for words and --accent-fill under a white label.",
+      "Don't put uppercase tracking on a sentence: 11px seams only.",
+      "Don't add a fourth shadow level, or use --shadow-3 for something that does not cover the room.",
+      "Don't fake blur in the macOS grammar: vibrancy here is alpha over a real wallpaper (--desktop)."
+    ]
+  }
+}
