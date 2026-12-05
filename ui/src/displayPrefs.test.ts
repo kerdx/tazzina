@@ -5,6 +5,7 @@ import {
   dateFormatOf,
   dayKey,
   formatClock,
+  dayStamp,
   formatDay,
   instantOf,
   prefAttributes,
@@ -181,5 +182,40 @@ describe('instantOf', () => {
     expect(instantOf(1_700_000_000_000)).toBe(1_700_000_000_000);
     expect(instantOf(0)).toBe(0);
     expect(instantOf(-1)).toBe(0);
+  });
+});
+
+describe('dayStamp', () => {
+  // A fixed clock: a day boundary is a fact about the reader's clock, not about the build.
+  const now = new Date(2026, 2, 9, 15, 30).getTime();
+
+  it('says «today» for any hour of the reader\'s own day', () => {
+    expect(dayStamp(new Date(2026, 2, 9, 0, 1).getTime(), now)).toBe('today');
+    expect(dayStamp(new Date(2026, 2, 9, 23, 59).getTime(), now)).toBe('today');
+  });
+
+  it('says «yesterday» for the calendar day before, whatever the distance', () => {
+    expect(dayStamp(new Date(2026, 2, 8, 23, 59).getTime(), now)).toBe('yesterday');
+    expect(dayStamp(new Date(2026, 2, 8, 0, 1).getTime(), now)).toBe('yesterday');
+  });
+
+  it('says nothing for an older day, and leaves the date to the reader\'s format', () => {
+    expect(dayStamp(new Date(2026, 2, 7, 23, 59).getTime(), now)).toBe('');
+    expect(dayStamp(new Date(2025, 2, 9, 12, 0).getTime(), now)).toBe('');
+  });
+
+  it('counts by the calendar, not by elapsed hours', () => {
+    // Fifteen minutes past midnight, a row written before midnight is «yesterday» even
+    // though it is a quarter of an hour old: a client working on «within 24 hours» would
+    // call it today, and the same mistake reads «today» on the night the clocks move.
+    const justAfterMidnight = new Date(2026, 2, 30, 0, 15).getTime();
+    expect(dayStamp(new Date(2026, 2, 29, 23, 45).getTime(), justAfterMidnight)).toBe(
+      'yesterday',
+    );
+  });
+
+  it('has no day for a row whose instant is missing', () => {
+    expect(dayStamp(undefined, now)).toBe('');
+    expect(dayStamp(0, now)).toBe('');
   });
 });

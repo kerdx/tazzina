@@ -1274,6 +1274,25 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     does not carry above it when the row is older`, `puts a row the page does not carry last when
     it really is newer`, `hands back the same array when the page changes nothing`.
 
+128. **The day was a pill of digits, and the reader had no word for it.** Two halves of one
+    ugliness. `formatDay` answered a number — `09/03/2026`, or the reader's `date_format` — so a
+    transcript that had just been written in said nothing a person says, and the element around it
+    was the thread's **third** pill (a system line, the unread divider, this one), which is what
+    made a date read as a bubble that had lost its sender. The words are back and they are
+    computed: `displayPrefs.ts::dayStamp` answers `today`/`yesterday`/`''` by **calendar** day
+    (elapsed hours get the boundary wrong fifteen minutes after midnight, and on the night the
+    clocks move), the catalogue spells `list.day.today`/`list.day.yesterday` in both languages, and
+    anything older keeps `formatDay`, because `date_format` is the reader's choice and not this
+    component's. The element is a label at the left margin on a hairline (`::after`, `--divider`):
+    a seam in the flow instead of furniture. The `macos` skin keeps its bare centred caption (the
+    rule is switched off) and the `irc` skin keeps its `--- OGGI ---` dashes, with the pseudo-
+    elements told they are text again. `displayPrefs.test.ts`: `says «today» for any hour of the
+    reader's own day`, `says «yesterday» for the calendar day before, whatever the distance`,
+    `counts by the calendar, not by elapsed hours`, `has no day for a row whose instant is
+    missing`. Not seen at the shipping size: the screenshot script cannot run in this environment
+    (`TypeError: Couldn't find foreign struct converter for 'cairo.Surface'` — `python3-gi-cairo`
+    is not installed), so the look was checked by the reader's eye only.
+
 ## 6. What the tests protect
 
 | file | protects |

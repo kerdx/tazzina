@@ -1,8 +1,9 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Theme } from '../theme';
 import type { Message } from '../types';
-import { dayKey, formatClock, formatDay } from '../displayPrefs';
+import { dayKey, dayStamp, formatClock, formatDay } from '../displayPrefs';
 import { useT } from '../i18n';
+import type { Key } from '../i18n';
 import { removalOf, rowOf } from '../banlist';
 import { systemLine } from '../systemLine';
 import { WhoisCard } from './WhoisCard';
@@ -144,6 +145,21 @@ function BanLetters({
 
 function clockKey(message: Message) {
   return message.kind === 'system' ? `sys-${message.id}` : `${message.author}-${message.id}`;
+}
+
+/**
+ * What a day separator says: «Oggi» and «Ieri» while those words are still true, and the
+ * reader's own date format after that.
+ *
+ * The arithmetic is `dayStamp`'s (three cases, no subtraction of hours) and the words are
+ * the catalogue's, so a date that is spelled out keeps honouring `date_format` — the one
+ * preference this client already applies per row.
+ */
+function dayLabel(at: number | undefined, tr: (key: Key) => string): string {
+  const stamp = dayStamp(at);
+  if (stamp === 'today') return tr('list.day.today');
+  if (stamp === 'yesterday') return tr('list.day.yesterday');
+  return formatDay(at);
 }
 
 export function MessageList({
@@ -295,7 +311,7 @@ export function MessageList({
             return (
               <div key={clockKey(message)}>
                 {newDay && day !== '' && (
-                  <div className="day-separator">{formatDay(message.at)}</div>
+                  <div className="day-separator">{dayLabel(message.at, tr)}</div>
                 )}
                 {index === dividerAt && (
                   <div className="unread-divider">

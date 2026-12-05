@@ -231,6 +231,14 @@
   color: var(--text-tertiary);
 }
 
+[data-skin='macos'] .day-separator {
+  justify-content: center;
+}
+
+[data-skin='macos'] .day-separator::after {
+  content: none;
+}
+
 [data-skin='macos'] .composer-area {
   padding: var(--space-1) var(--space-4) var(--space-3);
   background: transparent;
@@ -873,6 +881,7 @@
 
 [data-skin='irc'] .day-separator {
   align-self: stretch;
+  justify-content: center;
   margin: var(--space-1) 0;
   padding: 0;
   border: 0;
@@ -883,6 +892,13 @@
   font-size: var(--font-11);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+[data-skin='irc'] .day-separator::before,
+[data-skin='irc'] .day-separator::after {
+  flex: none;
+  height: auto;
+  background: none;
 }
 
 [data-skin='irc'] .day-separator::before {

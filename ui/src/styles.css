@@ -1927,17 +1927,28 @@ kbd {
   outline-offset: 2px;
 }
 
+/* The day is a break in the flow, not another pill. The thread already draws two
+ * pill-shaped things — a system line and the unread divider — and a third of the same
+ * shape is what made a date read as a stray bubble that had lost its sender. So the
+ * label sits at the left margin, in the tracked small caps the chrome uses, on a hairline
+ * that carries the rest of the width: the reader sees the seam, not the furniture. */
 .day-separator {
-  align-self: center;
-  margin: var(--space-1) 0 var(--space-2);
-  padding: 3px 12px;
-  border-radius: var(--radius-pill);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-2);
   font-size: var(--font-11);
   font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--text-secondary);
-  background: var(--canvas);
-  border: 1px solid var(--divider);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.day-separator::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--divider);
 }
 
 .system-line {

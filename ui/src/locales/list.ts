@@ -138,6 +138,8 @@ export const it = {
   'list.networkEmpty': 'Nessuna riga dal server, per ora',
   'list.networkEmptyHint':
     'Qui arrivano i messaggi che il server manda senza un canale: connessioni, notice, errori, il MOTD quando lo chiedi.',
+  'list.day.today': 'Oggi',
+  'list.day.yesterday': 'Ieri',
   'list.unread.one': '{n} messaggio non letto',
   'list.unread.other': '{n} messaggi non letti',
   'list.unreadMentions':
@@ -293,6 +295,8 @@ export const en: Record<keyof typeof it, string> = {
   'list.networkEmpty': 'Nothing from the server yet',
   'list.networkEmptyHint':
     'What the server says without a channel lands here: connections, notices, errors, and the MOTD when you ask for it.',
+  'list.day.today': 'Today',
+  'list.day.yesterday': 'Yesterday',
   'list.unread.one': '{n} unread message',
   'list.unread.other': '{n} unread messages',
   'list.unreadMentions': '{count} mentions among {total} unread messages in this window',

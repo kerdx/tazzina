@@ -235,6 +235,38 @@ export function dayKey(at: number | undefined): string {
 }
 
 /**
+ * Whether a row's day is today or yesterday, for a separator that can say so.
+ *
+ * A date is a number; «Oggi» is what a reader calls it. The words themselves are the
+ * catalogue's — this answers which of the three cases the day is in, so the copy never
+ * leaks into the arithmetic. `now` is a parameter because a day boundary is a fact about
+ * the reader's clock, not about the build.
+ *
+ * The comparison is on the local calendar day, not on a subtraction of 86 400 000 ms:
+ * the day the clocks move, «yesterday» is 23 or 25 hours back, and a client that
+ * subtracted would call a row of yesterday «today» for one hour a year.
+ */
+export function dayStamp(
+  at: number | undefined,
+  now: number = Date.now(),
+): 'today' | 'yesterday' | '' {
+  if (at === undefined || !Number.isFinite(at) || at <= 0) return '';
+  const when = new Date(at);
+  if (sameDay(when, new Date(now))) return 'today';
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  return sameDay(when, before) ? 'yesterday' : '';
+}
+
+function sameDay(left: Date, right: Date): boolean {
+  return (
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate()
+  );
+}
+
+/**
  * Whether the lowest tier of unread earns a badge.
  *
  * `false` is the server's own default (`show_event_badge`), and it is what makes
