@@ -1214,6 +1214,22 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     with the two answers per device. *Left*: the same two answers **on the alarm row
     itself** — that button lives inside the note renderer, not in this pane (§7).
 
+125. **The dev server's absence was announced where nobody was looking.** A build without
+    the `custom-protocol` feature takes the webview's URL from `build.devUrl`, so the debug
+    binary with no `npm --prefix ui run dev` behind it can only show WebKit's own page —
+    «Could not connect to localhost: Connection refused» — which names neither the process
+    that is missing nor the way to start it. The check existed and printed the sentence to
+    **stderr**, which is not where a reader who launched the app from a launcher looks: the
+    report of this bug was that page, verbatim. `dev_server_check` now also serves the same
+    sentence as a page, on a port the system picks (`127.0.0.1:0` — never the dev port,
+    which must stay free for the server the reader is about to start) and points the main
+    window at it; the page quotes `dev_server_hint`'s words rather than retyping them, links
+    back to `devUrl` as «riprova», and uses the webview's system colours because it is drawn
+    before any `tokens.css` exists. Test: `the_page_says_the_same_thing_as_the_hint`, which
+    also refuses a raw colour in the placeholder. *Proven on this box*: with 5173 empty the
+    binary logged the sentence and listened on a random loopback port that answered the page
+    on every path; with Vite up it logged nothing and the window loaded `localhost:5173`.
+
 ## 6. What the tests protect
 
 | file | protects |

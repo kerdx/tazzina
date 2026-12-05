@@ -1794,7 +1794,8 @@ pub fn run() {
             // listening there the window can only show WebKit's own "connection
             // refused", which names neither the missing process nor the cure.
             if tauri::is_dev() {
-                dev_server_check(app.config().build.dev_url.as_ref());
+                let dev_url = app.config().build.dev_url.clone();
+                dev_server_check(app.handle(), dev_url.as_ref());
             }
             // The tray is the difference between a window and an app: closing it
             // hides it, and the icon is the way back.
@@ -1954,17 +1955,46 @@ fn silence_black_window() {
     }
 }
 
-/// Say it out loud when the dev server the window loads is not there.
+/// Say it out loud, and on the page, when the dev server the window loads is not there.
 ///
 /// Tauri's rule, not this app's: a build without the `custom-protocol` feature —
 /// every `cargo build`/`cargo run` here, release included — takes the webview's
 /// URL from `devUrl`, and the assets embedded in the binary are never served. So
 /// `cargo run` alone opens a window that can only show WebKit's "connection
 /// refused", with no hint that a second process is what it wanted.
-fn dev_server_check(dev_url: Option<&Url>) {
+///
+/// The sentence went to stderr alone until a reader reported exactly that page:
+/// whoever starts the app from a launcher never sees a terminal. So it is served
+/// as a page too, from a port the system picks — never the dev port, which has to
+/// stay free for the server the reader is about to start — and the window is
+/// pointed at it.
+fn dev_server_check(app: &tauri::AppHandle, dev_url: Option<&Url>) {
     let Some(url) = dev_url else { return };
-    if !dev_server_answers(url) {
-        eprintln!("{}", dev_server_hint(url));
+    if dev_server_answers(url) {
+        return;
+    }
+    eprintln!("{}", dev_server_hint(url));
+    let Some(window) = app.get_webview_window("main") else { return };
+    let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", 0)) else { return };
+    let Ok(address) = listener.local_addr() else { return };
+    let page = dev_server_page(url);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            // The request line is all this needs: one page, for every path. A
+            // request it cannot read is a request to close.
+            let mut head = [0u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut head);
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+                 Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                page.len()
+            );
+            let _ = std::io::Write::write_all(&mut stream, answer.as_bytes());
+        }
+    });
+    if let Ok(placeholder) = Url::parse(&format!("http://{address}/")) {
+        let _ = window.navigate(placeholder);
     }
 }
 
@@ -1975,6 +2005,45 @@ fn dev_server_hint(url: &Url) -> String {
         "tazzina: niente in ascolto su {url} — la build di debug carica \
          l'interfaccia da lì, non dal binario: avvia `npm --prefix ui run dev`, \
          oppure `cargo tauri dev`, che lo avvia da sé"
+    )
+}
+
+/// The same sentence, as the one page a window with no dev server can read.
+///
+/// The words are `dev_server_hint`'s, quoted rather than retyped, so the terminal
+/// and the window cannot drift apart. The styling is the app's own shape in the
+/// webview's system colours — this page is drawn before any token file is loaded,
+/// and a placeholder that hardcodes a palette would be the one screen in the app
+/// that ignores the theme.
+fn dev_server_page(url: &Url) -> String {
+    let hint = dev_server_hint(url);
+    let retry = format!("{url}");
+    // The hint is one line of prose with two commands in backticks: the page keeps
+    // the prose and renders the commands as code, because a monospace run inside a
+    // sentence is what a terminal shows and a browser here should not lie about.
+    let body = hint
+        .split('`')
+        .enumerate()
+        .map(|(at, part)| if at % 2 == 1 { format!("<code>{part}</code>") } else { part.to_string() })
+        .collect::<String>();
+    format!(
+        "<!doctype html><html lang=\"it\"><meta charset=\"utf-8\">\
+         <title>tazzina</title>\
+         <style>\
+         :root {{ color-scheme: dark; }}\
+         html, body {{ margin: 0; height: 100%; }}\
+         body {{ display: grid; place-content: center; gap: 1.1rem; padding: 2rem;\
+         font: 15px/1.6 system-ui, sans-serif; background: Canvas; color: CanvasText; }}\
+         p {{ margin: 0; max-width: 46rem; }}\
+         code {{ font-family: ui-monospace, monospace; padding: .15em .4em;\
+         border-radius: .3em; background: color-mix(in srgb, CanvasText 9%, Canvas); }}\
+         a {{ color: inherit; font-weight: 600; }}\
+         .dim {{ opacity: .72; font-size: .92em; }}\
+         </style>\
+         <p>{body}</p>\
+         <p class=\"dim\">Avviato il server, questa finestra lo carica: premi \
+         <a href=\"{retry}\">riprova</a> oppure ricarica con Ctrl+R.</p>\
+         </html>"
     )
 }
 
@@ -1997,7 +2066,7 @@ fn dev_server_answers(url: &Url) -> bool {
 
 #[cfg(test)]
 mod dev_server_tests {
-    use super::{dev_server_answers, dev_server_hint};
+    use super::{dev_server_answers, dev_server_hint, dev_server_page};
     use url::Url;
 
     /// The sentence is the whole point of the check: it has to name the address
@@ -2009,6 +2078,24 @@ mod dev_server_tests {
         assert!(hint.contains("http://localhost:5173/"), "{hint}");
         assert!(hint.contains("npm --prefix ui run dev"), "{hint}");
         assert!(hint.contains("cargo tauri dev"), "{hint}");
+    }
+
+    /// The page a reader sees when they started the app from a launcher: the same
+    /// sentence the terminal gets, the commands as code, and a way back in.
+    #[test]
+    fn the_page_says_the_same_thing_as_the_hint() {
+        let url = Url::parse("http://localhost:5173").unwrap();
+        let page = dev_server_page(&url);
+        assert!(page.contains("niente in ascolto su http://localhost:5173/"), "{page}");
+        assert!(page.contains("<code>npm --prefix ui run dev</code>"), "{page}");
+        assert!(page.contains("<code>cargo tauri dev</code>"), "{page}");
+        assert!(
+            page.contains("href=\"http://localhost:5173/\""),
+            "the way back in is the address itself: {page}"
+        );
+        // No colour is hardcoded: the page is drawn before `tokens.css` exists, and
+        // the one screen that ignores the theme would be this one.
+        assert!(!page.contains('#'), "a raw colour in the placeholder: {page}");
     }
 
     /// A closed port is the case that produced this check; a port nothing can
