@@ -38,7 +38,7 @@ import { fileToB64 } from './upload';
 import { emptyWatch, foldWatch, isWatched } from './watch';
 import type { WatchState } from './watch';
 import { NO_OFFERS } from './dcc';
-import { avatarKey, dataUrlOf } from './avatars';
+import { avatarKey, dataUrlOf, pruneAvatars } from './avatars';
 import { applyDisplayPrefs, DEFAULT_DISPLAY_PREFS, setLivePrefs } from './displayPrefs';
 import { applyServerTheme, variablesOf } from './serverTheme';
 import type { DisplayPrefs } from './displayPrefs';
@@ -1531,6 +1531,30 @@ export function App() {
     () => drawableRows(withoutSealedTwins(room.messages, local), local),
     [room.messages, local],
   );
+
+  // The pictures follow the rows. A whois card is the only row that draws one, so
+  // the cache is pruned on the routes the drawn rows still name — the same
+  // ceiling the rows have, and the reason a session that pages through a hundred
+  // nicks no longer keeps a hundred base64 strings for rows it dropped.
+  //
+  // A route the prune let go is also forgotten by `avatarAsked`: the row may come
+  // back with `?before=`, and a picture that never asks twice would leave the card
+  // with a monogram for the rest of the session.
+  useEffect(() => {
+    const keep: (string | null)[] = [];
+    for (const row of threadRows) {
+      const route = row.event?.meta?.avatar_url;
+      keep.push(typeof route === 'string' ? route : null);
+    }
+    setPeerAvatars((current) => {
+      const pruned = pruneAvatars(current, keep);
+      if (pruned === current) return current;
+      for (const route of Object.keys(current)) {
+        if (pruned[route] === undefined) avatarAsked.current.delete(route);
+      }
+      return pruned;
+    });
+  }, [threadRows]);
 
   const say = useCallback(
     (window: GrappaWindow, body: string) => {

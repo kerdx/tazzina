@@ -26,3 +26,34 @@ export function avatarKey(route: string | null | undefined): string | null {
   const trimmed = route.trim();
   return trimmed === '' ? null : trimmed;
 }
+
+/**
+ * The cache, cut down to the routes a row still names.
+ *
+ * A whois card is the only thing that draws one of these, and the rows are
+ * already capped — the ceiling lives in Rust (`crates/tazzina-core/src/thread.rs`)
+ * and names what it let go. The pictures were not capped by anything: a session
+ * that reads a few hundred nicks held every one of them as a base64 string, for
+ * rows the thread had dropped long before.
+ *
+ * Kept on the rows that survived and not on a size, so the picture a card still
+ * needs is never the one that goes. The same record comes back when nothing has
+ * to go, which is what lets a caller run this on every commit.
+ */
+export function pruneAvatars(
+  current: Record<string, string>,
+  keep: Iterable<string | null | undefined>,
+): Record<string, string> {
+  const wanted = new Set<string>();
+  for (const route of keep) {
+    const key = avatarKey(route);
+    if (key !== null) wanted.add(key);
+  }
+  const routes = Object.keys(current);
+  if (routes.every((route) => wanted.has(route))) return current;
+  const kept: Record<string, string> = {};
+  for (const route of routes) {
+    if (wanted.has(route)) kept[route] = current[route];
+  }
+  return kept;
+}

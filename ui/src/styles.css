@@ -378,9 +378,13 @@ kbd {
   box-shadow: inset 0 0 0 1px var(--text-secondary);
 }
 
+/* Three beats and then the colour holds. A network behind a backoff that has
+ * already reached 15 s can sit in `connecting` for hours, and an `infinite`
+ * animation repaints the dot for exactly as long as it is drawn. The colour is
+ * what says «connecting»; the pulse was only saying it louder. */
 .net-dot.net-connecting {
   background: var(--warning);
-  animation: net-pulse 1.1s ease-in-out infinite;
+  animation: net-pulse 1.1s ease-in-out 3;
 }
 
 .net-dot.net-failed {
