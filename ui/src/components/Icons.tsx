@@ -262,6 +262,19 @@ export const SortIcon = (p: Props) => (
 );
 
 /** One column or tabs: a pane split in two, which is what the choice changes. */
+/**
+ * How a thread is drawn: a bubble, a line of log, a bubble with a tail.
+ *
+ * Three marks in a row, because the setting is three grammars of the same window —
+ * a glyph that drew one of them would be picking a side.
+ */
+export const ThreadIcon = (p: Props) => (
+  <Frame {...p}>
+    <rect x="3.5" y="4.5" width="10" height="5" rx="2.5" />
+    <path d="M16.5 12h4M3.5 12h10M3.5 19.5h13" />
+  </Frame>
+);
+
 export const LayoutIcon = (p: Props) => (
   <Frame {...p}>
     <rect x="4" y="5" width="16" height="14" rx="2.2" />

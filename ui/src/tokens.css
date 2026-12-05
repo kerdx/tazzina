@@ -99,6 +99,9 @@
   --media-scrim: rgba(6, 10, 16, 0.42);
   --media-scrim-strong: rgba(6, 10, 16, 0.72);
   --steam: rgba(255, 255, 255, 0.2);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #3a6089 0%, #17212b 34%, #0e1621 100%);
 }
 
 [data-theme='light'] {
@@ -171,6 +174,9 @@
   --media-scrim-strong: rgba(6, 10, 16, 0.72);
   /* White steam is invisible on paper: the cup breathes in graphite instead. */
   --steam: rgba(46, 58, 72, 0.22);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #6faeec 0%, #ffffff 34%, #dfe6ec 100%);
 }
 
 /* irssi, dark. A terminal: no shadows, no radii, no gradients. The accent is
@@ -178,7 +184,6 @@
  * palette's, and `--bubble-in` is deliberately transparent — in this skin the
  * bubble is not painted at all (see theme.css), it is only a line of log. */
 [data-theme='irssi-dark'] {
-  --font-ui: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Code', monospace;
 
   color-scheme: dark;
 
@@ -241,13 +246,15 @@
   --media-scrim: rgba(0, 0, 0, 0.55);
   --media-scrim-strong: rgba(0, 0, 0, 0.8);
   --steam: rgba(255, 255, 255, 0.18);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #568697 0%, #161616 34%, #0b0b0b 100%);
 }
 
 /* irssi, light: a white terminal, which is what a terminal is on paper. The
  * accent darkens to keep AA contrast on white — and the nick colours, which come
  * from the avatar palette inline in JSX, are darkened by a filter in theme.css. */
 [data-theme='irssi-light'] {
-  --font-ui: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Code', monospace;
 
   color-scheme: light;
 
@@ -309,6 +316,9 @@
   --media-scrim: rgba(0, 0, 0, 0.55);
   --media-scrim-strong: rgba(0, 0, 0, 0.8);
   --steam: rgba(40, 52, 66, 0.2);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #6da1c1 0%, #f1f1ee 34%, #ffffff 100%);
 }
 
 /* macOS, dark. Apple's system colours, and surfaces written as translucent
@@ -316,8 +326,6 @@
  * `backdrop-filter` do the vibrancy, which is the only way glass reads as glass
  * without a real compositor behind the window. */
 [data-theme='macos-dark'] {
-  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Inter',
-    ui-sans-serif, system-ui, sans-serif;
 
   color-scheme: dark;
 
@@ -397,8 +405,6 @@
 }
 
 [data-theme='macos-light'] {
-  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Inter',
-    ui-sans-serif, system-ui, sans-serif;
 
   color-scheme: light;
 
@@ -472,6 +478,842 @@
   --media-scrim: rgba(0, 0, 0, 0.5);
   --media-scrim-strong: rgba(0, 0, 0, 0.76);
   --steam: rgba(40, 52, 66, 0.2);
+}
+
+/* ---------------------------------------------------- il catalogo di cicchetto
+ *
+ * The twelve palettes below are grappa's own curated gallery (`cicchetto`'s
+ * `Grappa.Themes.Builtins`, read at `vjt/grappa-irc` `main` on 2026-12-06), and they
+ * arrive here the same way a server theme does: eleven measured colours — `bg`,
+ * `bg_alt`, `fg`, `accent`, `muted`, `border`, `mention`, `mode_op`, `mode_halfop`,
+ * `mode_voiced`, `mode_plain` — plus sixteen nick inks that a *local* palette does
+ * not use (nick colour still comes from the server theme or the eight measured pairs,
+ * see `Avatar.tsx`).
+ *
+ * The eleven are the reference's; the roles around them are derived, because this
+ * shell needs forty and the wire's vocabulary is eleven: surfaces move a few per cent
+ * towards the ink, and every ink is pushed until it clears the floor this project
+ * measured — 4.5:1 for text on `--canvas`, `--surface`, `--popover` and
+ * `--surface-raised`, 3:1 for a focus ring. That push is why a few values here are not
+ * the hex the palette names: Solarized's `fg` (`#839496`, 3.9:1 on `#073642`) is
+ * lifted, the same way `--text-secondary` is in the hand-written pairs. No palette in
+ * this file ships a role below the floor; `tokens.test.ts` is what holds that.
+ */
+
+[data-theme='solarized-dark'] {
+  color-scheme: dark;
+
+  --surface: #073642;
+  --surface-raised: #0d3b46;
+  --surface-sunken: #001e26;
+  --popover: #103d48;
+  --surface-hover: rgba(131, 148, 150, 0.05);
+  --surface-active: rgba(131, 148, 150, 0.08);
+
+  --canvas: #002b36;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(38, 139, 210, 0.14), transparent 70%);
+
+  --bubble-in: #073642;
+  --bubble-out: #1c73ab;
+
+  --text-primary: #96a4a6;
+  --text-secondary: #97a5a7;
+  --text-tertiary: #97a5a9;
+  --text-on-accent: #ffffff;
+  --text-on-outgoing: #ffffff;
+  --own-link: #d4e8f6;
+  --own-meta: rgba(255, 255, 255, 0.72);
+  --own-quote-author: #d4e8f6;
+  --own-quote-text: rgba(255, 255, 255, 0.78);
+
+  --accent: #268bd2;
+  --accent-hover: #227dbd;
+  --accent-ink: #5ca8dd;
+  --accent-fill: #217ab9;
+  --accent-fill-hover: #1e70aa;
+  --accent-soft: rgba(38, 139, 210, 0.16);
+  --accent-line: rgba(38, 139, 210, 0.42);
+  --focus: #268bd2;
+
+  --danger: #e04644;
+  --danger-ink: #e87a78;
+  --danger-soft: rgba(220, 50, 47, 0.13);
+  --success: #859900;
+  --warning: #b58900;
+
+  --divider: #094f5c;
+  --divider-strong: #28606a;
+  --quote-bar: #268bd2;
+  --scrollbar: rgba(131, 148, 150, 0.14);
+  --scrollbar-hover: rgba(131, 148, 150, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(131, 148, 150, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(131, 148, 150, 0.04),
+    rgba(131, 148, 150, 0.09),
+    rgba(131, 148, 150, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(131, 148, 150, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #19699b 0%, #073642 34%, #002b36 100%);
+}
+
+[data-theme='solarized-light'] {
+  color-scheme: light;
+
+  --surface: #eee8d5;
+  --surface-raised: #e7e3d1;
+  --surface-sunken: #f5f0de;
+  --popover: #e4e0cf;
+  --surface-hover: rgba(101, 123, 131, 0.05);
+  --surface-active: rgba(101, 123, 131, 0.08);
+
+  --canvas: #fdf6e3;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(38, 139, 210, 0.14), transparent 70%);
+
+  --bubble-in: #eee8d5;
+  --bubble-out: #9cc6db;
+
+  --text-primary: #516269;
+  --text-secondary: #58666a;
+  --text-tertiary: #586568;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #081c2a;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #081c2a;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #268bd2;
+  --accent-hover: #227dbd;
+  --accent-ink: #1c689e;
+  --accent-fill: #2484c8;
+  --accent-fill-hover: #2179b8;
+  --accent-soft: rgba(38, 139, 210, 0.16);
+  --accent-line: rgba(38, 139, 210, 0.42);
+  --focus: #2484c8;
+
+  --danger: #dc322f;
+  --danger-ink: #bb2a28;
+  --danger-soft: rgba(220, 50, 47, 0.13);
+  --success: #788a00;
+  --warning: #a37b00;
+
+  --divider: #ddd6c1;
+  --divider-strong: #bfbfb2;
+  --quote-bar: #268bd2;
+  --scrollbar: rgba(101, 123, 131, 0.14);
+  --scrollbar-hover: rgba(101, 123, 131, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.16);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.22);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --avatar-ring: rgba(101, 123, 131, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(101, 123, 131, 0.04),
+    rgba(101, 123, 131, 0.09),
+    rgba(101, 123, 131, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(101, 123, 131, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #71b0d8 0%, #eee8d5 34%, #fdf6e3 100%);
+}
+
+[data-theme='gruvbox-dark'] {
+  color-scheme: dark;
+
+  --surface: #3c3836;
+  --surface-raised: #45403c;
+  --surface-sunken: #1c1c1c;
+  --popover: #48433f;
+  --surface-hover: rgba(235, 219, 178, 0.05);
+  --surface-active: rgba(235, 219, 178, 0.08);
+
+  --canvas: #282828;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(131, 165, 152, 0.14), transparent 70%);
+
+  --bubble-in: #3c3836;
+  --bubble-out: #6c867c;
+
+  --text-primary: #ebdbb2;
+  --text-secondary: #ccbc9c;
+  --text-tertiary: #bdaf96;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #1a211e;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #1a211e;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #83a598;
+  --accent-hover: #769489;
+  --accent-ink: #9cb7ad;
+  --accent-fill: #739186;
+  --accent-fill-hover: #6a857b;
+  --accent-soft: rgba(131, 165, 152, 0.16);
+  --accent-line: rgba(131, 165, 152, 0.42);
+  --focus: #83a598;
+
+  --danger: #fb4934;
+  --danger-ink: #fc8071;
+  --danger-soft: rgba(251, 73, 52, 0.13);
+  --success: #b8bb26;
+  --warning: #fabd2f;
+
+  --divider: #504945;
+  --divider-strong: #776e60;
+  --quote-bar: #83a598;
+  --scrollbar: rgba(235, 219, 178, 0.14);
+  --scrollbar-hover: rgba(235, 219, 178, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(235, 219, 178, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(235, 219, 178, 0.04),
+    rgba(235, 219, 178, 0.09),
+    rgba(235, 219, 178, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(235, 219, 178, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #637971 0%, #3c3836 34%, #282828 100%);
+}
+
+[data-theme='gruvbox-light'] {
+  color-scheme: light;
+
+  --surface: #ebdbb2;
+  --surface-raised: #e2d3ac;
+  --surface-sunken: #f1e8c0;
+  --popover: #dfd0a9;
+  --surface-hover: rgba(60, 56, 54, 0.05);
+  --surface-active: rgba(60, 56, 54, 0.08);
+
+  --canvas: #fbf1c7;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(7, 102, 120, 0.14), transparent 70%);
+
+  --bubble-in: #ebdbb2;
+  --bubble-out: #8db2a3;
+
+  --text-primary: #3c3836;
+  --text-secondary: #5a524c;
+  --text-tertiary: #60574f;
+  --text-on-accent: #ffffff;
+  --text-on-outgoing: #000000;
+  --own-link: #011418;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #011418;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #076678;
+  --accent-hover: #065c6c;
+  --accent-ink: #076172;
+  --accent-fill: #076172;
+  --accent-fill-hover: #065969;
+  --accent-soft: rgba(7, 102, 120, 0.16);
+  --accent-line: rgba(7, 102, 120, 0.42);
+  --focus: #076678;
+
+  --danger: #9d0006;
+  --danger-ink: #9d0006;
+  --danger-soft: rgba(157, 0, 6, 0.13);
+  --success: #79740e;
+  --warning: #ac7013;
+
+  --divider: #d5c4a1;
+  --divider-strong: #afa186;
+  --quote-bar: #076678;
+  --scrollbar: rgba(60, 56, 54, 0.14);
+  --scrollbar-hover: rgba(60, 56, 54, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.16);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.22);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --avatar-ring: rgba(60, 56, 54, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(60, 56, 54, 0.04),
+    rgba(60, 56, 54, 0.09),
+    rgba(60, 56, 54, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(60, 56, 54, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #5c9794 0%, #ebdbb2 34%, #fbf1c7 100%);
+}
+
+[data-theme='sux'] {
+  color-scheme: dark;
+
+  --surface: #0e0e0e;
+  --surface-raised: #191919;
+  --surface-sunken: #000000;
+  --popover: #1d1d1d;
+  --surface-hover: rgba(229, 229, 229, 0.05);
+  --surface-active: rgba(229, 229, 229, 0.08);
+
+  --canvas: #000000;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(0, 215, 95, 0.14), transparent 70%);
+
+  --bubble-in: #0e0e0e;
+  --bubble-out: #00a147;
+
+  --text-primary: #e5e5e5;
+  --text-secondary: #bebebe;
+  --text-tertiary: #a8a8a8;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #002b13;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #002b13;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #00d75f;
+  --accent-hover: #00c256;
+  --accent-ink: #00d75f;
+  --accent-fill: #00bd54;
+  --accent-fill-hover: #00ae4d;
+  --accent-soft: rgba(0, 215, 95, 0.16);
+  --accent-line: rgba(0, 215, 95, 0.42);
+  --focus: #00d75f;
+
+  --danger: #ff5f5f;
+  --danger-ink: #ff5f5f;
+  --danger-soft: rgba(255, 95, 95, 0.13);
+  --success: #5fd75f;
+  --warning: #d7af5f;
+
+  --divider: #1c1c1c;
+  --divider-strong: #4e4e4e;
+  --quote-bar: #00d75f;
+  --scrollbar: rgba(229, 229, 229, 0.14);
+  --scrollbar-hover: rgba(229, 229, 229, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(229, 229, 229, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(229, 229, 229, 0.04),
+    rgba(229, 229, 229, 0.09),
+    rgba(229, 229, 229, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(229, 229, 229, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #008c3e 0%, #0e0e0e 34%, #000000 100%);
+}
+
+[data-theme='mirc-light'] {
+  color-scheme: light;
+
+  --surface: #f5f5f5;
+  --surface-raised: #e9e9e9;
+  --surface-sunken: #f2f2f2;
+  --popover: #e4e4e4;
+  --surface-hover: rgba(0, 0, 0, 0.05);
+  --surface-active: rgba(0, 0, 0, 0.08);
+
+  --canvas: #ffffff;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(0, 0, 127, 0.14), transparent 70%);
+
+  --bubble-in: #f5f5f5;
+  --bubble-out: #8c8cc5;
+
+  --text-primary: #000000;
+  --text-secondary: #2c2c2c;
+  --text-tertiary: #464646;
+  --text-on-accent: #ffffff;
+  --text-on-outgoing: #000000;
+  --own-link: #000019;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #000019;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #00007f;
+  --accent-hover: #000072;
+  --accent-ink: #00007f;
+  --accent-fill: #000079;
+  --accent-fill-hover: #00006f;
+  --accent-soft: rgba(0, 0, 127, 0.16);
+  --accent-line: rgba(0, 0, 127, 0.42);
+  --focus: #00007f;
+
+  --danger: #7f0000;
+  --danger-ink: #7f0000;
+  --danger-soft: rgba(127, 0, 0, 0.13);
+  --success: #007f00;
+  --warning: #7f5f00;
+
+  --divider: #c0c0c0;
+  --divider-strong: #909090;
+  --quote-bar: #00007f;
+  --scrollbar: rgba(0, 0, 0, 0.14);
+  --scrollbar-hover: rgba(0, 0, 0, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.1);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.16);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.22);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --avatar-ring: rgba(0, 0, 0, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.04),
+    rgba(0, 0, 0, 0.09),
+    rgba(0, 0, 0, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(0, 0, 0, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #5959ac 0%, #f5f5f5 34%, #ffffff 100%);
+}
+
+[data-theme='nord'] {
+  color-scheme: dark;
+
+  --surface: #3b4252;
+  --surface-raised: #434a5a;
+  --surface-sunken: #20242d;
+  --popover: #464d5d;
+  --surface-hover: rgba(216, 222, 233, 0.05);
+  --surface-active: rgba(216, 222, 233, 0.08);
+
+  --canvas: #2e3440;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(136, 192, 208, 0.14), transparent 70%);
+
+  --bubble-in: #3b4252;
+  --bubble-out: #729dac;
+
+  --text-primary: #d8dee9;
+  --text-secondary: #b6becd;
+  --text-tertiary: #bbc1ce;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #1b262a;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #1b262a;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #88c0d0;
+  --accent-hover: #7aadbb;
+  --accent-ink: #94c6d5;
+  --accent-fill: #78a9b7;
+  --accent-fill-hover: #6e9ba8;
+  --accent-soft: rgba(136, 192, 208, 0.16);
+  --accent-line: rgba(136, 192, 208, 0.42);
+  --focus: #88c0d0;
+
+  --danger: #c97980;
+  --danger-ink: #d9a0a6;
+  --danger-soft: rgba(191, 97, 106, 0.13);
+  --success: #a3be8c;
+  --warning: #ebcb8b;
+
+  --divider: #434c5e;
+  --divider-strong: #687081;
+  --quote-bar: #88c0d0;
+  --scrollbar: rgba(216, 222, 233, 0.14);
+  --scrollbar-hover: rgba(216, 222, 233, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(216, 222, 233, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(216, 222, 233, 0.04),
+    rgba(216, 222, 233, 0.09),
+    rgba(216, 222, 233, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(216, 222, 233, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #688f9e 0%, #3b4252 34%, #2e3440 100%);
+}
+
+[data-theme='dracula'] {
+  color-scheme: dark;
+
+  --surface: #343746;
+  --surface-raised: #3e414f;
+  --surface-sunken: #1c1d26;
+  --popover: #424552;
+  --surface-hover: rgba(248, 248, 242, 0.05);
+  --surface-active: rgba(248, 248, 242, 0.08);
+
+  --canvas: #282a36;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(189, 147, 249, 0.14), transparent 70%);
+
+  --bubble-in: #343746;
+  --bubble-out: #9879c8;
+
+  --text-primary: #f8f8f2;
+  --text-secondary: #c4c9d7;
+  --text-tertiary: #aab2ca;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #261d32;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #261d32;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #bd93f9;
+  --accent-hover: #aa84e0;
+  --accent-ink: #c7a3fa;
+  --accent-fill: #a681db;
+  --accent-fill-hover: #9977c9;
+  --accent-soft: rgba(189, 147, 249, 0.16);
+  --accent-line: rgba(189, 147, 249, 0.42);
+  --focus: #bd93f9;
+
+  --danger: #ff5555;
+  --danger-ink: #ff7777;
+  --danger-soft: rgba(255, 85, 85, 0.13);
+  --success: #50fa7b;
+  --warning: #f1fa8c;
+
+  --divider: #44475a;
+  --divider-strong: #717380;
+  --quote-bar: #bd93f9;
+  --scrollbar: rgba(248, 248, 242, 0.14);
+  --scrollbar-hover: rgba(248, 248, 242, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(248, 248, 242, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(248, 248, 242, 0.04),
+    rgba(248, 248, 242, 0.09),
+    rgba(248, 248, 242, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(248, 248, 242, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #896eb5 0%, #343746 34%, #282a36 100%);
+}
+
+[data-theme='monokai'] {
+  color-scheme: dark;
+
+  --surface: #3e3d32;
+  --surface-raised: #47463c;
+  --surface-sunken: #1b1c18;
+  --popover: #4b4a3f;
+  --surface-hover: rgba(248, 248, 242, 0.05);
+  --surface-active: rgba(248, 248, 242, 0.08);
+
+  --canvas: #272822;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(102, 217, 239, 0.14), transparent 70%);
+
+  --bubble-in: #3e3d32;
+  --bubble-out: #56adbc;
+
+  --text-primary: #f8f8f2;
+  --text-secondary: #cac9be;
+  --text-tertiary: #bcbaaf;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #142b30;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #142b30;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #66d9ef;
+  --accent-hover: #5cc3d7;
+  --accent-ink: #66d9ef;
+  --accent-fill: #5abfd2;
+  --accent-fill-hover: #53b0c1;
+  --accent-soft: rgba(102, 217, 239, 0.16);
+  --accent-line: rgba(102, 217, 239, 0.42);
+  --focus: #66d9ef;
+
+  --danger: #fa3c80;
+  --danger-ink: #fc88b1;
+  --danger-soft: rgba(249, 38, 114, 0.13);
+  --success: #a6e22e;
+  --warning: #e6db74;
+
+  --divider: #49483e;
+  --divider-strong: #75746b;
+  --quote-bar: #66d9ef;
+  --scrollbar: rgba(248, 248, 242, 0.14);
+  --scrollbar-hover: rgba(248, 248, 242, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(248, 248, 242, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(248, 248, 242, 0.04),
+    rgba(248, 248, 242, 0.09),
+    rgba(248, 248, 242, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(248, 248, 242, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #509ba7 0%, #3e3d32 34%, #272822 100%);
+}
+
+[data-theme='tokyo-night'] {
+  color-scheme: dark;
+
+  --surface: #24283b;
+  --surface-raised: #2c3044;
+  --surface-sunken: #12131b;
+  --popover: #2f3348;
+  --surface-hover: rgba(192, 202, 245, 0.05);
+  --surface-active: rgba(192, 202, 245, 0.08);
+
+  --canvas: #1a1b26;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(122, 162, 247, 0.14), transparent 70%);
+
+  --bubble-in: #24283b;
+  --bubble-out: #6280c3;
+
+  --text-primary: #c0caf5;
+  --text-secondary: #9ba5cf;
+  --text-tertiary: #929ac1;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #182031;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #182031;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #7aa2f7;
+  --accent-hover: #6e92de;
+  --accent-ink: #7aa2f7;
+  --accent-fill: #6b8fd9;
+  --accent-fill-hover: #6284c8;
+  --accent-soft: rgba(122, 162, 247, 0.16);
+  --accent-line: rgba(122, 162, 247, 0.42);
+  --focus: #7aa2f7;
+
+  --danger: #f7768e;
+  --danger-ink: #f7768e;
+  --danger-soft: rgba(247, 118, 142, 0.13);
+  --success: #9ece6a;
+  --warning: #e0af68;
+
+  --divider: #292e42;
+  --divider-strong: #4f556f;
+  --quote-bar: #7aa2f7;
+  --scrollbar: rgba(192, 202, 245, 0.14);
+  --scrollbar-hover: rgba(192, 202, 245, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(192, 202, 245, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(192, 202, 245, 0.04),
+    rgba(192, 202, 245, 0.09),
+    rgba(192, 202, 245, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(192, 202, 245, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #5873ae 0%, #24283b 34%, #1a1b26 100%);
+}
+
+[data-theme='catppuccin-mocha'] {
+  color-scheme: dark;
+
+  --surface: #313244;
+  --surface-raised: #393a4d;
+  --surface-sunken: #151520;
+  --popover: #3c3d50;
+  --surface-hover: rgba(205, 214, 244, 0.05);
+  --surface-active: rgba(205, 214, 244, 0.08);
+
+  --canvas: #1e1e2e;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(137, 180, 250, 0.14), transparent 70%);
+
+  --bubble-in: #313244;
+  --bubble-out: #6e8ec7;
+
+  --text-primary: #cdd6f4;
+  --text-secondary: #abb2ce;
+  --text-tertiary: #a2a8bf;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #1b2432;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #1b2432;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #89b4fa;
+  --accent-hover: #7ba2e1;
+  --accent-ink: #89b4fa;
+  --accent-fill: #799edc;
+  --accent-fill-hover: #6f91ca;
+  --accent-soft: rgba(137, 180, 250, 0.16);
+  --accent-line: rgba(137, 180, 250, 0.42);
+  --focus: #89b4fa;
+
+  --danger: #f38ba8;
+  --danger-ink: #f38ba8;
+  --danger-soft: rgba(243, 139, 168, 0.13);
+  --success: #a6e3a1;
+  --warning: #f9e2af;
+
+  --divider: #45475a;
+  --divider-strong: #676b80;
+  --quote-bar: #89b4fa;
+  --scrollbar: rgba(205, 214, 244, 0.14);
+  --scrollbar-hover: rgba(205, 214, 244, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(205, 214, 244, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(205, 214, 244, 0.04),
+    rgba(205, 214, 244, 0.09),
+    rgba(205, 214, 244, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(205, 214, 244, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #6480b3 0%, #313244 34%, #1e1e2e 100%);
+}
+
+[data-theme='one-dark'] {
+  color-scheme: dark;
+
+  --surface: #21252b;
+  --surface-raised: #282c32;
+  --surface-sunken: #1c1f24;
+  --popover: #2b2f35;
+  --surface-hover: rgba(171, 178, 191, 0.05);
+  --surface-active: rgba(171, 178, 191, 0.08);
+
+  --canvas: #282c34;
+  --canvas-glow: radial-gradient(900px 420px at 72% -12%, rgba(97, 175, 239, 0.14), transparent 70%);
+
+  --bubble-in: #21252b;
+  --bubble-out: #538ec0;
+
+  --text-primary: #abb2bf;
+  --text-secondary: #8f96a3;
+  --text-tertiary: #9399a4;
+  --text-on-accent: #000000;
+  --text-on-outgoing: #000000;
+  --own-link: #132330;
+  --own-meta: rgba(0, 0, 0, 0.72);
+  --own-quote-author: #132330;
+  --own-quote-text: rgba(0, 0, 0, 0.78);
+
+  --accent: #61afef;
+  --accent-hover: #579ed7;
+  --accent-ink: #61afef;
+  --accent-fill: #559ad2;
+  --accent-fill-hover: #4e8ec1;
+  --accent-soft: rgba(97, 175, 239, 0.16);
+  --accent-line: rgba(97, 175, 239, 0.42);
+  --focus: #61afef;
+
+  --danger: #e06c75;
+  --danger-ink: #e2737c;
+  --danger-soft: rgba(224, 108, 117, 0.13);
+  --success: #98c379;
+  --warning: #e5c07b;
+
+  --divider: #3b4048;
+  --divider-strong: #575c66;
+  --quote-bar: #61afef;
+  --scrollbar: rgba(171, 178, 191, 0.14);
+  --scrollbar-hover: rgba(171, 178, 191, 0.24);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --shadow-3: 0 26px 64px rgba(0, 0, 0, 0.5);
+  --bubble-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --avatar-ring: rgba(171, 178, 191, 0.09);
+  --skeleton: linear-gradient(
+    90deg,
+    rgba(171, 178, 191, 0.04),
+    rgba(171, 178, 191, 0.09),
+    rgba(171, 178, 191, 0.04)
+  );
+
+  --on-media: #ffffff;
+  --media-scrim: rgba(6, 10, 16, 0.42);
+  --media-scrim-strong: rgba(6, 10, 16, 0.72);
+  --steam: rgba(171, 178, 191, 0.20);
+  /* The wallpaper the macOS grammar paints behind the pans: every palette needs
+     one, because any palette can now be worn in any grammar. */
+  --desktop: radial-gradient(140% 112% at 6% -12%, #4d81ae 0%, #21252b 34%, #282c34 100%);
 }
 
 :root {

@@ -1230,6 +1230,37 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     binary logged the sentence and listened on a random loopback port that answered the page
     on every path; with Vite up it logged nothing and the window loaded `localhost:5173`.
 
+126. **A palette chose the grammar, so «Nord in the terminal» was unsayable.** `theme.ts` gave
+    every id a `skin` (`classic`/`macos`/`irssi`) and `applyTheme` wrote all three attributes,
+    so the grammar was welded to the colours: a reader who wanted a palette had to take the
+    grammar that shipped with it, and the picker's six entries were really six *pairs* of the
+    same two axes. The two are separate now and neither constrains the other: `Theme` names
+    the palette (`data-theme` + `data-scheme`), `display.style` names the grammar
+    (`data-skin`, written by `applyStyle`), and «Stile della chat» offers
+    `bubbles`/`irc`/`macos` beside the theme — `look` gained a fifth row and
+    `DISPLAY_FIELDS`/`withDisplayField` carry the field. `readDisplay` takes a
+    `fallbackStyle` and `App` passes `styleOfTheme(theme)`: a display stored before the split
+    has no `style`, and its palette is the only evidence of the look the reader had, so
+    `macos-*` still opens in Apple's grammar and `irssi-*` in the terminal — nobody's screen
+    changes under them on the upgrade. The list went from six palettes to **eighteen**: the
+    twelve of grappa's curated gallery (`Grappa.Themes.Builtins` at `vjt/grappa-irc` `main`,
+    read 2026-12-06) are in `tokens.css`, each carrying the reference's eleven measured colours
+    and roles derived around them — surfaces a few per cent towards the ink, every ink pushed
+    until it clears 4.5:1 on `--canvas`, `--surface`, `--popover` and `--surface-raised`.
+    Three things the split exposed, and paid for: `--desktop` (the wallpaper the macOS grammar
+    paints behind the pans) existed only in the `macos-*` pair, so any other palette worn in
+    that grammar painted nothing — all eighteen define it now; the text face lived in the
+    palettes (`irssi-*` mono, `macos-*` SF) and moved into the grammar blocks, where the
+    decision belongs; and the `irc` grammar set `--font-14`/`--font-13`/`--font-12` to fixed
+    sizes, which quietly ignored the reader's type scale — they are
+    `calc(… * var(--type-scale))` now. Tests: `theme.test.ts` (the palette writes two
+    attributes and no grammar, the axes move independently in both directions, the three
+    grammars and nothing else, `styleOfTheme`), `settings.test.ts` (the field, and an old store
+    read as the look it had), and the new `tokens.test.ts`, which reads `tokens.css` as text
+    and holds all eighteen blocks to the floors. `ui/vitest.config.ts` exists for that one
+    test: vitest stubs CSS to `''` by default, and a stub would have made the guard pass while
+    measuring nothing.
+
 ## 6. What the tests protect
 
 | file | protects |
@@ -1246,6 +1277,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `thread.rs` (`core`) | the scrollback ceiling: an id held twice is one row, a window is part of the key, nothing goes below the limit, the oldest of each window goes and is **named** back, and `/boot`'s page counts towards the total |
 | `roster.rs` (`doors`) | the order and the headings: heading, then rung, then nick without regard to case; the spans tile the list and the heading of an unknown sigil; the `NAMES` reading on the network's ladder; the twelve menu rows and which rank each admits; the umode switches; and **both spellings of a prefix** — a folded window's `mode` and a `/names` answer's or a `members` read's `modes` — ranked into the same column |
 | `live.test.ts` | the applier, before anything moves it: a raw frame draws nothing, a refused subscription lands in the window its topic named, the relay's counters are not read twice, the same id is never drawn twice, an optimistic line is settled **in place**, a batch keeps its order, and a frame that changed nothing hands back the same room (so React does not re-render) |
+| `tokens.test.ts` | the palette file itself: eighteen `[data-theme]` blocks that are exactly the ids the picker offers, each declaring the scheme the catalogue declares, each defining the same colour roles, every text ink ≥4.5:1 on every opaque ground it is printed on, the focus ring ≥3:1, and a `--canvas` that is never also its `--surface` |
 | `boot.test.ts` | `/boot` → windows + threads, system lines, mode letters, "don't invent counters", junk payloads |
 | `live.test.ts` | relayed frames → windows: `privmsg`/`action`/`join`/`part`/`quit`/`kick`/`nick`/`mode`/`topic`, ranks from `meta.member_modes`, a frame for a window nobody has open, the two lookup bundles, and `query_windows_list` — its numeric map key, the `target_nick` spelling, the network id kept on the window it draws, and no window invented for a network it cannot name |
 | `layout.test.ts` | column clamps, "the chat never goes below 420px", keyboard steps |

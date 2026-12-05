@@ -111,7 +111,7 @@ import type { SettingsPush } from './settingsPush';
 import type { Bundle, ServerFacts } from './serverFacts';
 import { closingLine, visibilityLine } from './presence';
 import { lusersTarget } from './lusersTarget';
-import { THEME_KEY, applyTheme, initialTheme, themeMeta } from './theme';
+import { THEME_KEY, applyStyle, applyTheme, initialTheme, styleOfTheme, themeMeta } from './theme';
 import type { Theme } from './theme';
 import type { GrappaWindow, Identity, Message, Room } from './types';
 
@@ -174,9 +174,14 @@ export function App() {
   );
   // The list's order and shape: read before the first paint, written on every
   // change, so a reload keeps what a reader chose.
-  const [display, setDisplay] = useState<Display>(() =>
-    readDisplay(storage.getItem(DISPLAY_KEY)),
-  );
+  const [display, setDisplay] = useState<Display>(() => {
+    // A display stored before the palette and the grammar were split has no `style`:
+    // the palette the reader chose is the only evidence of the look they had, so
+    // `macos-*` reads as Apple's grammar and `irssi-*` as the terminal — nobody's
+    // screen changes under them on the upgrade (`theme.ts::styleOfTheme`).
+    const palette = initialTheme({ stored: storage.getItem(THEME_KEY) });
+    return readDisplay(storage.getItem(DISPLAY_KEY), styleOfTheme(palette));
+  });
   // The language the app speaks. Read before the first paint, and written back
   // on every change, like the theme: the door must already be translated.
   const [locale, setLocaleState] = useState<Locale>(() =>
@@ -637,6 +642,12 @@ export function App() {
   useEffect(() => {
     applyScales(document.documentElement, display);
   }, [display.density, display.type]);
+
+  // The grammar is its own axis: `data-skin` comes from this state and never from
+  // the palette, so any of the eighteen palettes can be worn in any of the three.
+  useEffect(() => {
+    applyStyle(document.documentElement, display.style);
+  }, [display.style]);
 
   useEffect(() => {
     setLocale(locale);

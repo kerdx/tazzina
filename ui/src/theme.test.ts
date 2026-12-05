@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  STYLES,
   THEME_COPY,
   THEMES,
+  applyStyle,
   applyTheme,
   initialTheme,
+  isStyle,
   isTheme,
+  styleOfTheme,
   themeAttributes,
   themeMeta,
 } from './theme';
@@ -22,7 +26,7 @@ function stubRoot(): ThemeRoot & { attributes: Record<string, string> } {
   };
 }
 
-describe('the six themes', () => {
+describe('the eighteen palettes', () => {
   it('offers every id the stylesheets define, and no others', () => {
     expect(THEMES.map((theme) => theme.id)).toEqual([
       'dark',
@@ -31,6 +35,18 @@ describe('the six themes', () => {
       'irssi-light',
       'macos-dark',
       'macos-light',
+      'solarized-dark',
+      'solarized-light',
+      'gruvbox-dark',
+      'gruvbox-light',
+      'sux',
+      'mirc-light',
+      'nord',
+      'dracula',
+      'monokai',
+      'tokyo-night',
+      'catppuccin-mocha',
+      'one-dark',
     ]);
   });
 
@@ -41,21 +57,20 @@ describe('the six themes', () => {
     }
   });
 
-  it('never repeats a scheme/skin pair, so a skin is skin-deep not a rename', () => {
-    const pairs = THEMES.map((theme) => `${theme.scheme}/${theme.skin}`);
-    expect(new Set(pairs).size).toBe(THEMES.length);
+  it('never repeats an id, and names the scheme of each', () => {
+    expect(new Set(THEMES.map((theme) => theme.id)).size).toBe(THEMES.length);
+    // The palette names the light or the dark half of its own family, and that is
+    // the only thing it says: the grammar is `display.style` (`applyStyle`).
+    for (const theme of THEMES) {
+      expect(theme.scheme).toBe(theme.id.endsWith('-light') || theme.id === 'light' ? 'light' : 'dark');
+    }
   });
 
-  it('splits every theme into a scheme and a skin', () => {
-    expect(themeAttributes('dark')).toEqual({
-      'data-theme': 'dark',
-      'data-scheme': 'dark',
-      'data-skin': 'classic',
-    });
+  it('writes two attributes and no grammar', () => {
+    expect(themeAttributes('dark')).toEqual({ 'data-theme': 'dark', 'data-scheme': 'dark' });
     expect(themeAttributes('macos-light')).toEqual({
       'data-theme': 'macos-light',
       'data-scheme': 'light',
-      'data-skin': 'macos',
     });
   });
 
@@ -91,26 +106,53 @@ describe('initialTheme', () => {
   it('ignores a stored value from a future or renamed theme', () => {
     expect(initialTheme({ stored: 'solarized', prefersDark: false })).toBe('light');
   });
+
+  it('accepts the imported gallery by its own id', () => {
+    expect(initialTheme({ stored: 'catppuccin-mocha' })).toBe('catppuccin-mocha');
+    expect(initialTheme({ fromUrl: 'one-dark', stored: 'light' })).toBe('one-dark');
+  });
 });
 
-describe('applyTheme', () => {
-  it('writes all three attributes and the native colour scheme', () => {
+describe('applyTheme and applyStyle', () => {
+  it('writes the palette, the scheme and the native colour scheme', () => {
     const root = stubRoot();
     applyTheme(root, 'macos-light');
-    expect(root.attributes).toEqual({
-      'data-theme': 'macos-light',
-      'data-scheme': 'light',
-      'data-skin': 'macos',
-    });
+    expect(root.attributes).toEqual({ 'data-theme': 'macos-light', 'data-scheme': 'light' });
     expect(root.style.colorScheme).toBe('light');
   });
 
-  it('leaves no stale attribute behind when the skin changes back', () => {
+  it('lets a palette change and leave the grammar alone, in both directions', () => {
     const root = stubRoot();
-    applyTheme(root, 'macos-dark');
-    applyTheme(root, 'light');
-    expect(root.attributes['data-skin']).toBe('classic');
+    applyStyle(root, 'macos');
+    applyTheme(root, 'nord');
+    expect(root.attributes['data-skin']).toBe('macos');
+    expect(root.attributes['data-theme']).toBe('nord');
+    // The pair that used to be welded together: Apple's grammar on a palette that
+    // has nothing to do with Apple, and a terminal on it too.
+    applyStyle(root, 'irc');
+    expect(root.attributes['data-skin']).toBe('irc');
+    expect(root.style.colorScheme).toBe('dark');
+    applyTheme(root, 'mirc-light');
+    expect(root.attributes['data-skin']).toBe('irc');
     expect(root.style.colorScheme).toBe('light');
+  });
+
+  it('accepts the three grammars and nothing else', () => {
+    for (const style of STYLES) expect(isStyle(style)).toBe(true);
+    for (const junk of ['', 'Classic', 'irssi', 'mac', null, 3, undefined]) {
+      expect(isStyle(junk)).toBe(false);
+    }
+  });
+
+  it('reads an old palette as the grammar it used to buy', () => {
+    expect(styleOfTheme('macos-dark')).toBe('macos');
+    expect(styleOfTheme('macos-light')).toBe('macos');
+    expect(styleOfTheme('irssi-dark')).toBe('irc');
+    expect(styleOfTheme('irssi-light')).toBe('irc');
+    // A palette that never carried a grammar, including the imported ones.
+    expect(styleOfTheme('dark')).toBe('bubbles');
+    expect(styleOfTheme('nord')).toBe('bubbles');
+    expect(styleOfTheme('sux')).toBe('bubbles');
   });
 });
 

@@ -40,6 +40,7 @@ describe('readDisplay', () => {
       density: 'normal',
       type: 'normal',
       format: 'render',
+      style: 'bubbles',
       notify: true,
       startup: 'default',
     });
@@ -52,6 +53,7 @@ describe('readDisplay', () => {
       density: 'normal',
       type: 'normal',
       format: 'render',
+      style: 'bubbles',
       notify: false,
       startup: 'default',
     });
@@ -67,6 +69,20 @@ describe('readDisplay', () => {
   it('keeps the chosen opening server, and refuses one it does not know', () => {
     expect(readDisplay('{"startup":"last"}').startup).toBe('last');
     expect(readDisplay('{"startup":"primo"}').startup).toBe('default');
+  });
+
+  it('keeps the chosen grammar, and reads an old store as the look it had', () => {
+    expect(readDisplay('{"style":"irc"}').style).toBe('irc');
+    expect(readDisplay('{"style":"macos"}').style).toBe('macos');
+    // A token this build does not draw is not a choice.
+    expect(readDisplay('{"style":"bubble"}').style).toBe('bubbles');
+    // The upgrade path: a display written before the split has no `style`, and the
+    // palette is what the reader had. `App` passes `styleOfTheme(theme)`.
+    const old = '{"order":"activity","layout":"tabs","density":"normal"}';
+    expect(readDisplay(old, 'macos').style).toBe('macos');
+    expect(readDisplay(old, 'irc').style).toBe('irc');
+    // …and it is only a fallback: a stored style wins over it.
+    expect(readDisplay('{"style":"bubbles"}', 'macos').style).toBe('bubbles');
   });
 
   it('keeps the density and the text size, and refuses a step it does not offer', () => {
@@ -89,6 +105,7 @@ describe('readDisplay', () => {
       density: 'compact',
       type: 'xlarge',
       format: 'strip',
+      style: 'irc',
       notify: false,
       startup: 'last',
     } as const;

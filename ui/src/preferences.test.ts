@@ -28,17 +28,21 @@ describe('filterPreferences', () => {
   it('shows everything for an empty query, one section per group', () => {
     const sections = filterPreferences('', label);
     expect(sections.map((section) => section.group.id)).toEqual(GROUPS.map((group) => group.id));
-    // look 4, list 3, alerts 2, watch 2, ignore 2, servers 2, connection 7 —
-    // one group each, in order. Connection gained `credentials`: the second
-    // factor, the client tokens and the share link are about what the account is.
+    // look 5, list 3, alerts 2, watch 2, ignore 2, servers 2, connection 7 —
+    // one group each, in order. Look gained `style`: the grammar of a window is a
+    // look choice, and it is not the palette's to make. Connection gained
+    // `credentials`: the second factor, the client tokens and the share link are
+    // about what the account is.
     expect(sections.flatMap((section) => section.preferences)).toHaveLength(
-      4 + 3 + 2 + 2 + 2 + 2 + 7,
+      5 + 3 + 2 + 2 + 2 + 2 + 7,
     );
   });
 
   it('matches the words of a row, of its note and of its choices', () => {
+    // «macOS» is a palette and a grammar, and it is the one word that names both:
+    // the search must not hide one of the two rows it is looking for.
     const theme = filterPreferences('macOS', label).flatMap((section) => section.preferences);
-    expect(theme.map((preference) => preference.id)).toEqual(['theme']);
+    expect(theme.map((preference) => preference.id)).toEqual(['theme', 'style']);
     const notify = filterPreferences('menzioni', label).flatMap((section) => section.preferences);
     expect(notify.map((preference) => preference.id)).toEqual(['notify']);
   });

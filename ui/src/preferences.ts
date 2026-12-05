@@ -35,6 +35,7 @@ export type PreferenceId =
   | 'aliases'
   | 'prefs'
   | 'format'
+  | 'style'
   | 'credentials';
 export type PreferenceGroupId =
   | 'look'
@@ -51,6 +52,7 @@ export type PreferenceIcon =
   | 'globe'
   | 'sort'
   | 'layout'
+  | 'thread'
   | 'density'
   | 'text'
   | 'bell'
@@ -159,6 +161,21 @@ export const PREFERENCES: Preference[] = [
     choices: [
       { value: 'render', label: 'shell.format.render.label', hint: 'shell.format.render.hint' },
       { value: 'strip', label: 'shell.format.strip.label', hint: 'shell.format.strip.hint' },
+    ],
+  },
+  {
+    // The grammar of a window, beside the palette and not inside it: the two are
+    // independent (`theme.ts`), which is the whole reason this row exists.
+    id: 'style',
+    group: 'look',
+    kind: 'choice',
+    label: 'shell.pref.style',
+    note: 'shell.pref.style.note',
+    icon: 'thread',
+    choices: [
+      { value: 'bubbles', label: 'shell.style.bubbles.label', hint: 'shell.style.bubbles.hint' },
+      { value: 'irc', label: 'shell.style.irc.label', hint: 'shell.style.irc.hint' },
+      { value: 'macos', label: 'shell.style.macos.label', hint: 'shell.style.macos.hint' },
     ],
   },
   {
@@ -429,6 +446,7 @@ export type DisplayField =
   | 'density'
   | 'type'
   | 'format'
+  | 'style'
   | 'notify'
   | 'startup';
 
@@ -438,6 +456,7 @@ export const DISPLAY_FIELDS: readonly DisplayField[] = [
   'density',
   'type',
   'format',
+  'style',
   'notify',
   'startup',
 ];
@@ -450,6 +469,7 @@ export function displayValues(display: Display): Record<DisplayField, string | b
     density: display.density,
     type: display.type,
     format: display.format,
+    style: display.style,
     notify: display.notify,
     startup: display.startup,
   };
@@ -489,6 +509,8 @@ export function withDisplayField(
       return { ...display, type: value as Display['type'] };
     case 'format':
       return { ...display, format: value as Display['format'] };
+    case 'style':
+      return { ...display, style: value as Display['style'] };
     case 'startup':
       return { ...display, startup: value as Display['startup'] };
     default:

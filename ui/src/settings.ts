@@ -1,4 +1,5 @@
 import type { GrappaWindow } from './types';
+import { isStyle, type Style } from './theme';
 
 /**
  * How the conversation list is drawn.
@@ -44,6 +45,15 @@ export interface Display {
    */
   format: Format;
   /**
+   * The grammar a window is drawn in: bubbles, a terminal, or Apple's materials.
+   *
+   * It sits here, with the other look choices, and not beside the palette, because
+   * the two axes are independent (`theme.ts`): a reader picks Nord *and* the terminal,
+   * and neither choice may constrain the other. It is `display` and not a key of its
+   * own so that one write persists the whole look.
+   */
+  style: Style;
+  /**
    * Desktop notifications on a mention.
    *
    * On by default: the app already knows what a mention is, and a reader who
@@ -72,6 +82,9 @@ export const DEFAULT_DISPLAY: Display = {
   density: 'normal',
   type: 'normal',
   format: 'render',
+  // The look the app was drawn for: a settings screen that changes the shell on
+  // first launch is a settings screen nobody asked for.
+  style: 'bubbles',
   notify: true,
   startup: 'default',
 };
@@ -90,15 +103,17 @@ const FORMATS: Format[] = ['render', 'strip'];
  * value, a half-written object. An unknown order falls back on its own, so one
  * bad field does not throw away the other.
  */
-export function readDisplay(stored: string | null): Display {
-  if (!stored) return DEFAULT_DISPLAY;
+export function readDisplay(stored: string | null, fallbackStyle: Style = 'bubbles'): Display {
+  if (!stored) return { ...DEFAULT_DISPLAY, style: fallbackStyle };
   let parsed: unknown;
   try {
     parsed = JSON.parse(stored);
   } catch {
-    return DEFAULT_DISPLAY;
+    return { ...DEFAULT_DISPLAY, style: fallbackStyle };
   }
-  if (typeof parsed !== 'object' || parsed === null) return DEFAULT_DISPLAY;
+  if (typeof parsed !== 'object' || parsed === null) {
+    return { ...DEFAULT_DISPLAY, style: fallbackStyle };
+  }
   const record = parsed as Partial<Record<keyof Display, unknown>>;
   return {
     order: ORDERS.includes(record.order as Order) ? (record.order as Order) : DEFAULT_DISPLAY.order,
@@ -111,6 +126,11 @@ export function readDisplay(stored: string | null): Display {
     format: FORMATS.includes(record.format as Format)
       ? (record.format as Format)
       : DEFAULT_DISPLAY.format,
+    // A display stored before the two axes were split has no `style`, and its
+    // palette is the only evidence of the look the reader had: `fallbackStyle` is
+    // `styleOfTheme(theme)` at the call site, so nobody's screen changes under
+    // them on the upgrade.
+    style: isStyle(record.style) ? record.style : fallbackStyle,
     type: TYPE_SIZES.includes(record.type as TypeSize)
       ? (record.type as TypeSize)
       : DEFAULT_DISPLAY.type,

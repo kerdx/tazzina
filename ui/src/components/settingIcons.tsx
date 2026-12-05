@@ -13,6 +13,7 @@ import {
   SignalIcon,
   SortIcon,
   TextSizeIcon,
+  ThreadIcon,
 } from './Icons';
 import type { PreferenceIcon } from '../preferences';
 
@@ -29,6 +30,7 @@ export const SETTING_ICONS: Record<PreferenceIcon, Glyph> = {
   globe: GlobeIcon,
   sort: SortIcon,
   layout: LayoutIcon,
+  thread: ThreadIcon,
   density: DensityIcon,
   text: TextSizeIcon,
   bell: BellIcon,
