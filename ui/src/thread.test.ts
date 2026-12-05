@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   appendRow,
+  capLocal,
+  isOnlyCopy,
   drawableRows,
   dropRow,
   dropRows,
@@ -317,5 +319,80 @@ describe('the read cursor', () => {
 
   it('says nothing about a window with no server row', () => {
     expect(nextCursor(new Map(), 'azzurra/#tazzina', null)).toBe(null);
+  });
+});
+
+describe('the client\'s own rows, and their ceiling', () => {
+  const card = (id: string, windowId = 'azzurra/#tazzina'): Message => ({
+    id: `local-${id}`,
+    windowId,
+    author: '',
+    time: '13:25',
+    body: 'un biglietto',
+    kind: 'system',
+    event: { kind: 'whois', sender: 'vjt', meta: {} },
+  });
+  const refusal = (id: string, windowId = 'azzurra/#tazzina'): Message => ({
+    id: `local-${id}`,
+    windowId,
+    author: '',
+    time: '13:25',
+    body: 'rifiutato: not_cached',
+    kind: 'system',
+  });
+  const typed = (id: string, windowId = 'azzurra/#tazzina'): Message => ({
+    id: `local-${id}`,
+    windowId,
+    author: 'tazzina',
+    time: '13:25',
+    body: 'una riga che il server non ha ancora risposto',
+    own: true,
+    kind: 'message',
+  });
+  const decrypted = (id: string, windowId = 'azzurra/#tazzina'): Message => ({
+    id: `e2e-${id}`,
+    windowId,
+    author: 'vjt',
+    time: '13:25',
+    body: 'in chiaro',
+    kind: 'message',
+    event: { kind: 'e2e_plain', sender: 'vjt', meta: { msgid: id } },
+  });
+
+  it('drops the oldest cards and notes of a window past the ceiling', () => {
+    const rows = [card('a'), card('b'), refusal('c'), card('d')];
+    expect(capLocal(rows, 2).map((row) => row.id)).toEqual(['local-c', 'local-d']);
+  });
+
+  it('keeps the line typed but not answered, whatever the count', () => {
+    // A `202` carries no row: there is no server copy to bring it back.
+    const rows = [typed('a'), card('b'), card('c'), card('d')];
+    expect(capLocal(rows, 1).map((row) => row.id)).toEqual(['local-a', 'local-d']);
+  });
+
+  it('keeps a line decrypted here, because grappa holds the cipher', () => {
+    const rows = [decrypted('m1'), card('b'), card('c')];
+    expect(capLocal(rows, 0).map((row) => row.id)).toEqual(['e2e-m1']);
+  });
+
+  it('counts the ceiling per window', () => {
+    const rows = [card('a'), card('b', 'azzurra/#altro'), card('c'), card('d')];
+    expect(capLocal(rows, 2).map((row) => row.id)).toEqual([
+      'local-b',
+      'local-c',
+      'local-d',
+    ]);
+  });
+
+  it('hands back the same array when nothing has to go', () => {
+    const rows = [card('a'), card('b')];
+    expect(capLocal(rows, 2)).toBe(rows);
+  });
+
+  it('says which rows are the only copy of something', () => {
+    expect(isOnlyCopy(typed('a'))).toBe(true);
+    expect(isOnlyCopy(decrypted('m1'))).toBe(true);
+    expect(isOnlyCopy(card('b'))).toBe(false);
+    expect(isOnlyCopy(refusal('c'))).toBe(false);
   });
 });

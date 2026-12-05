@@ -361,3 +361,67 @@ export function appendRow(messages: Message[], row: Message | null): Message[] {
   );
   return seen ? messages : [...messages, row];
 }
+
+/**
+ * How many throwaway rows this client keeps per window.
+ *
+ * A page is fifty rows and the session's ceiling is in Rust
+ * (`crates/tazzina-core/src/thread.rs`); this is the same order of magnitude for the
+ * half that Rust never sees.
+ */
+export const LOCAL_LIMIT = 50;
+
+/**
+ * Is this row the only copy of something the reader would lose for ever?
+ *
+ * Two kinds of local row have nowhere else to be. The line typed but not yet
+ * answered: a `202` carries no row, so the server's copy does not exist and `settle`
+ * has nothing to replace it with. And a line that arrived sealed and was decrypted
+ * here — grappa holds the cipher, so no page from `room_page` can bring the words
+ * back (§8, «the decrypted line is the third species»). A card is not one of them: a
+ * `/whois` can be asked again. A refusal is not either: it is a note about a moment
+ * that has already passed.
+ */
+export function isOnlyCopy(message: Message): boolean {
+  if (message.event?.kind === 'e2e_plain') return true;
+  return message.kind === 'message' && !message.event;
+}
+
+/**
+ * This client's own rows, capped per window.
+ *
+ * `local` was the last array in the shell with no ceiling: every card, every refusal
+ * and every decrypted line stayed for as long as the window lived. What the ceiling
+ * applies to is the half that can be asked for again — the oldest of each window's
+ * cards and notes go first, and the rows that exist nowhere else stay whatever the
+ * count, so a session that fails a verb a thousand times holds a thousand lines of
+ * text but never loses the line the reader typed.
+ *
+ * The same array comes back when nothing has to go, which is what lets `keepLocal`
+ * run this on every append.
+ */
+export function capLocal(rows: Message[], limit = LOCAL_LIMIT): Message[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (isOnlyCopy(row)) continue;
+    counts.set(row.windowId, (counts.get(row.windowId) ?? 0) + 1);
+  }
+  const excess = new Map<string, number>();
+  let doomed = 0;
+  for (const [windowId, count] of counts) {
+    if (count <= limit) continue;
+    excess.set(windowId, count - limit);
+    doomed += count - limit;
+  }
+  if (doomed === 0) return rows;
+  const kept: Message[] = [];
+  for (const row of rows) {
+    const left = excess.get(row.windowId) ?? 0;
+    if (left > 0 && !isOnlyCopy(row)) {
+      excess.set(row.windowId, left - 1);
+      continue;
+    }
+    kept.push(row);
+  }
+  return kept;
+}

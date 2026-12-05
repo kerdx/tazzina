@@ -67,6 +67,7 @@ import { answerOf } from './highlights';
 import type { Answer } from './highlights';
 import { openSocket } from './socket';
 import {
+  capLocal,
   drawableRows,
   dropRow,
   dropRows,
@@ -243,7 +244,7 @@ export function App() {
   }, []);
 
   const keepLocal = useCallback(
-    (rows: Message[]) => setLocal((current) => [...current, ...rows]),
+    (rows: Message[]) => setLocal((current) => capLocal([...current, ...rows])),
     [],
   );
   const forgetLocal = useCallback(
