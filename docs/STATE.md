@@ -1289,9 +1289,13 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     elements told they are text again. `displayPrefs.test.ts`: `says «today» for any hour of the
     reader's own day`, `says «yesterday» for the calendar day before, whatever the distance`,
     `counts by the calendar, not by elapsed hours`, `has no day for a row whose instant is
-    missing`. Not seen at the shipping size: the screenshot script cannot run in this environment
-    (`TypeError: Couldn't find foreign struct converter for 'cairo.Surface'` — `python3-gi-cairo`
-    is not installed), so the look was checked by the reader's eye only.
+    missing`. Seen at the shipping size, in both schemes: `scripts/component-shot.sh` (§9) over a
+    fixture that loads the built `ui/dist` CSS and prints the three grammars, at `--scale 2` and in
+    the engine the app ships. On the light ground the hairline is `#dcdcd6` and stays visible; the
+    `macos` panel is a bare centred caption, the `irc` one keeps its dashes. (The first report of
+    this change said the script could not run here — it was `python3-gi-cairo` missing, and it is
+    installed now: the shot command is §9's, and the fixture is the way to see a component without
+    a logged-in session.)
 
 ## 6. What the tests protect
 
@@ -2141,12 +2145,15 @@ npm --prefix ui run build                    # tsc --noEmit + vite
 cat ~/.config/tazzina/prefs.json             # what this installation remembers (theme, widths, drafts, servers)
 
 # looking at the UI, in the engine the app ships (WebKitGTK, the WebView Tauri uses on
-# Linux; there is no Chrome here). Needs `python3-gi` and `gir1.2-webkit2-4.1`, and
+# Linux; there is no Chrome here). Needs `python3-gi`, `python3-gi-cairo` (a shot is a
+# cairo surface, and without the converter the script dies taking one) and `gir1.2-webkit2-4.1`, and
 # `tazzina-serve` must be up on 4173 (`?theme=dark|light|irssi-dark|…` picks a palette).
 # `--scale 2` renders the same CSS layout at twice the pixels: that is how the 2880x1800
 # files in `docs/screenshots/` are made, and the layout does not move to do it.
 WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
   python3 scripts/door-shot.py shot http://127.0.0.1:4173/ 1440 900 /tmp/door.png --scale 2
+# a component on its own, no session and no account: the fixture loads the built CSS
+printf '<div class="day-separator">Oggi</div>' | scripts/component-shot.sh /tmp/seam.png dark bubbles
 # «who owns this pixel»: the element, its box, its paint — JSON on stdout, same engine
 WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
   python3 scripts/door-shot.py js http://127.0.0.1:4173/ 1180 780 \
