@@ -388,7 +388,14 @@ export const uploadTtl = (server: string, token: string, seconds?: number | null
     server,
     token,
     kind: 'ttl',
-    ...(seconds === undefined ? {} : { upload_ttl_seconds: seconds }),
+    ...(seconds === undefined
+      ? {}
+      : {
+          upload_ttl_seconds: seconds,
+          // Three requests in one field: absent reads, `null` clears, a number pins.
+          // The desktop cannot tell a `null` from a missing key, so presence says so.
+          ttl_set: true,
+        }),
   });
 
 /** One theme as grappa's gallery and active pair carry it. */
@@ -746,6 +753,39 @@ export const e2eRequestAccept = (
  * Without `from`/`payload` grappa sends `REFUSE` from `*`, with payload `{"v":2}`:
  * saying no is the one answer an account with no device can give.
  */
+/**
+ * The keys this account trusts, and the three ways to change that.
+ *
+ * A pin is a master key a peer's messages are sealed to; `verified` says a human
+ * compared it in person. The list lives on the disk beside the session
+ * (`e2e_store`), not on the server, so this is one door with four actions:
+ * `read` answers `{pins: [{peer, master, verified}]}`, `repin` trusts `master`
+ * (`master` is required, and the result is trusted but **not** verified),
+ * `verify` marks a peer's pin as compared in person, `forget` drops it.
+ */
+export interface E2ePins {
+  pins: { peer: string; master: string; verified: boolean }[];
+}
+
+export const e2eTrust = (
+  server: string,
+  token: string,
+  network: string,
+  /** The account nick: the pins live in the profile `e2e_engine` opens, keyed by it. */
+  account: string | null,
+  action: 'read' | 'repin' | 'verify' | 'forget',
+  who: { peer?: string; master?: string } = {},
+) =>
+  call<E2ePins>('e2e_trust', {
+    server,
+    token,
+    network,
+    account,
+    action,
+    ...(who.peer === undefined ? {} : { peer: who.peer }),
+    ...(who.master === undefined ? {} : { master: who.master }),
+  });
+
 export const e2eRequestRefuse = (
   server: string,
   token: string,

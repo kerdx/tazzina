@@ -13,6 +13,7 @@ import { lapsed, targetProblem } from '../e2eRequests';
 import type { ConsentRow } from '../e2eRequests';
 import { explain } from '../doorError';
 import type { Explanation } from '../doorError';
+import { sendableDevices } from '../e2eDevices';
 
 interface Props {
   server: string;
@@ -21,6 +22,16 @@ interface Props {
   network: string;
   /** The devices this account has here; `from` has to be one of their `did`s. */
   devices: E2eDevice[];
+  /**
+   * The keys the signed list names, or `undefined` when that read did not say.
+   *
+   * A consent line comes from a **listed** device, and `GET …/e2e/devices` answers the
+   * registered ones — listed or not. Offering a device the list does not name is a `422
+   * unknown_device` the picker exists to prevent, so the two answers are crossed here
+   * (`sendableDevices`). `undefined` is a list we could not read, and nothing is filtered
+   * away on a gap in what we know.
+   */
+  listed?: string[];
   /**
    * Bumped by `e2e_request`/`e2e_request_gone`. The table is a REST read and the
    * frames are not replayed, so a change another device made (or a peer's) is
@@ -45,7 +56,7 @@ interface Props {
  * device at all — grappa sends it from `*`, for the user — which is why it is the
  * one answer offered when this account has no device here.
  */
-export function E2eRequestsPane({ server, token, network, devices, reloadKey }: Props) {
+export function E2eRequestsPane({ server, token, network, devices, listed, reloadKey }: Props) {
   const tr = useT();
   const [rows, setRows] = useState<ConsentRow[] | null>(null);
   /**
@@ -59,22 +70,22 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
   const [target, setTarget] = useState('');
   const [from, setFrom] = useState('');
 
-  const listed = devices.filter(
+  const sendable = sendableDevices(devices, listed).filter(
     (device): device is E2eDevice & { did: string } =>
       typeof device.did === 'string' && device.did.length > 0,
   );
 
-  // The first listed device is the default sender; a reader who has several picks
+  // The first sendable device is the default sender; a reader who has several picks
   // another. When there are none, `from` stays empty and only refuse is offered.
   useEffect(() => {
-    if (listed.length === 0) {
+    if (sendable.length === 0) {
       setFrom('');
       return;
     }
     setFrom((current) =>
-      listed.some((device) => device.did === current) ? current : listed[0].did,
+      sendable.some((device) => device.did === current) ? current : sendable[0].did,
     );
-  }, [devices]);
+  }, [devices, listed]);
 
   const load = useCallback(() => {
     if (network === '') return;
@@ -147,11 +158,11 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
             autoComplete="off"
           />
         </label>
-        {listed.length > 1 && (
+        {sendable.length > 1 && (
           <label className="field">
             <span className="field-label">{tr('shell.e2e.request.from')}</span>
             <select value={from} onChange={(event) => setFrom(event.target.value)}>
-              {listed.map((device) => (
+              {sendable.map((device) => (
                 <option key={device.did} value={device.did}>
                   {device.did}
                 </option>
@@ -163,12 +174,12 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
           type="button"
           className="btn btn-primary"
           onClick={ask}
-          disabled={busy || listed.length === 0}
+          disabled={busy || sendable.length === 0}
         >
           {tr('shell.e2e.request.ask')}
         </button>
       </div>
-      {listed.length === 0 && (
+      {sendable.length === 0 && (
         <p className="settings-note">{tr('shell.e2e.request.noDevice')}</p>
       )}
 
@@ -185,6 +196,11 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
             const state = late ? expired.state : row.state;
             const can = late ? expired.actions : row.actions;
             const key = late ? expired.key : row.stateKey;
+            // The deadline is the reader's own clock (`lapsed`), so a row this pane calls
+            // `expired` may still be `outgoing` on the server — where a `DELETE` with no
+            // body is a dismissal and not the `CANCEL` that tells the peer. The wire's
+            // own word decides whether a device signs the line, never the clock.
+            const withdrawal = row.state === 'outgoing' ? from : undefined;
             return (
               <li key={row.id} className={`e2e-request is-${state}`}>
                 <span className="e2e-request-peer">
@@ -223,7 +239,9 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
                       type="button"
                       className="theme-copy"
                       disabled={busy || from === ''}
-                      onClick={() => write(e2eRequestDismiss(server, token, network, row.id, from))}
+                      onClick={() =>
+                        write(e2eRequestDismiss(server, token, network, row.id, withdrawal))
+                      }
                     >
                       {tr('shell.e2e.request.cancel')}
                     </button>
@@ -233,7 +251,9 @@ export function E2eRequestsPane({ server, token, network, devices, reloadKey }: 
                       type="button"
                       className="theme-copy"
                       disabled={busy}
-                      onClick={() => write(e2eRequestDismiss(server, token, network, row.id))}
+                      onClick={() =>
+                        write(e2eRequestDismiss(server, token, network, row.id, withdrawal))
+                      }
                     >
                       {tr('shell.e2e.request.dismiss')}
                     </button>

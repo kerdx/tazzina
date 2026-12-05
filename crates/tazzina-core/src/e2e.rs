@@ -1038,6 +1038,18 @@ impl Pins {
         self.by_nick.get(&fold_nick(nick))
     }
 
+    /// Drop the pin for a nick, answering the one that was there.
+    ///
+    /// The two exits an alarm cannot otherwise give: a pin to the wrong master, and a
+    /// peer that is gone. It forgets the **nick** and never the verification — a master
+    /// the user checked out of band stays known under every other nick that holds it, so
+    /// the next `check` for it is still `First` **and verified**, the same rule `verify`
+    /// and `pin_by_hand` follow. `None` means there was nothing to forget, which the
+    /// door answers as a `404` rather than as a silent success.
+    pub fn forget(&mut self, nick: &str) -> Option<Pin> {
+        self.by_nick.remove(&fold_nick(nick))
+    }
+
     /// Every pin, by folded nick — what a store writes and a settings pane lists.
     pub fn entries(&self) -> impl Iterator<Item = (&str, &Pin)> {
         self.by_nick
@@ -1404,6 +1416,28 @@ mod tests {
         // The same master under another nick arrives already verified.
         pins.check("vjt-claude", &master.public_key());
         assert!(pins.get("vjt-claude").expect("a pin").verified);
+    }
+
+    /// Forgetting is the exit a pin to the wrong master needs, and it must not take the
+    /// user's out-of-band verification with it: verification belongs to the master, and a
+    /// sibling nick that holds the same one is still verified after the pin is gone.
+    #[test]
+    fn forgetting_a_pin_keeps_the_masters_verification() {
+        let master = key();
+        let other = key();
+        let mut pins = Pins::new();
+        pins.check("vjt", &master.public_key());
+        pins.verify("vjt");
+        assert!(pins.forget("VJT").is_some(), "the fold decides which pin");
+        assert!(pins.get("vjt").is_none());
+        // Nothing to forget is not a failure that invents a pin.
+        assert!(pins.forget("vjt").is_none());
+        // The master was verified out of band; the nickname was not the verification.
+        assert_eq!(pins.check("vjt-claude", &master.public_key()), PinCheck::First);
+        assert!(pins.get("vjt-claude").expect("a pin").verified);
+        // And a master nobody verified comes back unverified, as it went in.
+        pins.check("altro", &other.public_key());
+        assert!(!pins.get("altro").expect("a pin").verified);
     }
 
     #[test]

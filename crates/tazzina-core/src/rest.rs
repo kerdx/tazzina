@@ -1731,14 +1731,11 @@ impl Rest {
 
     /// `PATCH /push/subscriptions/:id` — `{"label": …}`, the inline rename.
     ///
-    /// The label is the only writable field on a subscription, and `""` does not
-    /// mean «clear»: the server takes a string or `null`, so a caller that wants
-    /// the row nameless sends `None`.
-    /// `PATCH /push/subscriptions/:id` — the label is the only writable field, and
-    /// the wire gives it **two** meanings a client must not confuse: an absent
-    /// field leaves the stored name alone, and a `null` clears it. Collapsing both
-    /// into one `None` — which `Option<&str>` does — turned every request that
-    /// never mentioned the label into a request that erased it.
+    /// The label is the only writable field on a subscription, and `""` does not mean
+    /// «clear»: the wire gives it **two** meanings a client must not confuse — an absent field
+    /// leaves the stored name alone, and a `null` clears it. `None` is the first and
+    /// `Some(None)` the second; collapsing them — which `Option<&str>` did — turned
+    /// every request that never mentioned the label into a request that erased it.
     pub async fn push_device_rename(
         &self,
         id: &str,
@@ -3017,10 +3014,12 @@ fn ignore_path(network: &str, mask: &str, text_pattern: Option<&str>) -> String 
 
 impl From<serde_json::Error> for RestError {
     fn from(error: serde_json::Error) -> Self {
-        // A body that does not match the documented shape is the server's
-        // business, not the transport's: keep it as an API-shaped failure.
+        // A body that does not match the documented shape is the **server's** business:
+        // a `502` with a word for it, not a `400`. The shells turn this status into the
+        // refusal they answer, and `status: 0` became `StatusCode::from_u16(0)`
+        // -> `400` — «your request was wrong» about an answer this build could not read.
         RestError::Api(ApiError {
-            status: 0,
+            status: 502,
             code: Some("decode".to_string()),
             body: Value::String(error.to_string()),
             retry_after_ms: None,

@@ -517,6 +517,10 @@ async fn prefs(
     token: String,
     kind: String,
     upload_ttl_seconds: Option<Value>,
+    // Whether the caller named the field at all: absent reads, `null` clears, and this
+    // boundary cannot tell them apart in one `Option` (Tauri reads command arguments as
+    // plain serde types, so a `null` arrives as the same `None` a missing key does).
+    ttl_set: Option<bool>,
     show_peer_profiles: Option<bool>,
     upload_confirm_enabled: Option<bool>,
     display_prefs: Option<tazzina_core::rest::DisplayPrefs>,
@@ -524,6 +528,10 @@ async fn prefs(
     value: Option<Value>,
     verb: Option<String>,
 ) -> Result<Value, String> {
+    let upload_ttl_seconds = match ttl_set.unwrap_or(false) {
+        true => Some(upload_ttl_seconds),
+        false => None,
+    };
     tazzina_doors::prefs(&server, &token, &kind, upload_ttl_seconds, show_peer_profiles, upload_confirm_enabled, display_prefs, setting.as_deref(), value, verb.as_deref())
         .await
         .map_err(|refusal| refusal.message)
@@ -1218,10 +1226,16 @@ async fn relay(
             live.seed(boot);
             live.hello(&tazzina_core::live::windows_of(boot))
         } else {
-            // A reconnect is not a new session. `hello` would find every topic already
-            // subscribed — it inserted them before the socket dropped — and re-join the
-            // user topic alone: the shell would look healthy and hear nothing from any
-            // window for the rest of the session.
+            // A reconnect is not a new session, and it is not the same session either:
+            // the fresh `/boot` is the only place a channel added while the socket was
+            // down announces itself. `hello` is not the answer here (it skips every topic
+            // it already holds, which is all of them), so the windows of this boot are
+            // asked for first and `reconnect` then owes every topic the session holds —
+            // the new ones included.
+            live.set_windows(tazzina_core::window::Window::of_boot(boot));
+            for (network, window) in tazzina_core::live::windows_of(boot) {
+                live.subscribe(&network, &window);
+            }
             live.reconnect()
         }
     };
@@ -1484,6 +1498,37 @@ async fn open(network: String, window: String, live: State<'_, Live>) -> Result<
         .send(Outgoing::Open { network, window })
         .await
         .map_err(|_| "il socket si è chiuso".to_string())
+}
+
+/// The keys this account trusts, and the three ways to change that (`e2e_trust`).
+///
+/// A pin lives beside the session, not on the server, so this is `tazzina-doors`'
+/// door over the store: `read`, `repin`, `verify`, `forget`. `repin` is the way out
+/// of an alarm — it trusts the key the alarm carried, and says (in the answer's
+/// `verified: false`) that trusting is not verifying.
+#[tauri::command(rename_all = "snake_case")]
+async fn e2e_trust(
+    server: String,
+    token: String,
+    network: String,
+    // The account nick: the pins live per profile, and `e2e_engine` keys that profile by
+    // the same three values. A `None` here read a directory nothing else wrote.
+    account: Option<String>,
+    peer: Option<String>,
+    master: Option<String>,
+    action: String,
+) -> Result<Value, String> {
+    tazzina_doors::e2e_trust(
+        &server,
+        &token,
+        &network,
+        account.as_deref(),
+        peer.as_deref(),
+        master.as_deref(),
+        &action,
+    )
+    .await
+    .map_err(|refusal| refusal.message)
 }
 
 /// Stop subscribing to a window that is gone (`/part`, a closed conversation).
@@ -1857,6 +1902,7 @@ pub fn run() {
             dcc_auto_accept,
             push,
             e2e,
+            e2e_trust,
             network,
             networks,
             avatar,
@@ -1998,7 +2044,7 @@ mod tests {
                 "a command without the snake_case rule reads camelCase keys"
             );
         }
-        assert_eq!(commands.len(), 66, "the handler list changed size");
+        assert_eq!(commands.len(), 68, "the handler list changed size");
     }
 
     /// The other side of the same gate as `links.ts`: a message is somebody

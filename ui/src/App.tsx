@@ -101,6 +101,7 @@ import type { Display } from './settings';
 
 import type { AliasTable } from './alias';
 import { withText } from './slash';
+import type { Slash } from './slash';
 import { notificationOf, shouldNotify } from './notify';
 import { answerOf as hostAnswerOf, askLine, hostMask } from './userhost';
 import type { Answer as HostAnswer } from './userhost';
@@ -2120,10 +2121,21 @@ export function App() {
       // An alias is expanded before the parser sees the line: the parser's words
       // are the wire's verbs, and an invented one is not among them. A cycle is
       // said here rather than expanded into something nobody asked for.
-      const expanded = await compose<{ line: string; error?: string }>('alias', {
-        line: body,
-        aliases,
-      });
+      // A door that does not answer is not a line that went out: the composer keeps
+      // the text (`send` restores it on `false`) and the reader gets a sentence. It
+      // used to be an unhandled rejection — the field emptied, nothing in the thread,
+      // nothing said, which is the one silence the composer had left.
+      let expanded: { line: string; error?: string };
+      try {
+        expanded = await compose<{ line: string; error?: string }>('alias', {
+          line: body,
+          aliases,
+        });
+      } catch (problem) {
+        const text = problem instanceof Error ? problem.message : String(problem);
+        say(window, t('app.sendFailed', { text }));
+        return false;
+      }
       if (expanded.error) {
         say(window, expanded.error);
         return;
@@ -2131,15 +2143,22 @@ export function App() {
       // The vocabulary is the door's: what a line means, which words exist and
       // what a missing argument is called all come back classified, so this side
       // only translates the codes it is handed.
-      const parsed = withText(
-        await slashParse({
-          line: expanded.line,
-          network: window.networkId ?? null,
-          channel: window.name,
-          nick: ownNickOf(window),
-          chantypes: window.isupport?.chantypes ?? [],
-        }),
-      );
+      let parsed: Slash;
+      try {
+        parsed = withText(
+          await slashParse({
+            line: expanded.line,
+            network: window.networkId ?? null,
+            channel: window.name,
+            nick: ownNickOf(window),
+            chantypes: window.isupport?.chantypes ?? [],
+          }),
+        );
+      } catch (problem) {
+        const text = problem instanceof Error ? problem.message : String(problem);
+        say(window, t('app.sendFailed', { text }));
+        return false;
+      }
       // `/me/settings/command-counts` (#2584): one use, one count, and the answer
       // is the whole map — which this shell keeps only to order its completion,
       // so the write is fire-and-forget and a failure is silence. A line the
@@ -2182,6 +2201,10 @@ export function App() {
             // The row above the one that goes away, in the list the reader is
             // looking at: the room's array is insertion order, and a `part` that
             // landed on a row three lines away from the vanished one read as a bug.
+            // The search and the network tab are the sidebar's state (they live
+            // in `Chat`), so this landing row is ordered and grouped but not
+            // narrowed by them: pass `{ query, network }` here as soon as both
+            // travel with the room.
             const landing = neighbourOf(
               drawnWindows(latest.current.windows, display.order, display.layout),
               window.id,
@@ -2351,9 +2374,9 @@ export function App() {
 
   /** The composer's entry point: the parse is a door, so it is awaited. */
   const onSend = useCallback(
-    (window: GrappaWindow, body: string) => {
-      void run(window, body);
-    },
+    // Handed back, not swallowed: the composer keeps what it could not send, and
+    // `false` is the one word that says «this line did not leave».
+    (window: GrappaWindow, body: string) => run(window, body),
     [run],
   );
 

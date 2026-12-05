@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from './dialogFocus';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
 import { sortWho, WHO_COLUMNS, whoRows } from '../who';
@@ -44,15 +45,11 @@ const COLUMN_LABEL: Record<WhoColumn, Key> = {
  */
 export function WhoDialog({ target, users, onClose }: Props) {
   const tr = useT();
+  const panel = useRef<HTMLDivElement | null>(null);
   const [sort, setSort] = useState<WhoSort>({ column: 'nick', direction: 'asc' });
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  // The answer opens this pane by itself when it arrives, so without the trap the
+  // composer behind it stayed armed: an Enter meant for the table sent a line.
+  useDialogFocus(panel, onClose);
 
   const rows = useMemo(() => sortWho(whoRows(users), sort), [users, sort]);
 
@@ -63,6 +60,8 @@ export function WhoDialog({ target, users, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="who-title"
+        tabIndex={-1}
+        ref={panel}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="settings-head dir-head">

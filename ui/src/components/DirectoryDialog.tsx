@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from './dialogFocus';
 import {
   directory as fetchDirectory,
   directoryRefresh,
@@ -108,21 +109,9 @@ export function DirectoryDialog({
       .finally(() => setAsking(false));
   }, [server, token, network]);
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      opener?.focus();
-    };
-  }, [onClose]);
+  // The keyboard, the Tab ring and the way back: `dialogFocus.ts`, the same
+  // trap the other six dialogs use.
+  useDialogFocus(panel, onClose);
 
   const needle = query.trim().toLowerCase();
   const known = (entry: DirectoryEntry) =>

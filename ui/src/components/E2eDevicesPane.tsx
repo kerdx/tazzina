@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../i18n';
-import { e2eDevices as fetchDevices, e2eList as fetchList } from '../api';
+import { e2eDevices as fetchDevices, e2eList as fetchList, e2eTrust } from '../api';
+import type { E2ePins } from '../api';
 import type { NetworkRef } from '../boot';
-import { identityMissing, listedButMissing } from '../e2eDevices';
-import type { DressedDevice } from '../e2eDevices';
+import { identityMissing, listedButMissing, listedKeys } from '../e2eDevices';
+import type { DressedDevice, SignedList } from '../e2eDevices';
 import { explain } from '../doorError';
 import type { Explanation } from '../doorError';
 import { E2eRequestsPane } from './E2eRequestsPane';
@@ -16,6 +17,14 @@ interface Props {
   networks: NetworkRef[];
   /** Bumped by `e2e_request`/`e2e_request_gone`: the consent pane re-reads. */
   consentPing?: number;
+  /**
+   * What this network calls the session.
+   *
+   * The pins and the ratchet live in a profile keyed by `(server, account, network)`
+   * — the same three values `e2e_engine` opens — so a page that reads them without
+   * the nick reads a directory nothing else writes.
+   */
+  account?: string | null;
 }
 
 /**
@@ -44,21 +53,38 @@ interface Props {
  * is only reachable if the *devices* read says so (`identityMissing`); a signed list we
  * could not read is not evidence that the identity is gone.
  */
-export function E2eDevicesPane({ server, token, networks, consentPing }: Props) {
+export function E2eDevicesPane({ server, token, networks, consentPing, account = null }: Props) {
   const tr = useT();
   const [slug, setSlug] = useState(() => networks[0]?.slug ?? '');
   const [devices, setDevices] = useState<DressedDevice[] | null>(null);
-  const [listed, setListed] = useState<string[] | undefined>(undefined);
+  /**
+   * The signed list, in the four words `e2eDevices.ts` keeps it in: a read that failed is
+   * not «there is no list», and only a list we actually have may narrow the picker.
+   */
+  const [list, setList] = useState<SignedList>({ kind: 'reading' });
   /** Distinguishes «no identity yet» (a 404 on the devices read) from «the read failed». */
   const [noIdentity, setNoIdentity] = useState(false);
   /** What the failed read threw, before it is put into words. */
   const [error, setError] = useState<unknown>(null);
+  /**
+   * The keys this account trusts on the selected network, and the way to change them.
+   *
+   * A pin is the master key a peer's messages are sealed to. Trusting one and
+   * **verifying** it are two acts, and the difference is the whole point: the first is
+   * what happens by itself on first contact, the second is a human comparing the key on
+   * the other device. Without this list an alarm had no way out — the note said «decidi
+   * tu se rifidarti» and there was nothing to decide with.
+   */
+  const [pins, setPins] = useState<E2ePins['pins'] | null>(null);
+  const [pinError, setPinError] = useState<unknown>(null);
+  const [asking, setAsking] = useState<string | null>(null);
 
   const load = useCallback(
     (network: string) => {
       if (network === '') return;
       setDevices(null);
       setNoIdentity(false);
+      setList({ kind: 'reading' });
       void fetchDevices(server, token, network)
         // The rows arrive dressed (`e2e_lines::with_e2e_devices`): `label` and `lastSeen`
         // are the crate's reading, and in the order the server keeps them — oldest
@@ -75,25 +101,56 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
           setError(why);
         });
       void fetchList(server, token, network)
-        .then((answer) => setListed(answer.devices ?? []))
-        // No signed list is not a failure and not the same fact as no identity: the
-        // devices are the answer to «do I have one», and this read only dresses them.
-        .catch(() => setListed(undefined));
+        .then((answer) => setList({ kind: 'keys', keys: answer.devices ?? [] }))
+        // Three answers and not two: a 404 is an account that never made a list, and
+        // anything else is a read that did not happen. Calling that «nessuna lista
+        // firmata» would turn a 500 into a statement about the account.
+        .catch((why: unknown) =>
+          identityMissing(why)
+            ? setList({ kind: 'absent' })
+            : setList({ kind: 'failed', problem: why }),
+        );
     },
     [server, token],
+  );
+
+  const loadPins = useCallback(
+    async (network: string, action: 'read' | 'repin' | 'verify' | 'forget' = 'read',
+      who: { peer?: string; master?: string } = {}) => {
+      if (network === '' || account === null) return;
+      setAsking(action);
+      try {
+        const answer = await e2eTrust(server, token, network, account, action, who);
+        setPins(answer.pins ?? []);
+        setPinError(null);
+      } catch (why) {
+        // A refusal is a sentence: the same rule as every other read on this page.
+        setPinError(why);
+      } finally {
+        setAsking(null);
+      }
+    },
+    [server, token, account],
   );
 
   useEffect(() => {
     setError(null);
     load(slug);
-  }, [load, slug]);
+    // The pins are the same account and the same network, read once with them.
+    void loadPins(slug);
+  }, [load, loadPins, slug]);
 
   // A 404 never reaches this line — it is the identity-missing answer, handled where it
   // arrives — so everything here is a refusal and is explained as one.
   const explained: Explanation | null =
     error === null ? null : explain(error, server, tr, 'token');
 
-  const missing = listedButMissing(listed, devices ?? undefined);
+  // The keys the list names, or `undefined` when the read did not say: the picker and
+  // the «nobody vouched for these» note both hang off that distinction.
+  const keys = listedKeys(list);
+  const missing = listedButMissing(keys, devices ?? undefined);
+  const listFailure: Explanation | null =
+    list.kind === 'failed' ? explain(list.problem, server, tr, 'token') : null;
 
   return (
     <div className="watch-lists">
@@ -128,11 +185,13 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
         </p>
       ) : (
         <>
-          <p className="settings-note">
-            {listed === undefined
-              ? tr('shell.e2e.noList', { n: devices.length })
-              : tr('shell.e2e.list', { n: devices.length, ver: listed.length })}
-          </p>
+          {keys !== undefined && (
+            <p className="settings-note">
+              {list.kind === 'absent'
+                ? tr('shell.e2e.noList', { n: devices.length })
+                : tr('shell.e2e.list', { n: devices.length, ver: keys.length })}
+            </p>
+          )}
           <ul className="watch-rows">
             {devices.map((device) => (
               <li key={device.did ?? device.ed25519 ?? 'device'} className="watch-row">
@@ -156,12 +215,66 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
         </>
       )}
 
+      {listFailure !== null && (
+        <p className="settings-note" title={listFailure.detail}>
+          {listFailure.text}
+        </p>
+      )}
       {missing.length > 0 && (
         <p className="settings-note">{tr('shell.e2e.missing', { n: missing.length })}</p>
       )}
       {explained !== null && devices !== null && (
         <p className="settings-note" title={explained.detail}>
           {explained.text}
+        </p>
+      )}
+
+      {account !== null && pins !== null && (
+        <>
+          <p className="settings-note">
+            {pins.length === 0
+              ? tr('shell.e2e.pinsEmpty')
+              : tr('shell.e2e.pins', { n: pins.length })}
+          </p>
+          <ul className="watch-rows">
+            {pins.map((pin) => (
+              <li key={pin.peer} className="watch-row">
+                <span className="truncate">
+                  {pin.peer}
+                  <span className="settings-note">
+                    {pin.verified ? tr('shell.e2e.pinVerified') : tr('shell.e2e.pinUnverified')}
+                    {` · ${tr('shell.e2e.fingerprint', { key: pin.master })}`}
+                  </span>
+                </span>
+                <span>
+                  {!pin.verified && (
+                    <button
+                      type="button"
+                      className="btn-quiet"
+                      disabled={asking !== null}
+                      onClick={() => void loadPins(slug, 'verify', { peer: pin.peer })}
+                    >
+                      {tr('shell.e2e.pinVerify')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-quiet"
+                    disabled={asking !== null}
+                    onClick={() => void loadPins(slug, 'forget', { peer: pin.peer })}
+                  >
+                    {tr('shell.e2e.pinForget')}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="settings-note">{tr('shell.e2e.pinCaveat')}</p>
+        </>
+      )}
+      {pinError !== null && (
+        <p className="settings-note" title={explain(pinError, server, tr, 'token').detail}>
+          {explain(pinError, server, tr, 'token').text}
         </p>
       )}
 
@@ -173,6 +286,7 @@ export function E2eDevicesPane({ server, token, networks, consentPing }: Props) 
         token={token}
         network={slug}
         devices={devices ?? []}
+        listed={keys}
         reloadKey={consentPing}
       />
     </div>

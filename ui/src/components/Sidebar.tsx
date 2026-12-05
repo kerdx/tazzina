@@ -3,7 +3,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 import type { GrappaWindow } from '../types';
 import { tc, useT } from '../i18n';
 import { showsEventBadge } from '../displayPrefs';
-import { groupByNetwork, orderWindows } from '../settings';
+import { drawnGroups, drawnWindows } from '../settings';
 import { windowActions } from '../windowMenu';
 import { WindowMenu } from './WindowMenu';
 import type { Layout, Order } from '../settings';
@@ -99,41 +99,49 @@ export function Sidebar({
       ? state
       : null;
   };
-  const needle = query.trim().toLowerCase();
   // Everything below is derived from a list the parent already holds, and the
   // sidebar re-renders for every row that lands in any window. Sorting,
   // grouping and re-filtering twenty windows when nothing but the clock changed
   // is work nobody sees; the unread totals are one pass instead of one per tab.
-  const { networks, visible, pinned, rest, groups, unread } = useMemo(() => {
+  const { networks, pinned, rest, groups, unread, empty } = useMemo(() => {
     // A network's own window is not a row: its heading is the door to it, and a
     // list that showed both would say the same thing twice.
     const listed = windows.filter((window) => window.kind !== 'server');
-    const matching = listed.filter(
-      (window) => needle === '' || window.name.toLowerCase().includes(needle),
-    );
+    // The rows come from `settings.ts` — the search, the network tab, the layout
+    // and the order in one function — and the headings from the same filter, so
+    // what is drawn here and what the keyboard walks cannot drift apart.
+    const groups = layout === 'grouped' ? drawnGroups(windows, order, { query }) : [];
     // In the grouped layout the tabs would filter a single column twice: the
     // heading already says which network a row belongs to, so every network shows.
     const visible =
       layout === 'grouped'
-        ? orderWindows(matching, order)
-        : orderWindows(
-            matching.filter((window) => network === '*' || window.network === network),
-            order,
-          );
+        ? groups.flatMap((group) => group.windows)
+        : drawnWindows(windows, order, 'tabs', { query, network });
     const totals = new Map<string, number>();
     for (const window of listed) {
       totals.set(window.network, (totals.get(window.network) ?? 0) + window.unread);
       totals.set('*', (totals.get('*') ?? 0) + window.unread);
     }
+    // An empty list has three causes and the reader is owed the right one: a
+    // search that matched nothing, a network tab with no conversations behind
+    // it, or an account with nothing open at all.
+    const empty: 'query' | 'network' | 'none' | null =
+      visible.length > 0
+        ? null
+        : query.trim() !== ''
+          ? 'query'
+          : layout === 'tabs' && network !== '*'
+            ? 'network'
+            : 'none';
     return {
       networks: ['*', ...Array.from(new Set(listed.map((window) => window.network)))],
-      visible,
       pinned: visible.filter((window) => window.pinned),
       rest: visible.filter((window) => !window.pinned),
-      groups: layout === 'grouped' ? groupByNetwork(matching, order) : [],
+      groups,
       unread: (name: string) => totals.get(name) ?? 0,
+      empty,
     };
-  }, [windows, needle, layout, network, order]);
+  }, [windows, query, layout, network, order]);
 
   /**
    * The arrow keys walk the list.
@@ -438,10 +446,16 @@ export function Sidebar({
               {rest.map(row)}
             </>
           )}
-        {visible.length === 0 && (
+        {empty !== null && (
           <div className="list-empty">
-            <SearchIcon size={22} />
-            <p>{tr('list.emptyQuery', { query })}</p>
+            {empty === 'query' && <SearchIcon size={22} />}
+            <p>
+              {empty === 'query'
+                ? tr('list.emptyQuery', { query })
+                : empty === 'network'
+                  ? tr('list.emptyNetwork', { network })
+                  : tr('list.emptyAll')}
+            </p>
           </div>
         )}
       </div>

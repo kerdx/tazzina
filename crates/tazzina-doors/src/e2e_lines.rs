@@ -73,6 +73,25 @@ pub const CONSENT_PAYLOAD: &str = "{\"v\":2}";
 /// names a device gets the same one-line hint `ask` and `accept` carry, so the peer hears
 /// about the withdrawal instead of waiting for an answer that never comes.
 pub fn dismissal(from: Option<&str>, payload: Option<&str>) -> Option<(String, String)> {
+    consent_pair(from, payload)
+}
+
+/// The body a **refusal** carries, if any: the device and the payload when the reader
+/// answers from a device, and nothing at all otherwise.
+///
+/// A bodiless refuse is not a mistake: grappa sends it from `*`, for the user, which is
+/// the one answer an account with no identity can give. A refuse that names a device is
+/// a line **from that device**, and half a pair is not a smaller body — the wire reads
+/// (a `from`, no payload) as no body at all, so the peer would be told «no» by nobody
+/// and the device the reader chose would never appear on the line. Same rule, same
+/// payload as [`dismissal`].
+pub fn refusal(from: Option<&str>, payload: Option<&str>) -> Option<(String, String)> {
+    consent_pair(from, payload)
+}
+
+/// A consent line's `{from, payload}` pair: the caller's payload, or the one-line hint
+/// `ask` and `accept` send when it did not give one.
+fn consent_pair(from: Option<&str>, payload: Option<&str>) -> Option<(String, String)> {
     let from = from?;
     Some((
         from.to_string(),
@@ -216,7 +235,13 @@ pub fn notes_of(effects: &Value) -> Vec<Note> {
             continue;
         };
         let note = match fields.get("effect").and_then(Value::as_str).unwrap_or("") {
-            "alarm" => Note::of(NOTE_ALARM, &[("peer", text(fields, "peer"))]),
+            // An alarm is the one note a reader has to act on: it names the key that
+            // changed hands (`pinned`) and the one that was seen, which is what a re-pin
+            // is decided about. Both travel, so the row can carry the decision.
+            "alarm" => Note::of(
+                NOTE_ALARM,
+                &[("peer", text(fields, "peer")), ("seen", text(fields, "seen"))],
+            ),
             "refused" => Note::of(
                 NOTE_REFUSED,
                 &[("peer", text(fields, "peer")), ("msgid", text(fields, "msgid"))],
@@ -471,6 +496,22 @@ pub fn actions_of(state: &str) -> Actions {
     }
 }
 
+/// What a row offers once its deadline has passed.
+///
+/// The **word** changes — an own asking reads `expired` — but the action does not: an
+/// asking past its deadline is still *withdrawn*, not archived. The deadline is the
+/// reader's own clock, and a clock a few minutes fast would otherwise turn the one
+/// action that tells the peer («I take it back», a `CANCEL` with `{from, payload}`) into
+/// a dismissal, while the server still holds the row as `outgoing` and the peer still
+/// shows the banner. Everything else lapses into a plain dismissal.
+pub fn actions_when_late(state: &str) -> Actions {
+    if state == STATE_OUTGOING {
+        actions_of(STATE_OUTGOING)
+    } else {
+        actions_of(STATE_EXPIRED)
+    }
+}
+
 /// The rows in the order a reader needs, not the order the table has.
 ///
 /// The sort is **stable**, so the wire's own order survives inside a group: the table is
@@ -534,7 +575,7 @@ fn consent_row(row: Value) -> Value {
             json!({
                 "state": late,
                 "key": state_key(&late),
-                "actions": actions_of(&late).json(),
+                "actions": actions_when_late(&state).json(),
                 "hidden": hides_when_late(&state),
             }),
         );
@@ -681,6 +722,13 @@ mod tests {
             Map::from_iter([("peer".to_string(), json!("vjt")), ("why".to_string(), json!("no session"))])
         );
         assert_eq!(notes[3].params["kind"], json!("file"));
+        // The alarm carries the key the re-pin is about, so the row can offer one.
+        assert_eq!(notes[0].params["peer"], json!("vjt"));
+        assert_eq!(
+            notes[0].params["seen"],
+            json!("bb"),
+            "a re-pin needs the master the alarm saw"
+        );
         // The lines are drawn, not said, and an `ack` was consumed by the shell.
         assert!(notes_of(&json!([line_effect(json!({})), { "effect": "ack", "id": 1 }])).is_empty());
         assert!(notes_of(&Value::Null).is_empty());
@@ -713,6 +761,11 @@ mod tests {
         assert_eq!(dressed["lines"][0]["channel"].as_str(), Some("#tazzina"));
         assert_eq!(dressed["notes"][0]["key"].as_str(), Some(NOTE_ALARM));
         assert_eq!(dressed["notes"][0]["params"]["peer"].as_str(), Some("vjt"));
+        assert_eq!(
+            dressed["notes"][0]["params"]["seen"].as_str(),
+            Some(""),
+            "an alarm with no key still says its peer, and says the key is empty"
+        );
         assert_eq!(dressed["acks"], json!([3]));
         assert_eq!(dressed["effects"].as_array().map(Vec::len), Some(2));
         // A value that is not a pass is not touched.
@@ -814,6 +867,23 @@ mod tests {
         // No device, no line: an answer or a lapsed asking just goes.
         assert_eq!(dismissal(None, None), None);
         assert_eq!(dismissal(None, Some(CONSENT_PAYLOAD)), None);
+    }
+
+    /// A refuse from a device is a line from it, and half a pair reaches the wire as
+    /// none at all: the peer would be told «no» by nobody.
+    #[test]
+    fn a_refusal_that_names_a_device_carries_the_consent_payload() {
+        assert_eq!(
+            refusal(Some("If4x36FUomE"), None),
+            Some(("If4x36FUomE".to_string(), CONSENT_PAYLOAD.to_string()))
+        );
+        assert_eq!(
+            refusal(Some("did"), Some("{\"v\":2}")),
+            Some(("did".to_string(), "{\"v\":2}".to_string()))
+        );
+        // «No», for the user, from `*`: the answer an account with no device can give.
+        assert_eq!(refusal(None, None), None);
+        assert_eq!(refusal(None, Some(CONSENT_PAYLOAD)), None);
     }
 
     // ---- the consent table ---------------------------------------------------
@@ -918,6 +988,43 @@ mod tests {
         assert!(hides_when_late(STATE_INCOMING));
         assert!(!hides_when_late(STATE_OUTGOING));
         assert!(!hides_when_late(STATE_ACCEPTED));
+    }
+
+    /// A deadline on the reader's clock must not take the CANCEL away: an asking the
+    /// client now calls `expired` may still be `outgoing` on the server, and a body-less
+    /// dismissal would leave the peer's banner up for ever.
+    #[test]
+    fn an_expired_asking_is_still_withdrawn_not_archived() {
+        let rows = with_consent(json!({
+            "requests": [request(5, STATE_OUTGOING, json!({}))]
+        }));
+        let row = &rows["requests"][0];
+        // The live row, and the lapsed one, offer the same action.
+        assert_eq!(row["actions"]["cancel"].as_bool(), Some(true));
+        assert_eq!(
+            row["expired"]["state"].as_str(),
+            Some(STATE_EXPIRED),
+            "the word changes"
+        );
+        assert_eq!(
+            row["expired"]["actions"]["cancel"].as_bool(),
+            Some(true),
+            "the withdrawal does not: it is the only action that tells the peer"
+        );
+        assert_eq!(row["expired"]["actions"]["dismiss"].as_bool(), Some(false));
+        assert_eq!(row["expired"]["hidden"].as_bool(), Some(false));
+        // A lapsed asking is a dismissal: nothing is left to tell anybody.
+        let lapsed = with_consent(json!({
+            "requests": [request(6, STATE_INCOMING, json!({}))]
+        }));
+        assert_eq!(
+            lapsed["requests"][0]["expired"]["actions"]["dismiss"].as_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            lapsed["requests"][0]["expired"]["actions"]["cancel"].as_bool(),
+            Some(false)
+        );
     }
 
     /// The consent body is a hint, not a proof: the protocol version and nothing else.

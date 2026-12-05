@@ -117,6 +117,61 @@ impl Window {
     /// with it, and a network that publishes `+` or `!` would otherwise see the window it
     /// just had joined drawn as a conversation — no rail, no channel menu, no topic —
     /// while the same window read from `/boot` was the channel it is.
+    /// The windows a `/boot` answer says exist, in the shape the fold reads.
+    ///
+    /// The rule is `tazzina_doors::boot_fold::with_boot`'s, because the two lists must
+    /// agree: every channel the server declares (a channel by its own word, whatever
+    /// marker it wears) and every name that only has history (a conversation, which has
+    /// no channel entry). A network's `$server` is not one of these — it is not a
+    /// conversation and `/boot` never lists it — and it is minted by the first frame
+    /// that speaks on its topic.
+    ///
+    /// It exists because a session that did not know them answered `untouched` to every
+    /// frame about a `/boot` window: no row, no roster, no counter, until the server
+    /// happened to re-mint the window from `members_seeded`.
+    pub fn of_boot(boot: &crate::wire::Boot) -> Vec<Window> {
+        let mut slugs: Vec<&str> = boot.networks.iter().map(|network| network.slug.as_str()).collect();
+        for slug in boot.channels.keys().chain(boot.heads.keys()) {
+            if !slugs.contains(&slug.as_str()) {
+                slugs.push(slug);
+            }
+        }
+        let mut windows = Vec::new();
+        for slug in slugs {
+            let mut names: Vec<&str> = Vec::new();
+            for channel in boot.channels.get(slug).into_iter().flatten() {
+                if !names.contains(&channel.name.as_str()) {
+                    names.push(&channel.name);
+                }
+            }
+            for name in boot.heads.get(slug).into_iter().flat_map(|heads| heads.keys()) {
+                // A name with no sigil lives only in `heads`: a conversation.
+                if !names.contains(&name.as_str()) && !Self::looks_like_a_channel(name) {
+                    names.push(name);
+                }
+            }
+            for name in names {
+                let mut window = Window::blank(slug, name);
+                window.network_id = boot
+                    .networks
+                    .iter()
+                    .find(|network| network.slug == slug)
+                    .map(|network| network.id);
+                windows.push(window);
+            }
+        }
+        windows
+    }
+
+    /// Whether a bare name can only be a channel: the RFC 2812 §2.3.1 wide marker set,
+    /// which is the one `Window::blank` classifies by.
+    fn looks_like_a_channel(name: &str) -> bool {
+        matches!(
+            name.chars().next(),
+            Some('#') | Some('&') | Some('+') | Some('!')
+        )
+    }
+
     pub fn blank(network: &str, name: &str) -> Window {
         Window {
             id: format!("{network}/{name}"),

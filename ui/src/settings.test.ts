@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DISPLAY,
   applyScales,
+  drawnGroups,
+  drawnWindows,
   groupByNetwork,
   neighbourOf,
   orderWindows,
@@ -218,5 +220,53 @@ describe('neighbourOf', () => {
     expect(neighbourOf(drawn, 'c')).toBe('a');
     // …and the array, which is what a caller that forgot to sort would hand in.
     expect(neighbourOf(room, 'c')).toBe('b');
+  });
+});
+
+describe('drawnWindows', () => {
+  // Two networks, a network's own window, and activity that does not follow the
+  // order of the array: the three ways the sidebar's rows and the room differ.
+  const room = [
+    window_({ id: 'azzurra/#a', name: '#a', network: 'azzurra', lastAt: 2 }),
+    window_({ id: 'azzurra/#b', name: '#b', network: 'azzurra', lastAt: 1 }),
+    window_({ id: 'libera/#linux', name: '#linux', network: 'libera', lastAt: 9 }),
+    window_({ id: 'libera/$server', name: '$server', network: 'libera', kind: 'server' }),
+  ];
+
+  it('is the flat list, sans the network windows, in the chosen order', () => {
+    expect(names(drawnWindows(room, 'activity', 'tabs'))).toEqual(['#linux', '#a', '#b']);
+    expect(names(drawnWindows(room, 'alpha', 'tabs'))).toEqual(['#a', '#b', '#linux']);
+  });
+
+  it('keeps only the network tab that is on, and everything for «tutte»', () => {
+    expect(names(drawnWindows(room, 'activity', 'tabs', { network: 'libera' }))).toEqual([
+      '#linux',
+    ]);
+    expect(names(drawnWindows(room, 'activity', 'tabs', { network: '*' }))).toEqual([
+      '#linux',
+      '#a',
+      '#b',
+    ]);
+  });
+
+  it('keeps only the rows the search matches', () => {
+    expect(names(drawnWindows(room, 'activity', 'tabs', { query: 'lin' }))).toEqual(['#linux']);
+    // The search is trimmed and case-folded, like the box the reader types in.
+    expect(names(drawnWindows(room, 'activity', 'tabs', { query: '  #A ' }))).toEqual(['#a']);
+    expect(names(drawnWindows(room, 'alpha', 'tabs', { query: 'niente' }))).toEqual([]);
+  });
+
+  it('stacks the groups network by network in the grouped layout, where the tab filters nothing', () => {
+    // The heading already says which network a row belongs to: a tab would filter
+    // the same column twice, and the grouping is what the reader chose instead.
+    const grouped = drawnWindows(room, 'activity', 'grouped', { network: 'libera' });
+    expect(names(grouped)).toEqual(['#a', '#b', '#linux']);
+    expect(names(grouped)).toEqual(names(drawnGroups(room, 'activity').flatMap((g) => g.windows)));
+  });
+
+  it('narrows the group headings with the same search the rows obey', () => {
+    const groups = drawnGroups(room, 'activity', { query: 'lin' });
+    expect(groups.map((group) => group.network)).toEqual(['libera']);
+    expect(groups[0].windows.map((window) => window.name)).toEqual(['#linux']);
   });
 });

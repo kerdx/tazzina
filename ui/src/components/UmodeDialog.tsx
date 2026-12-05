@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useDialogFocus } from './dialogFocus';
 import { useT } from '../i18n';
 import type { GrappaWindow } from '../types';
 import { umodeRowsOf } from '../umodes';
@@ -38,17 +39,8 @@ export function UmodeDialog({ window, onApply, onClose }: Props) {
   const supported = window.supportedUmodes;
   const rows = umodeRowsOf(window);
   const [wanted, setWanted] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  const panel = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panel, onClose);
 
   // The rows the reader touched, as the switches hold them; everything else keeps
   // the state the server reported.
@@ -65,6 +57,8 @@ export function UmodeDialog({ window, onApply, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="umode-title"
+        tabIndex={-1}
+        ref={panel}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="settings-head dir-head">

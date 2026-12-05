@@ -199,6 +199,8 @@ pub enum Notice {
     NeedAway,
     NeedNotice,
     NotChannel,
+    /// `/close` in a window that is not a conversation: a channel, or a network.
+    NotConversation,
     /// `/list`: an IRC verb this protocol's relay does not take.
     NoList,
     /// `/raw`: the webview does not compose lines for the wire.
@@ -225,6 +227,7 @@ impl Notice {
             Notice::NeedAway => "needAway",
             Notice::NeedNotice => "needNotice",
             Notice::NotChannel => "notChannel",
+            Notice::NotConversation => "notConversation",
             Notice::NoList => "noList",
             Notice::Raw => "raw",
             Notice::Oper => "oper",
@@ -585,9 +588,26 @@ pub fn parse(line: &str, context: &Context) -> Slash {
         }
         Rule::Back => verb(context, name, "away", json!({})),
         Rule::Close => {
-            // In a DM window the composer's "channel" IS the peer's nick, so the
-            // bare word closes the conversation you are looking at.
-            let nick = args.first().copied().unwrap_or(context.channel.as_str());
+            // In a conversation the composer's "channel" IS the peer's nick, so the
+            // bare word closes the one you are looking at. Anywhere else there is no
+            // conversation to close, and the default read a channel's own name as a
+            // nick: the verb went to the server as `close_query_window "#tazzina"`,
+            // the shell also released the channel's topic (§5.100) and emptied its
+            // roster, and a live channel sat there mute with no word said.
+            let nick = match args.first() {
+                Some(nick) => *nick,
+                None => {
+                    if is_channel(&context.channel, &context.chantypes)
+                        || context.channel == SERVER_WINDOW
+                    {
+                        return Slash::notice_with(
+                            Notice::NotConversation,
+                            json!({"window": context.channel}),
+                        );
+                    }
+                    context.channel.as_str()
+                }
+            };
             if nick.is_empty() {
                 return Slash::notice(Notice::NeedNick);
             }
@@ -623,19 +643,33 @@ pub fn parse(line: &str, context: &Context) -> Slash {
                 key: args.get(1).map(|key| key.to_string()),
             }
         }
-        // No channel argument: a PART is about the window you are typing in.
-        Rule::Part => Slash::Part {
-            reason: match sentence(tail) {
-                "" => None,
-                said => Some(said.to_string()),
+        // No channel argument: a PART is about the window you are typing in — and a
+        // window that is not a channel has nothing to part from. The DELETE below goes
+        // to `/channels/<window.name>`, and for a conversation that name is the peer's
+        // nick: grappa answers the same `202` it answers for a channel it never had
+        // (§3), so the shell dropped the window, its rows and its draft on a success
+        // that changed nothing, and the server kept the query window.
+        Rule::Part => match needs_channel(context) {
+            Some(notice) => notice,
+            None => Slash::Part {
+                reason: match sentence(tail) {
+                    "" => None,
+                    said => Some(said.to_string()),
+                },
             },
         },
         Rule::Rejoin => {
             // The optional word is the channel **key**, not a reason: a PART
             // takes the channel off autojoin with its key, so a `+k` channel
             // comes back only if it is said again.
-            Slash::Rejoin {
-                key: args.first().map(|key| key.to_string()),
+            match needs_channel(context) {
+                // A rejoin PARTS before it JOINs: in a conversation the PART half is
+                // the `202` nobody can tell from a success, and the JOIN half would
+                // put a channel where a person was.
+                Some(notice) => notice,
+                None => Slash::Rejoin {
+                    key: args.first().map(|key| key.to_string()),
+                },
             }
         }
         Rule::Decline => {
@@ -684,6 +718,12 @@ fn sentence(text: &str) -> &str {
     let trimmed = text.trim_start();
     trimmed.strip_prefix(':').unwrap_or(trimmed).trim_start()
 }
+
+/// The window a network talks to itself in (`boot_fold::SERVER_WINDOW`, `ui/src/boot.ts`).
+///
+/// Not a conversation and not a channel: `/close` there names a window with nothing
+/// to close, and the shell would release the network's own topic.
+const SERVER_WINDOW: &str = "$server";
 
 /// The refusal for a verb that acts on a channel, typed in a window that is not
 /// one.
@@ -1103,6 +1143,24 @@ mod tests {
     }
 
     #[test]
+    fn a_close_needs_a_conversation_unless_it_names_one() {
+        // Bare `/close` means «this window», and «this window» is a conversation only
+        // in a conversation: in a channel the word became a nick, the server answered
+        // `user_not_found`, and the shell released the channel's topic on its way to
+        // marking the window closed (§5.100).
+        for window in ["#tazzina", "$server"] {
+            let answer = answer("/close", &in_channel(window));
+            assert_eq!(code(&answer), "notConversation", "/close in {window}");
+            assert_eq!(answer["params"]["window"], json!(window));
+        }
+        // A conversation closes as it always did, and a channel can still close the
+        // conversation it names.
+        assert_eq!(answer("/close", &in_channel("pippo"))["kind"], json!("close"));
+        assert_eq!(answer("/close pippo", &in_channel("pippo"))["nick"], json!("pippo"));
+        assert_eq!(answer("/close pippo", &at())["nick"], json!("pippo"));
+    }
+
+    #[test]
     fn a_channel_verb_typed_in_a_conversation_names_the_window() {
         // The composer's `channel` is the window's own name, and in a conversation
         // that name is the peer's nick: `/ban masquerade` used to send it as a
@@ -1122,6 +1180,12 @@ mod tests {
             assert_eq!(code(&answer), "notChannel", "`{line}` in a conversation");
             assert_eq!(answer["params"]["channel"], json!("pippo"), "`{line}` names the window");
         }
+        // `/part` and `/rejoin` in a conversation: the DELETE goes to
+        // `/channels/<peer's nick>`, grappa answers the same `202` it answers for a
+        // channel it never had, and the shell threw the conversation away on it.
+        assert_eq!(code(&answer("/part", &dm)), "notChannel");
+        assert_eq!(code(&answer("/rejoin", &dm)), "notChannel");
+        assert_eq!(answer("/part", &at())["kind"], json!("part"));
         // `/names` is a row this client draws, not a verb — but the row is the
         // *channel's* roster, and the composer used to send the peer's nick as
         // the channel to ask about.

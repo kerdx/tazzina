@@ -28,6 +28,8 @@ export const it = {
   'commands.needChannel': 'Serve un canale: /join #canale',
   'commands.needModes': 'Serve un modo: /umode +i',
   'commands.notChannel': '«{channel}» non è un canale: ci vuole il #',
+  'commands.notConversation':
+    '«{window}» non è una conversazione: /close chiude una conversazione',
   'commands.raw': '«/raw» non passa dal webview: usa la CLI (`tazzina -- raw …`).',
   'commands.oper':
     '«/oper» non passa dal composer: la password resterebbe nella cronologia. Usa impostazioni ▸ Connessione ▸ Operatore, o la CLI (`tazzina oper …`).',
@@ -153,6 +155,8 @@ export const en: Record<keyof typeof it, string> = {
   'commands.needModes': 'A mode is needed: /umode +i',
   'commands.needChannel': 'A channel is needed: /join #channel',
   'commands.notChannel': '«{channel}» is not a channel: it needs the #',
+  'commands.notConversation':
+    '«{window}» is not a conversation: /close closes a conversation',
   'commands.raw': '«/raw» does not go through the webview: use the CLI (`tazzina -- raw …`).',
   'commands.oper':
     '«/oper» does not go through the composer: the password would stay in the history. Use settings ▸ Connection ▸ Operator, or the CLI (`tazzina oper …`).',

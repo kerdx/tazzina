@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from './dialogFocus';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
 import { searchMembers } from '../names';
@@ -36,18 +37,11 @@ interface Props {
  */
 export function NamesDialog({ window, onAsk, onClose }: Props) {
   const tr = useT();
+  const panel = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  // The search field asks for the focus itself (`autoFocus`), and the trap leaves
+  // it there: it only takes the keyboard when the panel has it nowhere.
+  useDialogFocus(panel, onClose);
 
   // The rank order is the network's own: `~ & @ % +` on a PREFIX-rich ircd,
   // `@ % +` on a plain one, and the wide default until the 005 lands.
@@ -73,6 +67,8 @@ export function NamesDialog({ window, onAsk, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="names-title"
+        tabIndex={-1}
+        ref={panel}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="settings-head dir-head">

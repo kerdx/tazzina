@@ -86,6 +86,13 @@ impl Live {
             }
         }
         self.thread.seed(rows);
+        // ...and the windows themselves, not only their rows: the fold reads a frame
+        // against the windows it holds, so a session that started empty answered
+        // `untouched` to everything about a `/boot` window until the server re-minted it
+        // from `members_seeded` — no row, no roster, no badge. The webview's own list is
+        // *replaced* by this one on every answer, so the two now start from one walk.
+        let windows = crate::window::Window::of_boot(boot);
+        self.set_windows(windows);
     }
 
     /// The rows this session holds, which is what a page is asked for.
@@ -559,5 +566,40 @@ mod tests {
         );
         assert_eq!(next.own_nick.expect("a rename").nick, "tazzina_");
         assert_eq!(live.own_nick(), Some("tazzina_"));
+    }
+
+    #[test]
+    fn a_seeded_boot_is_a_session_the_fold_can_read() {
+        // The shells only ever called `seed`, which carried the rows — so the session
+        // held no window at all, and `members_seeded` (which mints one) was the only thing
+        // that ever put a `/boot` channel in front of the fold. A frame that arrived
+        // first was answered `untouched`: the row was not lost to the screen, it was never
+        // folded.
+        let boot: crate::wire::Boot = serde_json::from_value(json!({
+            "networks": { "id": 1, "slug": "azzurra", "nick": "tazzina" },
+            "channels": { "azzurra": [{ "name": "#tazzina", "joined": true }] },
+            "heads": { "azzurra": { "pluto": [] } },
+        }))
+        .expect("a boot in the shape the server sends");
+        let mut live = Live::new("tazzina");
+        live.seed(&boot);
+        let names: Vec<&str> = live.windows().iter().map(|window| window.name.as_str()).collect();
+        assert_eq!(names, vec!["#tazzina", "pluto"], "the channel, then the conversation");
+        assert_eq!(live.windows()[0].kind, crate::window::WindowKind::Channel);
+        assert_eq!(live.windows()[1].kind, crate::window::WindowKind::Dm);
+        assert_eq!(live.windows()[0].network_id, Some(1));
+
+        let applied = live.apply(
+            "grappa:channel:azzurra/#tazzina",
+            &json!({
+                "kind": "message",
+                "message": { "id": 7, "kind": "privmsg", "network": "azzurra",
+                             "channel": "#tazzina", "sender": "pluto", "body": "come va?",
+                             "server_time": 1_795_864_159_495_i64 },
+            }),
+        );
+        let row = applied.row.expect("the first frame folded against the boot");
+        assert_eq!(row.body, "come va?");
+        assert_eq!(row.window_id, "azzurra/#tazzina");
     }
 }

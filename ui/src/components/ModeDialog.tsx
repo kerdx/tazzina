@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useDialogFocus } from './dialogFocus';
+import { missingValues, positionOf, rowState, withToggle } from './modeWants';
 import { useT } from '../i18n';
 import type { Key } from '../i18n';
 import { DEFAULT_RANKS } from '../isupport';
 import { modeRowsOf } from '../mode';
-import type { ModeRow, ModeWant } from '../mode';
+import type { ModeWant } from '../mode';
 import type { GrappaWindow } from '../types';
 import { CloseIcon } from './Icons';
 
@@ -45,27 +47,21 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
   const rows = modeRowsOf(window);
   const known = modes.length > 0;
   const [wanted, setWanted] = useState<Record<string, ModeWant>>({});
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
+  const panel = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panel, onClose);
 
   // Every row as the switches hold it: what the reader moved, and what the server
-  // reported for everything they did not.
-  const position = Object.fromEntries(rows.map((row) => [row.letter, want(row, wanted)])) as Record<
-    string,
-    ModeWant
-  >;
+  // reported for everything they did not. A letter that takes a value travels as
+  // that value, never as a bare `true` — `mode::command` would compose `+k` with
+  // nothing after it, and the ircd answers 461.
+  const position = positionOf(rows, wanted);
   // The one diff left on this side: a dialog nobody touched has nothing to send, and
   // saying so beats asking the door and drawing its `null`.
   const touched = Object.keys(wanted).length > 0;
+  // The rows that are on and carry no value yet: the dialog refuses to send them
+  // instead of letting the server refuse the line.
+  const missing = missingValues(rows, wanted);
+  const ready = touched && missing.length === 0;
 
   const set = (letter: string, value: ModeWant) =>
     setWanted((current) => ({ ...current, [letter]: value }));
@@ -79,6 +75,8 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="mode-title"
+        tabIndex={-1}
+        ref={panel}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="settings-head dir-head">
@@ -109,25 +107,26 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
               </p>
               <ul className="mode-rows">
                 {rows.map((row) => {
-                  const on = wantsOn(row, wanted);
+                  const state = rowState(row, wanted);
                   const takes = row.kind !== 'd';
-                  const held = position[row.letter];
                   return (
                     <li key={row.letter} className="mode-row">
                       <label>
                         <input
                           type="checkbox"
-                          checked={on}
-                          onChange={(event) => set(row.letter, event.target.checked)}
+                          checked={state.on}
+                          onChange={(event) =>
+                            set(row.letter, withToggle(row, wanted, event.target.checked))
+                          }
                         />
                         <span className="mode-letter">+{row.letter}</span>
                         <span className="mode-kind">{tr(KIND_LABEL[row.kind])}</span>
                       </label>
-                      {takes && on && (
+                      {takes && state.on && (
                         <input
                           type="text"
                           className="mode-value"
-                          value={typeof held === 'string' ? held : ''}
+                          value={state.value}
                           spellCheck={false}
                           autoComplete="off"
                           aria-label={tr('shell.modeValue', { letter: row.letter })}
@@ -144,13 +143,19 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
                 <button
                   type="button"
                   className="perform-save"
-                  disabled={!touched}
+                  disabled={!ready}
                   onClick={() => {
-                    if (touched) onApply(position);
+                    onApply(position);
                     onClose();
                   }}
                 >
-                  {touched ? tr('shell.modeApply') : tr('shell.modeNothing')}
+                  {!touched
+                    ? tr('shell.modeNothing')
+                    : ready
+                      ? tr('shell.modeApply')
+                      : tr('shell.modeNeedValue', {
+                          letters: missing.map((letter) => `+${letter}`).join(' '),
+                        })}
                 </button>
               </div>
             </>
@@ -159,21 +164,6 @@ export function ModeDialog({ window, onApply, onClose }: Props) {
       </div>
     </div>
   );
-}
-
-/** What a row holds: the value it carries, or the switch it is. */
-function want(row: ModeRow, wanted: Record<string, ModeWant>): ModeWant {
-  const set = wanted[row.letter];
-  if (set !== undefined) return set;
-  return row.kind !== 'd' ? (row.value ?? '') : row.on;
-}
-
-/** A switch's position: what the reader set, else what the server says. */
-function wantsOn(row: ModeRow, wanted: Record<string, ModeWant>): boolean {
-  const set = wanted[row.letter];
-  if (set === undefined) return row.on;
-  if (typeof set === 'boolean') return set;
-  return set.trim() !== '' || row.value !== null;
 }
 
 /** What a mode's class means, in the reader's language. */

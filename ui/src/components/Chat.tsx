@@ -79,7 +79,11 @@ interface Props {
   states: Record<string, string>;
   /** The server's protocol version, or null while the probe is in flight. */
   protocol: number | null;
-  onSend: (window: GrappaWindow, body: string) => void;
+  /**
+   * One line from the composer. `false` means it did **not** leave — the door did not
+   * answer — and the composer keeps the text; `void` is the old shape and means it did.
+   */
+  onSend: (window: GrappaWindow, body: string) => Promise<boolean | void> | boolean | void;
   /** Upload a file and post its link in the window. */
   onUploadFile: (window: GrappaWindow, file: File) => void;
   /** The watch lists and presence, keyed by network id. */
@@ -291,7 +295,7 @@ export function Chat({
         // The list the sidebar draws, not a flat one: in the grouped layout the
         // arrows walked across the headings, so «the next window» was in another
         // network while the row below on screen belonged to this one.
-        const list = drawnWindows(windows, display.order, display.layout);
+        const list = drawnWindows(windows, display.order, display.layout, { query, network });
         if (list.length === 0) return;
         event.preventDefault();
         const at = list.findIndex((window) => window.id === active?.id);
@@ -310,7 +314,7 @@ export function Chat({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active?.id, display.order, windows]);
+  }, [active?.id, display.order, display.layout, query, network, windows]);
 
   // Opening a window is reading it. One write per window change, keyed on the
   // id so a re-render with the same window does not hammer the cursor.
@@ -554,6 +558,7 @@ export function Chat({
           aliases={aliases}
           onAliasesSet={onAliasesSet}
           session={token ? { server: identity.server, token } : undefined}
+          account={identities[active.network]?.account ?? null}
           onAttached={onAttached}
           keepNick={keepNick}
           consentPing={consentPing}

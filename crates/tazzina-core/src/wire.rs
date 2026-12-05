@@ -164,7 +164,12 @@ pub struct Row {
     pub id: i64,
     pub network: String,
     pub channel: String,
-    /// Unix seconds, as the server mints it.
+    /// Unix **milliseconds**, as the server mints it (`docs/STATE.md` §3: `1795864159495`).
+    ///
+    /// The doc here said seconds for long enough that the fixtures below followed it, and
+    /// then two units travelled in one payload: `Row::server_time` was multiplied on the
+    /// way to a clock (`state::row_to_message`) while `/boot`'s `lastAt` passed through
+    /// untouched. One unit, measured, in both.
     pub server_time: i64,
     #[serde(default)]
     pub kind: MessageKind,
@@ -334,9 +339,9 @@ mod tests {
             "heads": {
                 "azzurra": {
                     "#it-opers": [
-                        {"id": 4711, "network": "azzurra", "channel": "#it-opers", "server_time": 1795000000,
+                        {"id": 4711, "network": "azzurra", "channel": "#it-opers", "server_time": 1_795_000_000_000_i64,
                          "kind": "privmsg", "sender": "Sonic", "body": "buongiorno", "meta": {"sender_user": "Sonic"}},
-                        {"id": 4712, "network": "azzurra", "channel": "#it-opers", "server_time": 1795000060,
+                        {"id": 4712, "network": "azzurra", "channel": "#it-opers", "server_time": 1_795_000_060_000_i64,
                          "kind": "join", "sender": "Lucy", "body": null, "meta": {}}
                     ]
                 }
@@ -411,7 +416,7 @@ mod tests {
         let event: MessageEvent = serde_json::from_value(json!({
             "kind": "message",
             "message": {"id": 5, "network": "azzurra", "channel": "#it-opers",
-                        "server_time": 1795000120, "kind": "notice", "sender": "vjt",
+                        "server_time": 1_795_000_120_000_i64, "kind": "notice", "sender": "vjt",
                         "body": "manutenzione alle 22", "meta": {}}
         }))
         .unwrap();

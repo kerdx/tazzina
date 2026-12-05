@@ -2,21 +2,22 @@ import { t } from './i18n';
 import type { GrappaWindow } from './types';
 
 /**
- * What the menu on a channel offers.
+ * What the menu on a row of the conversation list offers.
  *
- * Two rows, the two directions a window has: out of the channel, and back into
- * it. A channel you part is gone from the list (`dropWindow`) and its transcript
- * is in the archive, so the only row that still needs both directions is one the
- * ircd pushed you out of: a `kicked` window has no session behind it and
- * re-joining is the only useful thing left to do with it, while a channel you are
- * in has only the way out. A DM is neither: there is no PART for a conversation
- * with a person, so it gets no menu at all.
+ * A channel keeps the two directions a window has — back into it and out of it —
+ * and the way back changes with what the client believes: a window it thinks you
+ * are in asks for a `/rejoin` (out first, because a JOIN for a channel the
+ * session already holds is a `202` that does nothing), while a `kicked` window
+ * asks for a plain `/join`. That belief is also why neither row is ever disabled:
+ * a window can still read «dentro» after the server dropped the channel, and
+ * that is exactly when the reader needs the way back in. A JOIN costs one
+ * request and the server's answer; a grey row costs the whole channel until a
+ * reload.
  *
- * Neither row is ever disabled. The state here is what the *client* believes,
- * and a belief goes stale: a window can still read «dentro» after the server
- * dropped the channel, and that is exactly when the reader needs the way back
- * in. A JOIN for a channel you are already in costs one request and the
- * server's answer; a grey row costs the whole channel until a reload.
+ * A conversation has no PART and no JOIN, so its two rows are the two states it
+ * can be in: `/close` while it is open (the server's row, not just this client's
+ * window) and `/query` to open it again once it is closed. Both keep the
+ * scrollback, which is the reason a closed conversation is a window at all.
  */
 export interface WindowAction {
   /** The row this is, and the slash command it stands for. */

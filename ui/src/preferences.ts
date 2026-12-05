@@ -1,4 +1,5 @@
 import type { Key } from './i18n';
+import type { Display } from './settings';
 import { THEMES, THEME_COPY } from './theme';
 
 /**
@@ -413,6 +414,87 @@ export function awayKey(preference: Preference, caps: Capabilities): Key | null 
 
 /** What each preference is set to right now. A `servers` row holds no value. */
 export type Values = Partial<Record<PreferenceId, string | boolean>>;
+
+/**
+ * The rows whose value is a field of the reader's own `display`.
+ *
+ * One list, because both directions are driven by it: what the screen is handed
+ * (`displayValues`) and what a click becomes (`withDisplayField`). A display
+ * choice that is in `PREFERENCES` and not here is a row drawn with nothing
+ * selected that cannot be set — the `format` row was exactly that.
+ */
+export type DisplayField =
+  | 'order'
+  | 'layout'
+  | 'density'
+  | 'type'
+  | 'format'
+  | 'notify'
+  | 'startup';
+
+export const DISPLAY_FIELDS: readonly DisplayField[] = [
+  'order',
+  'layout',
+  'density',
+  'type',
+  'format',
+  'notify',
+  'startup',
+];
+
+/** The value each of those rows draws, as the screen reads it. */
+export function displayValues(display: Display): Record<DisplayField, string | boolean> {
+  return {
+    order: display.order,
+    layout: display.layout,
+    density: display.density,
+    type: display.type,
+    format: display.format,
+    notify: display.notify,
+    startup: display.startup,
+  };
+}
+
+/**
+ * The `display` a click on one of those rows asks for, or `null` when the row is
+ * not the display's to change (the theme, the language, everything that is not a
+ * local choice) or the value is not one the row offers.
+ *
+ * `null` is the whole point: the screen passes every click through here, so a row
+ * that is not wired says so instead of falling through a chain of `else if` and
+ * doing nothing at all.
+ */
+export function withDisplayField(
+  display: Display,
+  id: PreferenceId,
+  value: string | boolean,
+): Display | null {
+  const row = PREFERENCES.find((preference) => preference.id === id);
+  if (row === undefined) return null;
+  if (id === 'notify') {
+    return typeof value === 'boolean' ? { ...display, notify: value } : null;
+  }
+  if (typeof value !== 'string') return null;
+  // The value has to be one the row itself offers: a stored token this build
+  // does not know is not a choice, and writing it would leave the row unselected.
+  if (!(row.choices ?? []).some((choice) => choice.value === value)) return null;
+  switch (id) {
+    case 'order':
+      return { ...display, order: value as Display['order'] };
+    case 'layout':
+      return { ...display, layout: value as Display['layout'] };
+    case 'density':
+      return { ...display, density: value as Display['density'] };
+    case 'type':
+      return { ...display, type: value as Display['type'] };
+    case 'format':
+      return { ...display, format: value as Display['format'] };
+    case 'startup':
+      return { ...display, startup: value as Display['startup'] };
+    default:
+      return null;
+  }
+}
 
 /**
  * The rows that match a search, in their groups.

@@ -13,6 +13,11 @@ import {
   rememberAndPersist,
   rememberWindow,
   setHistoryStore,
+  afterSend,
+  draftOf,
+  forgetDraft,
+  keepDraft,
+  withCommand,
 } from './drafts';
 
 describe('recordLine', () => {
@@ -159,5 +164,65 @@ describe('the history that survives a reload', () => {
     expect(() => rememberAndPersist('x', 'ciao')).not.toThrow();
     expect(historyOf('x')).toEqual(['ciao']);
     setHistoryStore(null);
+  });
+});
+
+describe('the line being written', () => {
+  it('is kept per window, and survives the composer being unmounted', () => {
+    // `Chat` keys the pane by window id, so a switch unmounts the composer: the text has
+    // to live outside it or a half-written sentence is gone when the reader comes back.
+    keepDraft('azzurra/#a', 'mezza frase');
+    keepDraft('azzurra/#b', 'altra');
+    expect(draftOf('azzurra/#a')).toBe('mezza frase');
+    expect(draftOf('azzurra/#b')).toBe('altra');
+    // A window nobody typed in has an empty box, not somebody else's words.
+    expect(draftOf('azzurra/#c')).toBe('');
+  });
+
+  it('forgets a window whose box was emptied, and one that went away', () => {
+    keepDraft('azzurra/#a', 'ciao');
+    keepDraft('azzurra/#a', '');
+    expect(draftOf('azzurra/#a')).toBe('');
+    keepDraft('azzurra/#b', 'ciao');
+    forgetDraft('azzurra/#b');
+    expect(draftOf('azzurra/#b')).toBe('');
+  });
+
+  it('keeps the windows most recently used, and drops the oldest', () => {
+    // Written is per use: a window that is typed in again moves to the end, so the cap
+    // drops the box nobody has looked at for longest — the bug `remember` had.
+    setHistoryStore(null);
+    for (let index = 0; index < WINDOW_LIMIT; index += 1) {
+      keepDraft(`w/${index}`, `bozza ${index}`);
+    }
+    keepDraft('w/0', 'riscritta');
+    keepDraft('w/nuova', 'ultima');
+    expect(draftOf('w/0')).toBe('riscritta');
+    expect(draftOf('w/nuova')).toBe('ultima');
+    // `w/1` was the least recently used: with the cap full it is the one that goes.
+    expect(draftOf('w/1')).toBe('');
+  });
+
+  it('clears the box only when the line left, and only that line', () => {
+    // A door that never answered used to take the reader's only copy with it.
+    expect(afterSend('ciao', 'ciao', false)).toBe('ciao');
+    expect(afterSend('ciao', 'ciao', true)).toBe('');
+    // Typed on while the request was in flight: what is in the box now stays.
+    expect(afterSend('ciao', 'ciao, e anche questo', true)).toBe('ciao, e anche questo');
+    // A refused line is kept as the reader left it, edits included.
+    expect(afterSend('ciao', '', false)).toBe('');
+  });
+});
+
+describe('the menu handing over a command', () => {
+  it('appends to what is being written instead of replacing it', () => {
+    // «Argomento» and «Invita» wrote over the draft; the reply path appends for the same
+    // reason a menu click must not destroy a half-written line.
+    expect(withCommand('', '/topic ')).toBe('/topic ');
+    expect(withCommand('ciao', '/topic ')).toBe('ciao /topic ');
+    // Whatever trailing whitespace the box held is not doubled.
+    expect(withCommand('ciao  ', '/invite ')).toBe('ciao /invite ');
+    // A box holding only spaces is an empty one.
+    expect(withCommand('   ', '/topic ')).toBe('/topic ');
   });
 });

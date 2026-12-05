@@ -879,6 +879,14 @@ pub async fn e2e_requests(server: &str, token: &str, network: &str, kind: &str, 
         }
         "refuse" => {
             let wanted = id.ok_or_else(|| Refusal::blunt("refusing needs an `id`"))?;
+            // A refusal that names a device is a line from it, so it carries the pair
+            // like `ask`/`accept` do; one that names none goes from `*` for the user,
+            // bodiless, which is the only answer an account with no device can give.
+            let body = e2e_lines::refusal(from, payload);
+            let (from, payload) = match &body {
+                Some((from, payload)) => (Some(from.as_str()), Some(payload.as_str())),
+                None => (None, None),
+            };
             rest.e2e_request_refuse(network, wanted, from, payload)
                 .await
                 .map_err(|error| Refusal::rest(&error))
@@ -1044,20 +1052,62 @@ pub async fn e2e(server: &str, token: &str, network: &str, kind: &str, did: Opti
 /// need a token — ack the rows that were read, post the `nack`s the others owe, and
 /// write the ratchet back to the disk it came from.
 pub async fn e2e_engine(server: &str, token: &str, network: &str, account: Option<&str>, frames: Vec<Value>) -> Answer {
+    use tazzina_core::e2e_engine::Inbound;
+
     let profile = e2e_lines::profile_of(server, account, network);
     let rest = client(server)?.with_token(token);
     let (mut engine, store) =
         tazzina_core::e2e_engine::Engine::open(&profile).map_err(|error| Refusal::blunt(error.to_string()))?;
-    let inbound: Vec<tazzina_core::e2e_engine::Inbound> = frames
-        .iter()
-        .filter_map(tazzina_core::e2e_engine::Inbound::from_value)
-        .collect();
-    let pass = engine.pass(&inbound);
     let did = engine.device.did.clone();
+
+    // The queue is the only retry a message has: a push is a copy of a row and is never
+    // replayed, so a pass that failed — the store would not open, the app was closed, the
+    // socket dropped — is picked up here or nowhere. `frames` may be empty: that is a
+    // drain, and it is what a shell asks for on connect.
+    let queued: Vec<Inbound> = match rest.e2e_inbox(network, &did, None).await {
+        Ok(inbox) => inbox
+            .messages
+            .iter()
+            .filter_map(|row| Inbound::from_e2e_row(row, network))
+            .collect(),
+        // A device grappa has never heard of has no inbox yet: a 404 is the answer to a
+        // first pass, not a failure. Anything else is worth saying and not worth failing
+        // over — the pushed frames are still real, and the next drain asks again.
+        Err(RestError::Api(api)) if api.status == 404 => Vec::new(),
+        Err(error) => {
+            eprintln!("inbox not read for {did}: {error}");
+            Vec::new()
+        }
+    };
+    // A push and its queue row are **one** message. The row wins, because it is the one
+    // that can be acked; the pushed copy is folded only when the queue did not name it.
+    let mut seen: std::collections::HashSet<String> =
+        queued.iter().filter_map(Inbound::key).collect();
+    let mut inbound = queued;
+    for value in &frames {
+        let Some(frame) = Inbound::from_value(value) else {
+            continue;
+        };
+        if let Some(key) = frame.key() {
+            if !seen.insert(key) {
+                continue;
+            }
+        }
+        inbound.push(frame);
+    }
+
+    let pass = engine.pass(&inbound);
+    // Save **before** the ack, and in the order `Engine::save` keeps. The ack drains the
+    // queue, so a ratchet that never reached the disk is a message nothing can open
+    // again; this way a failed write answers with a refusal, the rows are still queued,
+    // and the next pass — or the next drain — tries again.
+    engine
+        .save(&store, &profile)
+        .map_err(|error| Refusal::blunt(error.to_string()))?;
     if !pass.acks.is_empty() {
         if let Err(error) = rest.e2e_inbox_ack(network, &did, &pass.acks).await {
-            // A failed ack loses nothing but a second read: the rows are still queued,
-            // and the next pass acks them again. Worth saying, not worth failing over.
+            // A failed ack costs a second read and nothing else: the rows are still
+            // queued, and the ledger makes the repeat an ack instead of a second fold.
             eprintln!("ack refused ({:?}): {error}", pass.acks);
         }
     }
@@ -1073,12 +1123,120 @@ pub async fn e2e_engine(server: &str, token: &str, network: &str, account: Optio
             eprintln!("nack refused for {}: {error}", refusal.target);
         }
     }
-    engine
-        .save(&store, &profile)
-        .map_err(|error| Refusal::blunt(error.to_string()))?;
     serde_json::to_value(&pass)
         .map_err(|error| Refusal::blunt(error.to_string()))
         .map(e2e_lines::with_e2e_pass)
+}
+
+/// What a reader may do with the pins: the four actions of the trust page.
+///
+/// A pin is the only thing standing between a peer and an impostor, and every one of
+/// these four is a decision the **user** takes — nothing here is inferred from the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrustAction {
+    /// List the pins. Touches nothing.
+    Read,
+    /// Trust the master an alarm carried, in place of the one that changed. Trusted, and
+    /// **not** verified: a re-pin answers an alarm, it does not check a key in person.
+    Repin,
+    /// The in-person half: the reader compared the key on the other device, so this
+    /// master is marked verified wherever it is pinned.
+    Verify,
+    /// Drop a pin. The exit a wrong pin and a peer that is gone both need.
+    Forget,
+}
+
+/// The trust page's arguments, checked before a store is opened.
+///
+/// The peer comes back trimmed and as the pane sent it; the engine folds it, because
+/// the fold is the protocol's and one copy of it is enough. `master` is only ever text
+/// here: the canonical encoding is parsed in the engine, where vodozemac lives.
+pub fn trust_action(
+    action: &str,
+    peer: Option<&str>,
+    master: Option<&str>,
+) -> Result<(TrustAction, String, Option<String>), Refusal> {
+    let asked = action.trim();
+    let peer = peer.unwrap_or_default().trim().to_string();
+    let master = master.map(str::trim).filter(|key| !key.is_empty()).map(str::to_string);
+    let named = |what: &str| -> Result<String, Refusal> {
+        if peer.is_empty() {
+            return Err(Refusal::blunt(format!("{what} richiede il nick")));
+        }
+        Ok(peer.clone())
+    };
+    match asked {
+        "read" => Ok((TrustAction::Read, peer, master)),
+        "repin" => {
+            let who = named("rifidarsi")?;
+            let key = master.ok_or_else(|| {
+                Refusal::blunt("rifidarsi richiede la chiave che l'avviso ha mostrato")
+            })?;
+            Ok((TrustAction::Repin, who, Some(key)))
+        }
+        "verify" => Ok((TrustAction::Verify, named("la verifica")?, master)),
+        "forget" => Ok((TrustAction::Forget, named("dimenticare un pin")?, master)),
+        other => Err(Refusal::blunt(format!(
+            "azione sconosciuta `{other}`: read, repin, verify o forget"
+        ))),
+    }
+}
+
+/// The **trust** door: the pins of one identity, and the three decisions a reader can
+/// take about them.
+///
+/// It is here rather than in the webview because the pins are file state under the
+/// config directory, and a page that edited its copy would be a second source of truth.
+/// `token` is taken and not used: no REST route is asked — the signed list a pin is
+/// checked against arrived with the peer's keys and is already on the disk — and
+/// keeping the argument means the four transports keep one shape.
+pub async fn e2e_trust(
+    server: &str,
+    _token: &str,
+    network: &str,
+    account: Option<&str>,
+    peer: Option<&str>,
+    master: Option<&str>,
+    action: &str,
+) -> Answer {
+    let (action, peer, master) = trust_action(action, peer, master)?;
+    let profile = e2e_lines::profile_of(server, account, network);
+    // `open` writes a fresh device for a profile that has none, so even a listing can be
+    // the first thing a shell asks for.
+    let (mut engine, store) = tazzina_core::e2e_engine::Engine::open(&profile)
+        .map_err(|error| Refusal::blunt(error.to_string()))?;
+    let saved = |engine: &tazzina_core::e2e_engine::Engine| -> Answer {
+        engine
+            .save(&store, &profile)
+            .map_err(|error| Refusal::blunt(error.to_string()))?;
+        Ok(engine.pins_json())
+    };
+    match action {
+        TrustAction::Read => {}
+        TrustAction::Repin => {
+            let key = master.unwrap_or_default();
+            engine
+                .repin(&peer, &key)
+                .map_err(|error| Refusal::blunt(error.to_string()))?;
+            return saved(&engine);
+        }
+        TrustAction::Verify => {
+            // Nothing pinned is not a successful verification: there is no key to mark,
+            // and answering «fatto» would tell the reader a peer is checked that is not.
+            if engine.pins.get(&peer).is_none() {
+                return Err(Refusal::new(404, format!("nessun pin per {peer}")));
+            }
+            engine.pins.verify(&peer);
+            return saved(&engine);
+        }
+        TrustAction::Forget => {
+            if engine.pins.forget(&peer).is_none() {
+                return Err(Refusal::new(404, format!("nessun pin per {peer}")));
+            }
+            return saved(&engine);
+        }
+    }
+    Ok(engine.pins_json())
 }
 
 /// `GET /me/settings/aliases`, and the `PUT` beside it when `aliases` is set:
@@ -1103,14 +1261,19 @@ pub async fn aliases(server: &str, token: &str, aliases: Option<std::collections
 /// default and a number pins it — so that field is a raw `Value` here and not an
 /// `Option<u32>`, because «absent» and «null» are different requests.
 #[allow(clippy::too_many_arguments)]
-pub async fn prefs(server: &str, token: &str, kind: &str, upload_ttl_seconds: Option<Value>, show_peer_profiles: Option<bool>, upload_confirm_enabled: Option<bool>, display_prefs: Option<tazzina_core::rest::DisplayPrefs>, setting: Option<&str>, value: Option<Value>, verb: Option<&str>) -> Answer {
+pub async fn prefs(server: &str, token: &str, kind: &str, upload_ttl_seconds: Option<Option<Value>>, show_peer_profiles: Option<bool>, upload_confirm_enabled: Option<bool>, display_prefs: Option<tazzina_core::rest::DisplayPrefs>, setting: Option<&str>, value: Option<Value>, verb: Option<&str>) -> Answer {
     let rest = client(server)?.with_token(token);
     match kind {
         "ttl" => {
+            // Three requests, not two: an absent field reads, `null` clears back to the
+            // host's default, a number pins it. `Option<Value>` answered the first for
+            // both of the first two (serde reads a JSON `null` as the same absence a
+            // missing key gives), so the ladder's first rung — «Come decide il server» —
+            // sent a read and the panel reported the value it already held as saved.
             let answer = match upload_ttl_seconds {
                 None => rest.upload_ttl().await,
-                Some(Value::Null) => rest.upload_ttl_set(None).await,
-                Some(value) => {
+                Some(None) => rest.upload_ttl_set(None).await,
+                Some(Some(value)) => {
                     let seconds = value
                         .as_u64()
                         .and_then(|count| u32::try_from(count).ok())
@@ -1500,6 +1663,45 @@ mod tests {
 
         assert_eq!(Refusal::blunt("block is required").status, 400);
     }
+
+    /// The trust page's four actions, and every argument each of them cannot do without.
+    /// Checked here because the check needs no store: a `repin` with no key must be a
+    /// refusal before anything is opened, never a pin of the empty string.
+    #[test]
+    fn the_trust_actions_ask_for_what_they_need() {
+        assert_eq!(
+            trust_action(" read ", None, None).unwrap(),
+            (TrustAction::Read, String::new(), None)
+        );
+        assert_eq!(
+            trust_action("repin", Some(" vjt "), Some(" aa ")).unwrap(),
+            (TrustAction::Repin, "vjt".to_string(), Some("aa".to_string()))
+        );
+        assert_eq!(
+            trust_action("verify", Some("vjt"), None).unwrap(),
+            (TrustAction::Verify, "vjt".to_string(), None)
+        );
+        assert_eq!(
+            trust_action("forget", Some("vjt"), None).unwrap(),
+            (TrustAction::Forget, "vjt".to_string(), None)
+        );
+
+        // A re-pin with no key is the alarm's decision without the alarm's key.
+        let nameless = trust_action("repin", Some("vjt"), None).unwrap_err();
+        assert_eq!(nameless.status, 400);
+        assert_eq!(trust_action("repin", Some("vjt"), Some("  ")).unwrap_err().status, 400);
+        // Nothing to act on: no nick.
+        for action in ["repin", "verify", "forget"] {
+            let refused = trust_action(action, Some("   "), Some("aa")).unwrap_err();
+            assert_eq!(refused.status, 400, "{action} with no nick");
+        }
+        assert_eq!(trust_action("verify", None, None).unwrap_err().status, 400);
+        // An action nobody defined is said, with the four that exist.
+        let unknown = trust_action("trust", Some("vjt"), Some("aa")).unwrap_err();
+        assert_eq!(unknown.status, 400);
+        assert!(unknown.message.contains("read, repin, verify o forget"), "{}", unknown.message);
+    }
+
     /// The one seam the webview relies on: a row arrives with its runs already
     /// resolved, and its topic too. If this stops decorating, every body on screen
     /// goes back to being parsed in the browser — silently, because a raw body still

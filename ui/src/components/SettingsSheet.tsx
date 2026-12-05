@@ -1,5 +1,6 @@
 import { SettingsDialog } from './SettingsDialog';
-import type { Density, Display, Layout, Order, Startup, TypeSize } from '../settings';
+import type { Display } from '../settings';
+import { displayValues, withDisplayField } from '../preferences';
 import type { SettingsPush } from '../settingsPush';
 import type { Bundle, ServerFacts } from '../serverFacts';
 import type { Theme } from '../theme';
@@ -28,6 +29,14 @@ interface Props {
   onAliasesSet?: (next: Record<string, string>) => void;
   /** Address and bearer, for the rows that fetch on their own (the ignore list). */
   session?: { server: string; token: string };
+  /**
+   * What this network calls the session.
+   *
+   * The E2E pins live beside the session, in a profile keyed by `(server, account,
+   * network)` — the same three values `e2e_engine` opens — so the page that reads them
+   * needs the nick, and it is not derivable from the slug.
+   */
+  account?: string | null;
   /**
    * A network was attached: the app re-reads `/boot`, because the server's
    * answer carries no network at all.
@@ -83,6 +92,7 @@ export function SettingsSheet({
   aliases,
   onAliasesSet,
   session,
+  account = null,
   onAttached,
   keepNick,
   consentPing,
@@ -96,31 +106,23 @@ export function SettingsSheet({
 }: Props) {
   return (
     <SettingsDialog
-      values={{
-        theme,
-        locale,
-        order: display.order,
-        layout: display.layout,
-        density: display.density,
-        type: display.type,
-        notify: display.notify,
-        startup: display.startup,
-      }}
+      values={{ theme, locale, ...displayValues(display) }}
       onChange={(id, value) => {
-        if (id === 'theme' && typeof value === 'string') onTheme(value as Theme);
-        else if (id === 'locale' && typeof value === 'string') onLocale(value as Locale);
-        else if (id === 'order' && typeof value === 'string')
-          onDisplay({ ...display, order: value as Order });
-        else if (id === 'layout' && typeof value === 'string')
-          onDisplay({ ...display, layout: value as Layout });
-        else if (id === 'density' && typeof value === 'string')
-          onDisplay({ ...display, density: value as Density });
-        else if (id === 'type' && typeof value === 'string')
-          onDisplay({ ...display, type: value as TypeSize });
-        else if (id === 'startup' && typeof value === 'string')
-          onDisplay({ ...display, startup: value as Startup });
-        else if (id === 'notify' && typeof value === 'boolean')
-          onDisplay({ ...display, notify: value });
+        // The theme and the language live in their own hooks; every choice of
+        // the list half is a field of `display`, and the pair of functions below
+        // is what makes that list single: a row added to `PREFERENCES` without a
+        // line in `withDisplayField` answers `null` here instead of doing
+        // nothing in silence.
+        if (id === 'theme' && typeof value === 'string') {
+          onTheme(value as Theme);
+          return;
+        }
+        if (id === 'locale' && typeof value === 'string') {
+          onLocale(value as Locale);
+          return;
+        }
+        const next = withDisplayField(display, id, value);
+        if (next !== null) onDisplay(next);
       }}
       onClose={onClose}
       watch={watch}
@@ -132,6 +134,7 @@ export function SettingsSheet({
       aliases={aliases}
       onAliasesSet={onAliasesSet}
       session={session}
+      account={account}
       onAttached={onAttached}
       keepNick={keepNick}
       consentPing={consentPing}

@@ -4,6 +4,7 @@ import { useT } from '../i18n';
 import type { MemberAction } from '../members';
 import { menuPosition } from '../menu';
 import type { Placement } from '../menu';
+import { useFocusReturn } from './dialogFocus';
 
 interface Props {
   nick: string;
@@ -33,6 +34,11 @@ export function MemberMenu({ nick, actions, at, autofocus = false, onPick, onClo
   // The first row you can actually use takes the focus, so a keyboard reaches
   // the menu and stops on something it can do.
   const focusable = actions.findIndex((action) => action.enabled);
+  // Closed by Escape, by a pick or by a click elsewhere, this menu goes away with
+  // the focus on one of its own rows. The row it was opened from is where the
+  // keyboard has to land: `<body>` is where the next Tab starts from the top of
+  // the document.
+  useFocusReturn();
 
   useLayoutEffect(() => {
     const box = wrap.current;

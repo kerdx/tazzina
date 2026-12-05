@@ -102,21 +102,37 @@ function inline(piece: string, index: number, onChannel?: Props['onChannel']) {
   return piece ? <span key={index}>{withChannels(piece, onChannel)}</span> : null;
 }
 
-/** The CSS a run asks for, with `\x16` swapping the two colours it was given. */
-function styleOf(run: Run): CSSProperties | undefined {
-  const fg = run.reverse ? run.bg : run.fg;
-  const bg = run.reverse ? run.fg : run.bg;
+/**
+ * The palette's own ink and ground, as the pair `\x16` inverts.
+ *
+ * A reverse run means «swap ink and ground», and the sender need not have given either:
+ * `\x16` alone is a toggle of its own (`mirc.rs`, `state.reverse` is independent of the
+ * colour codes). Whichever half a run leaves out is taken from the theme, so the inverse
+ * is always the palette's own measured primary-on-surface pair, read backwards — no new
+ * token, and no `!important` to fight (`styles.css` sets no ink on `.bubble-text`).
+ */
+const INK = 'var(--text-primary)';
+const GROUND = 'var(--surface)';
+
+/**
+ * The CSS a run asks for, with `\x16` swapping ink and ground.
+ *
+ * Exported for its own test: this is the whole of the rendering decision, and it is the
+ * half of `RichText` that can be checked without a DOM.
+ */
+export function styleOf(run: Run): CSSProperties | undefined {
+  const ink = run.reverse ? (run.bg ?? GROUND) : run.fg;
+  const ground = run.reverse ? (run.fg ?? INK) : run.bg;
   const style: CSSProperties = {};
-  if (fg !== undefined) style.color = fg;
-  if (bg !== undefined) style.backgroundColor = bg;
+  if (ink !== undefined) style.color = ink;
+  if (ground !== undefined) style.backgroundColor = ground;
   if (run.bold) style.fontWeight = 600;
   if (run.italic) style.fontStyle = 'italic';
   const decoration = [run.underline ? 'underline' : '', run.strikethrough ? 'line-through' : '']
     .filter(Boolean)
     .join(' ');
   if (decoration !== '') style.textDecoration = decoration;
-  if (run.monospace) style.fontFamily = 'var(--mono, ui-monospace, monospace)';
-  if (run.reverse && fg === undefined) style.color = 'var(--bubble, inherit)';
+  if (run.monospace) style.fontFamily = 'var(--font-mono)';
   return Object.keys(style).length === 0 ? undefined : style;
 }
 

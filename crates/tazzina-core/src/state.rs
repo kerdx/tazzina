@@ -1006,8 +1006,11 @@ pub fn apply_owned(
                             ..window
                         };
                     }
-                    if window.state == Some(WindowState::Closed) || window.last_activity.is_empty()
-                    {
+                    // `last_at` is the session's own answer to «has this window ever
+                    // carried a row»; `last_activity` is the *rendered* clock, which only
+                    // the webview writes — a gate on it was a gate that never opened, so a
+                    // conversation closed on another device stayed open here.
+                    if window.state == Some(WindowState::Closed) || window.last_at.is_none() {
                         return window;
                     }
                     changed = true;
@@ -1803,7 +1806,10 @@ pub fn row_to_message(row: &Value, window_id: &str, own_nick: Option<&str>) -> M
     Message {
         author: sender.to_string(),
         body: body.to_string(),
-        own: Some(own_nick.is_some_and(|ours| ours == sender)),
+        // The network's own fold, not a byte comparison: the same file asks this question
+        // with `same_nick` for a PART (§5.39), and one nick differing only in case made the
+        // reader's own line somebody else's — bubble, rank and all.
+        own: Some(own_nick.is_some_and(|ours| same_nick(ours, sender))),
         kind: Some("message".into()),
         wire: (!kind.is_empty() && kind != "privmsg").then(|| kind.to_string()),
         ..base
@@ -3075,7 +3081,9 @@ mod tests {
     fn a_conversation_the_server_dropped_is_closed_and_not_deleted() {
         // A second device closed it: the scrollback stays readable and `/query` reopens.
         let mut closed_by_other = Window::blank("azzurra", "pluto");
-        closed_by_other.last_activity = "10:00".into();
+        // A window that has carried a row: `last_at` is the session's own clock, and it is
+        // the field the fold sets (`last_activity` is the webview's rendering of it).
+        closed_by_other.last_at = Some(1_795_864_159_495);
         let windows = vec![closed_by_other];
         let payload = json!({ "kind": "query_windows_list", "windows": {} });
         let applied = apply_with(
@@ -3093,8 +3101,8 @@ mod tests {
     fn a_conversation_with_no_row_at_all_is_not_closed_by_a_push() {
         // It was minted a moment ago by a `/query` typed here, and the push that follows
         // that verb is what carries it: closing it would undo the reader's own click.
-        let mut fresh = Window::blank("azzurra", "pluto");
-        fresh.last_activity = String::new();
+        let fresh = Window::blank("azzurra", "pluto");
+        assert_eq!(fresh.last_at, None, "minted by /query, no row yet");
         let payload = json!({ "kind": "query_windows_list", "windows": {} });
         let applied = apply_with(
             "grappa:user:azzurra",
@@ -3111,7 +3119,7 @@ mod tests {
     fn a_conversation_the_list_carries_again_is_reopened() {
         let mut closed = Window::blank("azzurra", "pluto");
         closed.state = Some(WindowState::Closed);
-        closed.last_activity = "10:00".into();
+        closed.last_at = Some(1_795_864_159_495);
         let payload = json!({ "kind": "query_windows_list",
                               "windows": { "7": [{ "network_id": 7, "target_nick": "pluto" }] } });
         let applied = apply_with(

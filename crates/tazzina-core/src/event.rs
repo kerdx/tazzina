@@ -57,15 +57,21 @@ pub fn parse_topic(topic: &str) -> Option<ParsedTopic> {
     if user.is_empty() {
         return None;
     }
-    let mut network: Option<String> = None;
-    let mut window: Option<String> = None;
-    for segment in parts.next().unwrap_or_default().split('/') {
-        if let Some(slug) = segment.strip_prefix("network:") {
-            network = Some(slug.to_string());
-        } else if let Some(name) = segment.strip_prefix("channel:") {
-            window = Some(name.to_string());
-        }
-    }
+    let tail = parts.next().unwrap_or_default();
+    let network = tail
+        .strip_prefix("network:")
+        .and_then(|after| after.split('/').next())
+        .filter(|slug| !slug.is_empty())
+        .map(str::to_string);
+    // The channel is the **rest of the topic**, not one `/`-separated segment: a slash is
+    // legal in an IRC channel name (RFC 2812 §2.3.1), and splitting here truncated `#a/b`
+    // to `#a`. The two pushes that name their window only through the topic —
+    // `read_cursor_set` and a join reply's `window_counts` — were then dropped for that
+    // channel, so its badge never cleared while its rows arrived normally.
+    let window = tail
+        .split_once("/channel:")
+        .map(|(_, name)| name.to_string())
+        .filter(|name| !name.is_empty());
     Some(ParsedTopic {
         user: user.to_string(),
         network,
@@ -193,6 +199,23 @@ impl Event {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_channel_name_with_a_slash_survives_the_round_trip() {
+        // RFC 2812 lets a channel be called `#a/b`, and the topic carries the name verbatim:
+        // a parser that split the segment on `/` answered `#a`, so the pushes that read
+        // their window out of the topic named a window nobody has.
+        let built = channel_topic("vjt", "azzurra", "#a/b");
+        assert_eq!(built, "grappa:user:vjt/network:azzurra/channel:#a/b");
+        let parsed = parse_topic(&built).expect("a topic");
+        assert_eq!(parsed.window.as_deref(), Some("#a/b"));
+        assert_eq!(parsed.network.as_deref(), Some("azzurra"));
+        assert_eq!(parsed.user, "vjt");
+        // ...and the network is still one segment, whatever the window holds.
+        let nested = parse_topic("grappa:user:vjt/network:azzurra/channel:#x/y/z").unwrap();
+        assert_eq!(nested.network.as_deref(), Some("azzurra"));
+        assert_eq!(nested.window.as_deref(), Some("#x/y/z"));
+    }
 
     #[test]
     fn a_topic_names_its_user_its_network_and_its_window() {

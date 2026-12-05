@@ -395,9 +395,11 @@ struct PrefsArgs {
     token: String,
     /// `ttl`, `peer_profiles` or `upload_confirm`.
     kind: String,
-    /// Absent reads; `null` clears to the host's default; a number pins it.
-    #[serde(default)]
-    upload_ttl_seconds: Option<Value>,
+    /// Absent reads, `null` clears to the host's default, a number pins it — and a bare
+    /// `Option` cannot carry the first two apart (serde reads `null` as the same absence a
+    /// missing key gives), so this is the pair.
+    #[serde(default, deserialize_with = "double_option")]
+    upload_ttl_seconds: Option<Option<Value>>,
     #[serde(default)]
     show_peer_profiles: Option<bool>,
     #[serde(default)]
@@ -1839,6 +1841,36 @@ async fn relay(mut browser: WebSocket, args: SocketArgs, boot: tazzina_core::wir
                                 value.get("network").and_then(Value::as_str),
                                 value.get("window").and_then(Value::as_str),
                             ) {
+                                // Registered in the session as well, or the `leave`
+                                // below finds nothing to forget and sends no `phx_leave`:
+                                // the two halves were one call apart and only the Tauri
+                                // relay did both.
+                                // Registered in the session as well, or the `leave` below
+                                // finds nothing to forget and sends no `phx_leave`: the two
+                                // halves were one call apart and only the Tauri relay did
+                                // both. The lock is taken and released before anything is
+                                // written — a guard held across an `await` makes the whole
+                                // relay future non-`Send`.
+                                let owed = {
+                                    let mut live =
+                                        room.lock().expect("the room lock was poisoned");
+                                    live.subscribe(slug, window);
+                                    live.drain_topics()
+                                };
+                                for topic in owed {
+                                    // The window itself is the join below; what this adds is
+                                    // the `$server` topic a network's first window owes.
+                                    if topic == event::channel_topic(&args.user, slug, window) {
+                                        continue;
+                                    }
+                                    let owed_ref = next_ref.to_string();
+                                    next_ref += 1;
+                                    let _ = ws::send(
+                                        &mut upstream,
+                                        &Frame::join(topic, json!({})).with_ref(owed_ref),
+                                    )
+                                    .await;
+                                }
                                 let reference = next_ref.to_string();
                                 next_ref += 1;
                                 let _ = ws::send(
@@ -2020,15 +2052,9 @@ impl IntoResponse for Failure {
 mod tests {
     use super::*;
 
-    /// The watch list's remove is **one door with two requests**, and only the
-    /// presence of `nick` tells them apart: `tazzina_doors::notify_remove` takes
-    /// `Option<&str>`, a nick removes that row and nothing clears the whole list
-    /// (`DELETE …/notify`). The Tauri command parses `Option<String>`, so a required
-    /// field here was the browser's «svuota la lista» refusing to exist — serde said
-    /// 422 before the door was ever called.
-    /// The push label has **two** meanings on the wire, and the browser's body had
-    /// one: absent leaves the stored name alone, `null` clears it. Collapsed into a
-    /// bare `Option`, every request that never mentioned the label cleared it.
+    /// The push label has **two** meanings on the wire, and the browser's body had one:
+    /// absent leaves the stored name alone, `null` clears it. Collapsed into a bare
+    /// `Option`, every request that never mentioned the label cleared it.
     #[test]
     fn a_push_label_keeps_absent_and_null_apart() {
         let absent: PushArgs =
@@ -2049,6 +2075,11 @@ mod tests {
         assert_eq!(named.label, Some(Some("portatile".to_string())));
     }
 
+    /// The watch list's remove is **one door with two requests**, and only the presence
+    /// of `nick` tells them apart: `tazzina_doors::notify_remove` takes `Option<&str>`, a
+    /// nick removes that row and nothing clears the whole list (`DELETE …/notify`). The
+    /// Tauri command parses `Option<String>`, so a required field here was the browser's
+    /// «svuota la lista» refusing to exist — serde said 422 before the door was called.
     #[test]
     fn a_watch_list_remove_takes_a_nick_or_the_clear() {
         let one: NotifyRemoveArgs = serde_json::from_value(json!({

@@ -20,7 +20,15 @@ import {
 import { MessageList } from './MessageList';
 import { RichText } from './RichText';
 import { complete, type World } from '../complete';
-import { historyOf, recall, rememberAndPersist } from '../drafts';
+import {
+  afterSend,
+  draftOf,
+  historyOf,
+  keepDraft,
+  recall,
+  rememberAndPersist,
+  withCommand,
+} from '../drafts';
 import { NamesDialog } from './NamesDialog';
 import { DccBanner } from './DccBanner';
 import { FLOORS, speaks } from '../protocol';
@@ -60,7 +68,16 @@ interface Props {
   theme: Theme;
   /** «Togli la formattazione»: the codes are stripped, the styles are not drawn. */
   strip: boolean;
-  onSend: (body: string) => void;
+  /**
+   * One line out of the composer, answered with whether it left.
+   *
+   * `false` is the one answer that matters to this side: the line did **not** go out —
+   * a door that did not reply, an expired token — and the composer keeps the text so the
+   * reader's only copy is not thrown away. `true`, or nothing at all (a plain `void`
+   * callback), is the ordinary answer and the box is cleared. The sentence for a refusal
+   * belongs to the caller, which is the only side that knows the window and the language.
+   */
+  onSend: (body: string) => Promise<boolean | void> | boolean | void;
   /** Upload a picked or pasted file, then post its link in this window. */
   onUploadFile: (file: File) => void;
   /** The older page is in flight for this window. */
@@ -127,7 +144,14 @@ export function ChatPane({
   onAskNames,
 }: Props) {
   const tr = useT();
-  const [draft, setDraft] = useState('');
+  /**
+   * The composer's text, restored from the window's own box.
+   *
+   * `Chat` keys this pane by window id, so a switch unmounts the composer: the text is
+   * read from `drafts.ts::draftOf` on the way in and written back on every keystroke, or
+   * half a sentence typed in `#a` is gone when the reader comes back to it.
+   */
+  const [draft, setDraft] = useState(() => draftOf(window.id));
   /** Which recalled line is in the composer; `-1` is the reader's own draft. */
   const [recalled, setRecalled] = useState(-1);
   /**
@@ -139,7 +163,7 @@ export function ChatPane({
    * door is asked with what the reader has *now* — not with the draft of the render
    * that drew the menu.
    */
-  const draftRef = useRef('');
+  const draftRef = useRef(draft);
   /**
    * What was being written when the history walk began.
    *
@@ -147,10 +171,15 @@ export function ChatPane({
    * the composer used to hand it **itself** — so the value it gave back was the line
    * it had just recalled, and the half-written message was gone for good.
    */
-  const liveDraft = useRef('');
+  const liveDraft = useRef(draft);
+  /** The line already on its way, so a second Enter is not a second send. */
+  const sending = useRef<string | null>(null);
   useEffect(() => {
     draftRef.current = draft;
-  }, [draft]);
+    // Every keystroke lands in the window's own box, so the next mount of this pane (a
+    // switch away and back) finds the line where the reader left it.
+    keepDraft(window.id, draft);
+  }, [draft, window.id]);
   /**
    * «Rispondi» fills the composer, it does not open a bar.
    *
@@ -231,6 +260,10 @@ export function ChatPane({
       if (emojiOpen || moreOpen) {
         setEmojiOpen(false);
         setMoreOpen(false);
+        // The panel was opened by a click on a header button, so the keyboard is on that
+        // button; closing it with Esc left the next typed line going nowhere. The
+        // composer takes it back, the way the search bar already does (§5.77).
+        field.current?.focus();
         return;
       }
       if (search !== null) setSearch(null);
@@ -247,14 +280,38 @@ export function ChatPane({
     node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
   }, [draft]);
 
-  const send = () => {
-    if (draft.trim() === '') return;
-    onSend(draft.trim());
-    // Remembered before the field is cleared: the line that just left is exactly
-    // the one the reader wants back when they press up.
-    setHistory(rememberAndPersist(window.id, draft));
-    setRecalled(-1);
-    setDraft('');
+  /**
+   * Hand the line to the caller, and clear the box only once it has left.
+   *
+   * The field used to be emptied before the answer, so a door that never replied (an
+   * expired token, a dev proxy that is down) took the reader's only copy with it and
+   * drew nothing in the thread. `afterSend` is the rule: a refusal keeps the text, a
+   * delivered line clears it, and a reader who typed on while the request was in flight
+   * keeps what they typed — only the line that actually left is removed.
+   */
+  const send = async () => {
+    const line = draft.trim();
+    if (line === '') return;
+    // The box no longer empties on the keystroke, so a reader who presses Enter again
+    // because nothing has happened yet would send the same line twice: while this exact
+    // line is on its way, a second Enter is the same request, not another one.
+    if (sending.current === line) return;
+    sending.current = line;
+    try {
+      const answered = await Promise.resolve(onSend(line));
+      // `undefined` is the old void contract: nothing said the line failed, so it left.
+      const delivered = answered !== false;
+      // Remembered before the field is cleared: the line that just left is exactly the
+      // one the reader wants back when they press up. A line that never left is not in
+      // the history — it is still in the box.
+      if (delivered) {
+        setHistory(rememberAndPersist(window.id, line));
+        setRecalled(-1);
+      }
+      setDraft(afterSend(line, draftRef.current, delivered));
+    } finally {
+      sending.current = null;
+    }
   };
 
   /**
@@ -438,7 +495,8 @@ export function ChatPane({
                 onClick={() => {
                   // The topic is set by a verb, so the way to type one is the
                   // composer: the menu hands over a half-written command.
-                  setDraft('/topic ');
+                  setDraft(withCommand(draftRef.current, '/topic '));
+                  setRecalled(-1);
                   setMoreOpen(false);
                   field.current?.focus();
                 }}
@@ -452,7 +510,8 @@ export function ChatPane({
                 onClick={() => {
                   // Same shape as the topic: the invite is a verb, so the composer
                   // is the place it is written.
-                  setDraft('/invite ');
+                  setDraft(withCommand(draftRef.current, '/invite '));
+                  setRecalled(-1);
                   setMoreOpen(false);
                   field.current?.focus();
                 }}
@@ -508,7 +567,7 @@ export function ChatPane({
                 disabled={!isChannel}
                 onClick={() => {
                   setMoreOpen(false);
-                  onSend('/part');
+                  void onSend('/part');
                 }}
               >
                 {tr('list.more.part')}
@@ -690,7 +749,7 @@ export function ChatPane({
               if (event.nativeEvent.isComposing) return;
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
-                send();
+                void send();
                 return;
               }
               // Up and down walk what this window already sent, but only from
@@ -757,6 +816,9 @@ export function ChatPane({
                 // click on the button must not move the insertion point.
                 caret.current = field.current?.selectionStart ?? null;
                 setEmojiOpen(!emojiOpen);
+                // Closing it with the same click that opened it must leave the keyboard
+                // where typing goes, not on this button.
+                if (emojiOpen) field.current?.focus();
               }}
             >
               <SmileIcon size={20} />

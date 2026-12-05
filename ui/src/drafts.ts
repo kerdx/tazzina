@@ -227,3 +227,65 @@ export function rememberAndPersist(windowId: string, line: string): string[] {
   persist();
   return next;
 }
+
+/**
+ * The line being written, per window — the one thing no other store holds.
+ *
+ * `remember` keeps what was **sent**, so a composer that unmounted (and `Chat` unmounts
+ * it on every switch, `key={active.id}`) took a half-written sentence with it: the reader
+ * came back to an empty box. This map is beside it, on the same lifetime as the session,
+ * and deliberately **in memory only** — an unsent line is not a conversation to keep on a
+ * shared machine's disk, and a reload lands on the door anyway.
+ *
+ * A `Map` and not React state for the reason above; insertion order is recency, and
+ * `keepDraft` moves a window to the end (`Map.set` on a key that is already there does
+ * not), so the cap drops the window used longest ago rather than the one being used.
+ */
+const LIVE_DRAFT = new Map<string, string>();
+
+/** What one window's composer held when the reader last saw it. */
+export function draftOf(windowId: string): string {
+  return LIVE_DRAFT.get(windowId) ?? '';
+}
+
+/** Remember a window's composer text; an empty one is «nothing was being written». */
+export function keepDraft(windowId: string, text: string): void {
+  LIVE_DRAFT.delete(windowId);
+  if (text === '') return;
+  LIVE_DRAFT.set(windowId, text);
+  for (const id of [...LIVE_DRAFT.keys()]) {
+    if (LIVE_DRAFT.size <= WINDOW_LIMIT) break;
+    LIVE_DRAFT.delete(id);
+  }
+}
+
+/** Forget a window's composer text — the window is gone, and so is what was in it. */
+export function forgetDraft(windowId: string): void {
+  LIVE_DRAFT.delete(windowId);
+}
+
+/**
+ * What the composer holds once a send has been answered.
+ *
+ * The field is cleared **only** when the line actually left, and only if it still holds
+ * that line: a door that refused (an expired token, a dead proxy) used to clear the box
+ * anyway, and the reader's only copy went with it — so a refusal keeps the text, and a
+ * reader who typed on while the request was in flight keeps what they typed.
+ */
+export function afterSend(sent: string, current: string, delivered: boolean): string {
+  if (!delivered) return current;
+  return current === sent ? '' : current;
+}
+
+/**
+ * What the ⋯ menu writes into the composer: the command it hands over, after whatever
+ * was already being written, never in place of it.
+ *
+ * The reply path made the same decision for the same reason (`compose('appendQuote')`):
+ * a menu click that destroys a half-written line is a bug, not a convenience. A command
+ * keeps its trailing space so the caret lands where the argument starts.
+ */
+export function withCommand(draft: string, command: string): string {
+  const kept = draft.replace(/\s+$/, '');
+  return kept === '' ? command : `${kept} ${command}`;
+}

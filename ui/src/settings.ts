@@ -1,5 +1,4 @@
 import type { GrappaWindow } from './types';
-import type { Key } from './i18n';
 
 /**
  * How the conversation list is drawn.
@@ -126,48 +125,6 @@ export function serialiseDisplay(display: Display): string {
   return JSON.stringify(display);
 }
 
-/**
- * What a human reads per choice, as catalog keys: the stored token stays
- * language-free, so a reader who switches language keeps their settings.
- */
-export const ORDER_COPY: Record<Order, { label: Key; hint: Key }> = {
-  activity: { label: 'shell.order.activity.label', hint: 'shell.order.activity.hint' },
-  alpha: { label: 'shell.order.alpha.label', hint: 'shell.order.alpha.hint' },
-};
-
-export const STARTUP_COPY: Record<Startup, { label: Key; hint: Key }> = {
-  default: { label: 'shell.startup.default.label', hint: 'shell.startup.default.hint' },
-  last: { label: 'shell.startup.last.label', hint: 'shell.startup.last.hint' },
-};
-
-export const LAYOUT_COPY: Record<Layout, { label: Key; hint: Key }> = {
-  tabs: { label: 'shell.layout.tabs.label', hint: 'shell.layout.tabs.hint' },
-  grouped: { label: 'shell.layout.grouped.label', hint: 'shell.layout.grouped.hint' },
-};
-
-export const DENSITY_COPY: Record<Density, { label: Key; hint: Key }> = {
-  compact: { label: 'shell.density.compact.label', hint: 'shell.density.compact.hint' },
-  normal: { label: 'shell.density.normal.label', hint: 'shell.density.normal.hint' },
-  roomy: { label: 'shell.density.roomy.label', hint: 'shell.density.roomy.hint' },
-};
-
-export const TYPE_COPY: Record<TypeSize, { label: Key; hint: Key }> = {
-  normal: { label: 'shell.type.normal.label', hint: 'shell.type.normal.hint' },
-  large: { label: 'shell.type.large.label', hint: 'shell.type.large.hint' },
-  xlarge: { label: 'shell.type.xlarge.label', hint: 'shell.type.xlarge.hint' },
-};
-
-/**
- * The two readings of a body's mIRC codes.
- *
- * `render` is the default because it is what the sender chose; `strip` exists
- * because someone else's colours are not the reader's palette.
- */
-export const FORMAT_COPY: Record<Format, { label: Key; hint: Key }> = {
-  render: { label: 'shell.format.render.label', hint: 'shell.format.render.hint' },
-  strip: { label: 'shell.format.strip.label', hint: 'shell.format.strip.hint' },
-};
-
 /** The two attributes the root carries. The numbers they select live in `tokens.css`. */
 export interface ScaleAttributes {
   'data-density': Density;
@@ -241,22 +198,69 @@ export function groupByNetwork(windows: GrappaWindow[], order: Order): NetworkGr
 }
 
 /**
- * The rows in the order the sidebar draws them, for the layout in use.
+ * What the reader has narrowed the list to: the search box and the network tab.
  *
- * In the tab layout that is one flat list. In the grouped one it is the groups,
- * network by network — so «the row above this one» is a question the list has to
- * answer, and a flat `orderWindows` answered it across networks: a `/part` in the
- * second group landed on somebody else's channel, three headings away.
+ * Both are the sidebar's own state, and both decide which rows are on screen.
+ * They travel as a value so «the rows the list draws» is one answer for the
+ * sidebar, for the alt-arrow walk and for the `/part` landing — the three used
+ * to disagree, and a row the reader could not see became the active window (and
+ * was marked read on the way in).
+ */
+export interface DrawnView {
+  /** The search box, as typed. Absent or empty is «no search». */
+  query?: string;
+  /** The network tab that is on; `'*'` is «tutte». The grouped layout ignores it. */
+  network?: string;
+}
+
+/** The rows that are not a network's own window and that the search keeps. */
+function matching(windows: GrappaWindow[], query: string | undefined): GrappaWindow[] {
+  const needle = (query ?? '').trim().toLowerCase();
+  return windows.filter(
+    (window) =>
+      window.kind !== 'server' && (needle === '' || window.name.toLowerCase().includes(needle)),
+  );
+}
+
+/**
+ * The headings the grouped layout stacks, after the search.
+ *
+ * The sidebar draws these, and `drawnWindows` flattens them: one function for
+ * «what is on screen», so a heading and the rows under it cannot come from two
+ * different filters.
+ */
+export function drawnGroups(
+  windows: GrappaWindow[],
+  order: Order,
+  view: DrawnView = {},
+): NetworkGroup[] {
+  return groupByNetwork(matching(windows, view.query), order);
+}
+
+/**
+ * The rows in the order the sidebar draws them: the search, the tab, the layout
+ * and the chosen order, applied once.
+ *
+ * In the tab layout that is one flat list, filtered by the network tab that is
+ * on (`'*'` and an absent tab mean every network). In the grouped one it is the
+ * groups, network by network — so «the row above this one» is a question the
+ * list has to answer, and a flat `orderWindows` answered it across networks: a
+ * `/part` in the second group landed on somebody else's channel, three headings
+ * away.
  */
 export function drawnWindows(
   windows: GrappaWindow[],
   order: Order,
   layout: Layout,
+  view: DrawnView = {},
 ): GrappaWindow[] {
-  const listed = windows.filter((window) => window.kind !== 'server');
-  return layout === 'grouped'
-    ? groupByNetwork(listed, order).flatMap((group) => group.windows)
-    : orderWindows(listed, order);
+  const rows = matching(windows, view.query);
+  if (layout === 'grouped') return groupByNetwork(rows, order).flatMap((group) => group.windows);
+  const tab = view.network ?? '*';
+  return orderWindows(
+    tab === '*' ? rows : rows.filter((window) => window.network === tab),
+    order,
+  );
 }
 
 /**

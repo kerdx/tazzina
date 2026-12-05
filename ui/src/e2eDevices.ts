@@ -32,6 +32,51 @@ export type DressedDevice = E2eDevice & {
 };
 
 /**
+ * What the signed-list read answered, in the four words a reader needs.
+ *
+ * Not an array and not `undefined`: `absent` is an account that never made a list (the
+ * pane has a sentence for it), and `failed` is a **read that did not happen** — a 500, a
+ * 403, a name that does not resolve — which must not be reported as «no list», because
+ * that turns a transport failure into a statement about the account.
+ */
+export type SignedList =
+  | { kind: 'reading' }
+  | { kind: 'absent' }
+  | { kind: 'keys'; keys: string[] }
+  | { kind: 'failed'; problem: unknown };
+
+/** The keys the signed list names, or `undefined` when the read did not say. */
+export function listedKeys(list: SignedList): string[] | undefined {
+  if (list.kind === 'keys') return list.keys;
+  // A list that does not exist names nothing: no device is vouched for, which is a fact
+  // about the account and not a gap in what we know.
+  if (list.kind === 'absent') return [];
+  return undefined;
+}
+
+/**
+ * The devices a consent line may come from: the ones the signed list names.
+ *
+ * A consent line is a line **from a device**, and grappa refuses a `from` it does not
+ * list (`422 unknown_device`). `GET …/e2e/devices` answers the registered devices,
+ * listed or not, so the two answers have to be crossed before one is offered — the state
+ * where they disagree is exactly the one the pane calls out beside them.
+ *
+ * `undefined` keys is a list we could not read: not evidence that a device is unlisted,
+ * so nothing is filtered away on it.
+ */
+export function sendableDevices<T extends { ed25519?: string | null }>(
+  devices: T[],
+  keys: string[] | undefined,
+): T[] {
+  if (keys === undefined) return devices;
+  const named = new Set(
+    keys.map((key) => key.trim()).filter((key) => key !== ''),
+  );
+  return devices.filter((device) => named.has((device.ed25519 ?? '').trim()));
+}
+
+/**
  * Which listed key belongs to no registered device.
  *
  * The list names keys, the devices route names `did`s: a reader who wants to revoke one

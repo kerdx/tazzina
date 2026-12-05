@@ -50,6 +50,12 @@ pub struct Device {
     pub account: Account,
     pub master: Ed25519Keypair,
     pub did: String,
+    /// The version of the signed list that names this device: what its certificate is
+    /// signed at, and what a peer compares against the list it stored (§3, `standing`).
+    /// It lives here, and not on the engine, because it is a fact about the identity —
+    /// a value that reset to 1 on every load would sign the certificate of a device the
+    /// peer is right to call `Stale`.
+    pub ver: u32,
 }
 
 impl Device {
@@ -62,6 +68,9 @@ impl Device {
             account,
             master: Ed25519Keypair::new(),
             did,
+            // A device nobody has published yet is named by no list; 1 is the version
+            // its first `PUT …/e2e/list` will carry.
+            ver: 1,
         }
     }
 
@@ -70,6 +79,26 @@ impl Device {
         self.account.identity_keys().curve25519.to_base64()
     }
 }
+
+/// What one device has already read, and what it has sent.
+///
+/// Two lists of `msgid`s (the sender's, plus the sender) and no keys.
+///
+/// `read` exists because an Olm body does not open twice: a row that was folded but not
+/// acked — a crash between the save and the ack, or a push that also sits in the queue —
+/// has to be recognisable, or the retry decrypts nothing and answers the peer with a
+/// `nack` for a message it did read. `sent` is the other direction: a `nack` names a
+/// msgid, and only one of ours may become a refusal.
+#[derive(Debug, Default, Clone)]
+pub struct Ledger {
+    pub read: Vec<String>,
+    pub sent: Vec<String>,
+}
+
+/// How many ids each list keeps: the queue holds at most a hundred rows and a `nack`
+/// arrives inside the conversation it belongs to. Bounded, because the file is written
+/// on every pass.
+pub const LEDGER_LIMIT: usize = 256;
 
 /// A directory of profiles, under a root the shell chooses.
 pub struct Store {
@@ -135,10 +164,19 @@ impl Store {
         )
         .map_err(|error| StoreError::Format(format!("master: {error}")))?;
         let did = did(&account.identity_keys().ed25519);
+        // Absent is 1: a file written before the version was kept belongs to a device
+        // whose list was the first one.
+        let ver = value
+            .get("ver")
+            .and_then(|ver| ver.as_u64())
+            .and_then(|ver| u32::try_from(ver).ok())
+            .filter(|ver| *ver >= 1)
+            .unwrap_or(1);
         Ok(Some(Device {
             account,
             master,
             did,
+            ver,
         }))
     }
 
@@ -147,6 +185,7 @@ impl Store {
         let value = serde_json::json!({
             "v": FORMAT,
             "did": device.did,
+            "ver": device.ver,
             "master": serde_json::to_value(&device.master)
                 .map_err(|error| StoreError::Format(format!("master: {error}")))?,
             "account": device.account.pickle().encrypt(&key),
@@ -239,6 +278,74 @@ impl Store {
         }
         let value = serde_json::json!({ "v": FORMAT, "pins": out });
         self.write(profile, "pins.json", &value.to_string())
+    }
+
+    /// The `KEYS` each peer last answered with, as the **text it arrived as**, by
+    /// folded nick.
+    ///
+    /// Text and not a parsed bundle: on the way back in it goes through `parse_keys`
+    /// and `trust()` again, so a file edited by hand cannot smuggle in a device the
+    /// master's signed list does not name. A bundle that no longer verifies is dropped
+    /// on load, the way a session that will not unpickle is — the peer is one `keyreq`
+    /// away, not a client that cannot start.
+    pub fn load_bundles(&self, profile: &str) -> Result<BTreeMap<String, String>, StoreError> {
+        let mut bundles = BTreeMap::new();
+        let Some(file) = self.read(profile, "keys.json")? else {
+            return Ok(bundles);
+        };
+        let value: serde_json::Value = serde_json::from_str(&file)
+            .map_err(|error| StoreError::Format(format!("keys.json: {error}")))?;
+        expect_format(&value, "keys.json")?;
+        for (nick, text) in object(&value, "bundles")? {
+            let Some(text) = text.as_str() else {
+                return Err(StoreError::Format(format!("keys.json: {nick} is not text")));
+            };
+            bundles.insert(nick.clone(), text.to_string());
+        }
+        Ok(bundles)
+    }
+
+    pub fn save_bundles(
+        &self,
+        profile: &str,
+        bundles: &BTreeMap<String, String>,
+    ) -> Result<(), StoreError> {
+        let value = serde_json::json!({ "v": FORMAT, "bundles": bundles });
+        self.write(profile, "keys.json", &value.to_string())
+    }
+
+    /// The `msgid`s this device has read, and the ones it has sent.
+    pub fn load_ledger(&self, profile: &str) -> Result<Ledger, StoreError> {
+        let Some(file) = self.read(profile, "ledger.json")? else {
+            return Ok(Ledger::default());
+        };
+        let value: serde_json::Value = serde_json::from_str(&file)
+            .map_err(|error| StoreError::Format(format!("ledger.json: {error}")))?;
+        expect_format(&value, "ledger.json")?;
+        let ids = |key: &str| -> Vec<String> {
+            value
+                .get(key)
+                .and_then(|ids| ids.as_array())
+                .map(|ids| {
+                    ids.iter()
+                        .filter_map(|id| id.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Ok(Ledger {
+            read: ids("read"),
+            sent: ids("sent"),
+        })
+    }
+
+    pub fn save_ledger(&self, profile: &str, ledger: &Ledger) -> Result<(), StoreError> {
+        let value = serde_json::json!({
+            "v": FORMAT,
+            "read": ledger.read.iter().take(LEDGER_LIMIT).collect::<Vec<_>>(),
+            "sent": ledger.sent.iter().take(LEDGER_LIMIT).collect::<Vec<_>>(),
+        });
+        self.write(profile, "ledger.json", &value.to_string())
     }
 
     /// The pickle key of a profile, created the first time and then kept: a new key

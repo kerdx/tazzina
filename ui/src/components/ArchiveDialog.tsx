@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from './dialogFocus';
 import { useT } from '../i18n';
 import { archive as fetchArchive, archivePurge } from '../api';
 import type { ArchiveEntry } from '../api';
@@ -39,6 +40,8 @@ export function ArchiveDialog({ server, token, networks, network, signal = 0, on
   const [entries, setEntries] = useState<ArchiveEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const panel = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(panel, onClose);
 
   const load = useCallback(
     (name: string) => {
@@ -59,17 +62,6 @@ export function ArchiveDialog({ server, token, networks, network, signal = 0, on
     load(slug);
   }, [load, slug, signal]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
-
   const purge = (entry: ArchiveEntry) => {
     setError(null);
     void archivePurge(server, token, slug, entry.target)
@@ -84,6 +76,8 @@ export function ArchiveDialog({ server, token, networks, network, signal = 0, on
         role="dialog"
         aria-modal="true"
         aria-labelledby="archive-title"
+        tabIndex={-1}
+        ref={panel}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="settings-head dir-head">
@@ -119,7 +113,7 @@ export function ArchiveDialog({ server, token, networks, network, signal = 0, on
             <p className="dir-error">{tr('list.archiveRefused', { reason: error })}</p>
           )}
           {loading ? (
-            <p className="dir-status">{tr('list.archiveEmpty')}</p>
+            <p className="dir-status">{tr('list.archiveLoading')}</p>
           ) : entries.length === 0 ? (
             <p className="dir-status">{tr('list.archiveEmpty')}</p>
           ) : (

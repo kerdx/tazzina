@@ -70,6 +70,7 @@ export type NoticeCode =
   | 'needAway'
   | 'needNotice'
   | 'notChannel'
+  | 'notConversation'
   | 'noList'
   | 'raw'
   | 'oper'
@@ -101,6 +102,7 @@ export const NOTICE_KEYS: Record<NoticeCode, Key> = {
   needAway: 'commands.needAway',
   needNotice: 'commands.needNotice',
   notChannel: 'commands.notChannel',
+  notConversation: 'commands.notConversation',
   noList: 'commands.noList',
   raw: 'commands.raw',
   oper: 'commands.oper',

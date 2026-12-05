@@ -37,7 +37,7 @@ describe('withText', () => {
     // One entry per `Notice` variant in `tazzina_doors::slash`: a code without a
     // catalogue entry would reach a thread as a blank row, and one whose
     // placeholder went unfilled as a visible `{word}`.
-    expect(codes.length).toBe(16);
+    expect(codes.length).toBe(17);
     for (const code of codes) {
       const body = t(NOTICE_KEYS[code]);
       expect(body, code).not.toBe(`commands.${code}`);

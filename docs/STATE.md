@@ -1061,6 +1061,159 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     so presence travels in its own `label_set` flag. Tests:
     `a_push_label_keeps_absent_and_null_apart`.
 
+107. **`/part` and `/close` acted on whatever window the caret was in.** Both verbs need a
+    window of their own kind, and neither asked: `Rule::Part` composed `Part` from
+    `context.channel` in a conversation (where that string is the peer's nick) and in
+    `$server` (where it is nothing), and the DELETE went to `/channels/<name>` — grappa
+    answers the same `202` it answers for a channel it never had (§3), so the shell dropped
+    the window, its rows and its draft on a success that changed nothing. `/close` read the
+    *channel's* name as a nick in a channel: `close_query_window "#tazzina"`, then the
+    channel's topic released (§5.100) and its roster emptied, a live channel left mute with
+    no word said. `Rule::Part`/`Rule::Rejoin` now go through `needs_channel`, and bare
+    `/close` outside a conversation is the new `Notice::NotConversation` (`ui/src/slash.ts`,
+    `notConversation` in both catalogs — and the count of codes `slash.test.ts` pins reads
+    17 now) with the window in its params.
+    `/close <nick>` still closes that conversation from anywhere. Tests:
+    `a_close_needs_a_conversation_unless_it_names_one`, and
+    `a_channel_verb_typed_in_a_conversation_names_the_window` covers the two new refusals.
+
+108. **A seeded session had no windows to fold into.** `Live::seed` wrote the rows and left
+    the window list empty, so the first frame about a window the session had not been told
+    about was dropped as unknown — the browser's own `/boot` is what fills it
+    (`boot.ts::windowsOf`), and the desktop reloaded into a shell whose `Live` could not
+    name a single window. `Window::of_boot(&Boot)` (`window.rs`) is that reading, shared:
+    channels and queries from the two `/boot` lists, `looks_like_a_channel` for a query with
+    no `kind`, and `seed` now sets the list. Test:
+    `a_seeded_boot_is_a_session_the_fold_can_read`.
+
+109. **A reconnect subscribed the windows it knew, not the ones `/boot` had just listed.**
+    `src-tauri`'s reconnect handler drained its cached window list into `subscribe`, and the
+    cache was the *old* boot: a channel joined on another device, or one the fold had just
+    minted, went unheard until the next reload. The handler now takes `windows_of(&boot)`
+    from the fresh `/boot` — the same reading as §5.108 — and subscribes that list.
+
+110. **`serve`'s `open` did not register the topic, so its `leave` meant nothing.**
+    `POST /dev/open` built the `open` command and left `Live` alone, while the desktop's
+    `open` sets the topic; the counterpart `leave` (§5.100) then released a topic nothing
+    held. `open` now records the topic in the same `Live`. The lock is taken and dropped
+    **before** the `await` — a `MutexGuard` held across one makes the handler's future
+    non-`Send` and the router refuses to take it.
+
+111. **`upload_ttl_seconds` had no way to be cleared.** `prefs` takes the field with two
+    meanings — absent leaves the stored TTL alone, `null` unpins it — and every layer
+    carried one (`Option<u32>` answers the same for a missing key and a `null`), so «no
+    expiry» was unsayable. Same shape as §5.106, one door over: the door's `prefs` takes
+    `Option<Option<Value>>`, `PrefsArgs` reads it with `double_option`, the Tauri command
+    carries `ttl_set`, and `ui/src/api.ts::uploadTtl` sends `ttl_set: true`.
+
+112. **`own` was a byte comparison.** `row_to_message` decided whether a row was the
+    reader's with `ours == sender`, and the rest of `state.rs` asks that question with
+    `same_nick` (§5.39). One nick differing only in case made the reader's own line
+    somebody else's — no bubble, no rank, and a mention count of one. Now `same_nick`.
+
+113. **The gate that kept a stale conversation open never closed.** `apply_owned`'s
+    `query_windows_list` branch skipped a window with `last_activity.is_empty()`, and
+    `last_activity` is the *rendered* clock only the webview writes: every window the
+    session built had it empty, so a conversation closed on another device stayed open
+    here. The gate is `last_at.is_none()` — the session's own answer to «has this window
+    ever carried a row» — and the three tests that built the precondition by hand set
+    `last_at`.
+
+114. **`server_time` was documented in seconds.** The field is milliseconds (it is
+    `chrono::Utc::now().timestamp_millis()` on the wire, and §3 measured it); the doc
+    comment said seconds and the fixtures carried `1_795_000_000`, so a reader following
+    the comment divided twice. Doc and fixtures are the millisecond value.
+
+115. **A `/` in a channel name truncated the topic.** `parse_topic` split the relay's topic
+    on `/` to recover the channel, so a `#fusi/on` lost everything past the slash and the
+    frame landed in no window. The channel is the part the relay wrote, split on the first
+    `/` only when what follows is a server name. Test:
+    `a_channel_name_with_a_slash_survives_the_round_trip`.
+
+116. **A body this build could not read was reported as the reader's mistake.**
+    `From<serde_json::Error> for RestError` answered `status: 0` with a `decode` code; the
+    shells turn that number into `StatusCode::from_u16(0)` → `400`, so a refused decode
+    told the reader their request was wrong. It is `502`, an answer this build could not
+    read.
+
+117. **The composer forgot a line the moment a door refused it.** `send()` cleared the
+    input, put the draft aside and awaited nothing: a `compose`/`slash` that returned
+    `false` (a door that refused, a command the vocabulary named and the shell could not
+    build) left the sentence gone with no bubble to carry it. `ui/src/drafts.ts` now holds
+    the four moves — `draftOf`, `keepDraft`, `forgetDraft`, `afterSend`, `withCommand` —
+    and `send()` awaits `onSend` and restores the draft on `false`. The same module answers
+    the menu's ⋯ rows: they used to *replace* the typed line (`withCommand`), Esc used to
+    leave focus in the panel that closed (it refocuses the composer), and a draft used to
+    die on a window switch (`keepDraft` per window). `App.tsx` wraps `compose('alias')`
+    and `slashParse` in `try`/`catch` and says `app.sendFailed`. `RichText::styleOf` is
+    exported for its own test: `--font-mono` instead of an unset `--mono`, and a reverse
+    run takes its missing half from the palette, so `\x16` alone inverts the theme rather
+    than inheriting a bubble colour.
+
+118. **The «Codici mIRC» row was drawn and would not move.** `PREFERENCES` carries a
+    `format` choice, `Display` carries the field, and the renderer reads it
+    (`ChatPane::strip`), but `SettingsSheet` handed the dialog six values and `onChange` had
+    six branches — `format` was neither, so the row drew with nothing selected and a click
+    fell through the chain in silence. (The account's own `strip_formatting` in `PrefsPane`
+    was the only live half, and it moved the same local field.) The two directions are now
+    one list, `preferences.ts::DISPLAY_FIELDS` with `displayValues`/`withDisplayField`: a
+    click on a row that is not the display's to change answers `null` instead of doing
+    nothing, a value the row does not offer is refused, and a row in `PREFERENCES` that is
+    missing from the list fails the test. `settings.ts`'s six copy tables (`ORDER_COPY`,
+    `STARTUP_COPY`, `LAYOUT_COPY`, `DENSITY_COPY`, `TYPE_COPY`, `FORMAT_COPY`) are gone:
+    each was referenced only by its own declaration, and one of them had been kept alive in
+    the belief that the screen read it.
+
+119. **«The rows the list draws» had three answers.** `drawnWindows` took the order and the
+    layout and ignored the search box and the network tab, both of which are the sidebar's
+    own state: the alt-arrow walk and the `/part` landing could activate a row the reader
+    could not see (and marked it read on the way in). `drawnWindows(windows, order, layout,
+    view)` now takes `{query, network}`, `drawnGroups` the same, and `Sidebar` passes its
+    two states in. The `/part` landing in `App.tsx` still knows only order and layout —
+    see §7's open question about lifting the other two.
+
+120. **Seven dialogs each had their own idea of focus.** Only one trapped Tab; the rest let
+    the caret walk out into the shell behind them, and two never gave focus back to the row
+    that opened them. `ui/src/components/dialogFocus.ts` is one `useDialogFocus` (Tab and
+    shift-Tab wrap inside the panel, Escape answers the panel's own cancel) used by all
+    seven, plus `useFocusReturn` for the opener. `ProfileRail` filters members by the
+    window on screen, `MemberMenu` returns focus to the nick.
+
+121. **`ModeDialog` sent a bare letter for a switch that takes a value.** Ticking `+k` with
+    nothing typed sent `/mode #c +k`, which the ircd reads as «no key» and grappa answers
+    with a `mode` frame that puts the row back — the reader's click vanished. `modeWants.ts`
+    holds the rule (a valued letter is never a bare flag, an untouched row goes back
+    exactly as the server reported it) and refuses a valued letter whose field is empty.
+    Tests: `modeWants.test.ts`.
+
+122. **«Nessuna conversazione» was said while the archive was still loading.** `ArchiveDialog`
+    drew its empty state over a request in flight, `Sidebar` said the list was empty without
+    naming the cause (`list.emptyNetwork` vs `list.emptyAll` are two different sentences),
+    and `windowMenu.ts`'s comment described a menu of two rows that had become one row for a
+    conversation — the file now offers `/close` on an open one and `/query` on a closed one.
+
+123. **The E2E engine kept a promise it had not written down yet.** A dozen separate
+    mistakes in `e2e_engine.rs`/`e2e_store.rs`/`e2e.rs`, each one a step that read as
+    success: the ack was sent **before** `Engine::save` (a peer took the `ack` and the
+    bundle died with the process, so `save` now runs `sessions` → `device` → `pins` →
+    `bundles` → `ledger` and the ack follows it); the ledger was folded twice for the same
+    envelope (an anti-double-fold key); an inbox envelope that failed to open was dropped
+    instead of being the retry it is; an `outgoing` session past its deadline lost its
+    `CANCEL` (`actions_when_late` covered only `incoming`); the sender was compared to the
+    peer instead of to the devices in the signed list, so a session started from a second
+    device of the same account never matched; an unreadable device list was read as an
+    absent one; a `read_nack` was honoured for a msgid that was not ours; a `refuse` went
+    out with no payload and left half a pair; and `bundles`, `ver` and `list()` were read
+    from the air rather than from what was persisted. `Pins::forget`, `Engine::repin` and
+    `Engine::pins_json` are the three the trust page needed.
+
+124. **A peer could be marked trusted, and nothing on screen could do it.** `e2e_trust` did
+    not exist below the webview: a device could be verified only by editing the store. The
+    door takes `server, token, network, account, peer, master, action` (`verify`/`forget`),
+    `ui/src/api.ts::e2eTrust` speaks it, and `E2eDevicesPane` draws a «chiavi fidate» block
+    with the two answers per device. *Left*: the same two answers **on the alarm row
+    itself** — that button lives inside the note renderer, not in this pane (§7).
+
 ## 6. What the tests protect
 
 | file | protects |
@@ -1070,7 +1223,7 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
 | `proto.rs` | `protocol_version >= N` comparison, `min_protocol_version` as the only refusal |
 | `rest.rs` | documented error tokens (`invalid_credentials`, `client_token_scope`, 426, 429), URL joins |
 | `ws.rs` | upgrade URL shape, `client_proto`, the base64 bearer, the refused-upgrade status |
-| `command.rs` (`from_json`) | the verbs a webview may send, `raw`/`invite` refused, a verb missing a field it cannot do without (a `banlist` without its channel, a `whowas` without its nick) refused |
+| `command.rs` (`from_json`) | the verbs a webview may send, `raw` refused and `invite` accepted (§5.79), a verb missing a field it cannot do without (a `banlist` without its channel, a `whowas` without its nick) refused |
 | `tazzina/src/main.rs` (`verb_hint`) | every token in `command::ERROR_TOKENS` has a sentence of its own — a new refusal added to the list without one fails the build's tests, which is how `unsupported_list_mode` was caught |
 | `systemLine.test.ts` | the sentences a system line prints: a `whowas` answer as read out of its bundle (mask, realname, logoff time), a forgotten nick naming itself rather than the mask it lacks, one row per ban with its setter, and `null` — no sentence at all — for a ban entry with no mask |
 | `wire.rs` | `/boot` decode, bare-network object, `MessageKind` round-trip, `Subject` |
@@ -1660,6 +1813,15 @@ Measured 2026-12-01, at `106e7fc`, after the parity audit named them.
   keystroke cannot wait for a command boundary — so `lapsed` is the one comparison left in
   `e2eRequests.ts`, and it compares against what Rust already wrote. Every sentence is still a
   catalogue key.
+- **Two pieces the last round left open, and both are one seam each.** (a) The `/part`
+  landing (§5.119) still knows only the order and the layout, because the search box and the
+  network tab are `Chat`'s state, not `App`'s: either that pair rises into `App` and lands
+  with `drawnWindows`, or the landing moves inside `Chat`, which is the component that
+  already holds them. (b) «Fidati di questa chiave» **on the key alarm itself** (§5.124) is a
+  button inside the note renderer, not in the E2E pane: the pane offers `verify`/`forget`
+  per device, and the row that says «questa chiave non è quella di prima» still has no
+  answer on it.
+
 - **`userhost` was never a duplicate.** `ui/src/userhost.ts` speaks the `resolve_userhost` control
   line on the socket and decodes the `phx_reply`; in the browser shell that socket belongs to the
   webview, while `userhost.rs` does the same job for the CLI and the native shell. Same protocol,

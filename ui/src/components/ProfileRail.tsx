@@ -50,10 +50,18 @@ interface Section {
 
 export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction }: Props) {
   const tr = useT();
-  const [filter, setFilter] = useState('');
+  // The filter and the open menu belong to the window they were used in. This
+  // component outlives a switch (its parent holds no `key`), so both are filed
+  // under the window's id: a channel the reader never typed in draws its whole
+  // list, instead of the half somebody filtered in the channel before it.
+  const [filter, setFilter] = useState<{ window: string; text: string }>({
+    window: window.id,
+    text: '',
+  });
   // Which nick has a menu, and where it was asked for. The point is the
   // pointer for a right-click and the row's own corner for the keyboard.
   const [menu, setMenu] = useState<{
+    window: string;
     nick: string;
     at: { x: number; y: number };
     autofocus: boolean;
@@ -73,7 +81,8 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
     return key ? tr(key) : mode;
   };
 
-  const needle = filter.trim().toLowerCase();
+  const typed = filter.window === window.id ? filter.text : '';
+  const needle = typed.trim().toLowerCase();
   const shown = (members: RankedMember[]) =>
     needle === ''
       ? members
@@ -99,8 +108,8 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
         <label className="member-search">
           <UsersIcon size={18} />
           <input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
+            value={typed}
+            onChange={(event) => setFilter({ window: window.id, text: event.target.value })}
             placeholder={
               window.members.length === 1
                 ? tr('rail.filter.one', { n: window.members.length })
@@ -143,12 +152,12 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
                 }
                 const presence =
                   watch !== undefined ? presenceOf(watch, window.networkId, member.nick) : null;
-                const open = menu?.nick === member.nick;
+                const open = menu?.window === window.id && menu.nick === member.nick;
                 // Ask for a place to open the menu, or do nothing at all when
                 // there is no socket to carry the verb.
                 const openAt = (at: { x: number; y: number }, autofocus = false) => {
                   if (actions.length === 0) return;
-                  setMenu({ nick: member.nick, at, autofocus });
+                  setMenu({ window: window.id, nick: member.nick, at, autofocus });
                 };
                 return (
                   <li key={member.nick} className={open ? 'is-open' : ''}>
@@ -239,7 +248,7 @@ export function ProfileRail({ window, nick, hosts = {}, watch, onWatch, onAction
           <p className="members-empty">{tr('rail.empty')}</p>
         )}
         {window.members.length > 0 && sections.length === 0 && (
-          <p className="members-empty">{tr('rail.noMatch', { filter })}</p>
+          <p className="members-empty">{tr('rail.noMatch', { filter: typed })}</p>
         )}
       </div>
     </aside>

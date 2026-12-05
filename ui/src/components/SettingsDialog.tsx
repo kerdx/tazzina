@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDialogFocus } from './dialogFocus';
 import { awayKey, filterPreferences, usesMenu } from '../preferences';
 import type { Preference, PreferenceChoice, PreferenceGroupId, Values } from '../preferences';
 import type { SettingsPush } from '../settingsPush';
@@ -37,6 +38,8 @@ interface Props {
    * screen, and there is nothing to watch before a login.
    */
   watch?: WatchState;
+  /** The nick this network knows the session by: the E2E pins are keyed by it. */
+  account?: string | null;
   /** `/boot`'s id → slug pairs, so the watch page can name a network. */
   watchNetworks?: NetworkRef[];
   /** Add (watching=false) or remove (watching=true) a nick, by network slug. */
@@ -120,6 +123,7 @@ export function SettingsDialog({
   aliases,
   onAliasesSet,
   session,
+  account = null,
   onAttached,
   keepNick,
   consentPing,
@@ -150,62 +154,21 @@ export function SettingsDialog({
    * block it belongs to, and the first of a repeated sentence keeps it.
    */
 
-  // `onClose` arrives as a fresh arrow on every parent render (a row landing is enough),
-  // and an effect that depended on it re-ran the whole capture: the old opener got the
-  // focus back and the panel took it again, so the field the reader was typing in lost the
-  // keyboard mid-sentence. The handler is read through a ref and the trap is installed
-  // once per open.
+  // The keyboard is the shared trap's (`dialogFocus.ts`): the panel takes the
+  // focus, Tab wraps inside it, Escape closes, and the reader gets the focus back.
+  useDialogFocus(panel, onClose);
+
+  // `onClose` arrives as a fresh arrow on every parent render (a row landing is
+  // enough), so the click outside is read through a ref: an effect keyed on the
+  // arrow would be torn down and rebuilt on every frame.
   const close = useRef(onClose);
   close.current = onClose;
-
   useEffect(() => {
-    // The panel takes the focus, not the first switch: a focus ring painted on
-    // load reads as "this one is chosen", and the chosen one is already marked.
-    const opener = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        close.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      // A dialog that says aria-modal has to keep the keyboard inside: Tab and
-      // Shift+Tab wrap on the panel's own controls instead of walking into the
-      // dimmed screen behind it.
-      const reachable = panel.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select, textarea, [href], [tabindex]:not([tabindex="-1"])',
-      );
-      if (!reachable || reachable.length === 0) return;
-      const first = reachable[0];
-      const last = reachable[reachable.length - 1];
-      if (!panel.current?.contains(document.activeElement)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-        return;
-      }
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
     const onPointerDown = (event: PointerEvent) => {
       if (!panel.current?.contains(event.target as Node)) close.current();
     };
-    document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown, true);
-      document.removeEventListener('pointerdown', onPointerDown);
-      // Closing returns the reader where they were: Esc that drops focus on
-      // <body> loses the place for anybody on a keyboard.
-      opener?.focus?.();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, []);
 
   // A search that hides the group you were looking at lands on the first group
@@ -341,6 +304,7 @@ export function SettingsDialog({
                       server={session.server}
                       token={session.token}
                       networks={watchNetworks}
+                      account={account ?? null}
                       consentPing={consentPing}
                     />
                   ) : awayNote('shell.pref.ignores.away')
