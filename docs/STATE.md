@@ -1261,6 +1261,19 @@ Event kinds seen on a live socket that the UI does *not* classify yet, in case t
     test: vitest stubs CSS to `''` by default, and a stub would have made the guard pass while
     measuring nothing.
 
+127. **A page was «newer by construction», and the reader's own line sat on yesterday's block.**
+    `thread.ts::withPage` ordered the union by *where a row came from*: the page first, then
+    everything the thread held that the page did not, on the assumption that the leftovers were
+    newer. The assumption dies the moment the reader has used «carica i precedenti» — then the
+    leftovers are *older*, and the next page to land (a click, or the repaint after a send) drew
+    yesterday's block under today's line: the reader writes, looks at the bottom where their own
+    line is, and finds a day-old conversation underneath it. The order is the **rows'** now:
+    `inRoomOrder` sorts on the server's id and leaves the rows without one (a card, a line not
+    yet answered) after them, as everywhere else; a row already on screen keeps its own object, so
+    a page that brings nothing new answers the same array. `thread.test.ts`: `keeps a row the page
+    does not carry above it when the row is older`, `puts a row the page does not carry last when
+    it really is newer`, `hands back the same array when the page changes nothing`.
+
 ## 6. What the tests protect
 
 | file | protects |

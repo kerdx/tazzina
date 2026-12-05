@@ -85,8 +85,13 @@ export function mergePage(
  *
  * A page used to *replace* the thread, and a row that arrived on the socket while the
  * request was in flight was silently thrown away with it — the newest line of a channel
- * disappeared under the reader until a reload. The order is the page's, then whatever the
- * thread held that the page does not (which is, by construction, newer).
+ * disappeared under the reader until a reload.
+ *
+ * The order is the **rows'**, not the two lists': a page is not «older than everything the
+ * thread holds» — a thread that paged back yesterday holds rows older than the newest
+ * page, and appending them drew yesterday's block under today's line. So the union is
+ * ordered on the row's own id, which is the server's order, and the rows that have no id
+ * (a card, a line not yet answered) keep their place after it, as they do everywhere else.
  */
 export function withPage(messages: Message[], windowId: string, page: Message[]): Message[] {
   // A page is **this window's** rows. The caller paints what it kept, and what it kept
@@ -95,9 +100,35 @@ export function withPage(messages: Message[], windowId: string, page: Message[])
   const own = page.filter((message) => message.windowId === windowId);
   const others = messages.filter((message) => message.windowId !== windowId);
   const held = messages.filter((message) => message.windowId === windowId);
-  const inPage = new Set(own.map((message) => message.id));
-  const newer = held.filter((message) => !inPage.has(message.id));
-  return [...others, ...own, ...newer];
+  // A row already on screen keeps its own object: rows are immutable once the archive
+  // holds them, and a page that answered with a copy of every line would replace the
+  // thread's identity on every click — a re-render with nothing new to draw.
+  const seen = new Set(held.map((message) => message.id));
+  const merged = [...held];
+  for (const message of own) {
+    if (seen.has(message.id)) continue;
+    seen.add(message.id);
+    merged.push(message);
+  }
+  merged.sort(inRoomOrder);
+  const unchanged =
+    merged.length === messages.length && merged.every((message, at) => message === messages[at]);
+  return unchanged ? messages : [...others, ...merged];
+}
+
+/**
+ * The room's order: the server's ids ascending, and the rows without one after them.
+ *
+ * A local row was written *now* and never moved, so it belongs at the end of the thread;
+ * two of them keep the order they arrived in, which is what makes the sort stable here.
+ */
+function inRoomOrder(left: Message, right: Message): number {
+  const a = realId(left);
+  const b = realId(right);
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a - b;
 }
 
 /**

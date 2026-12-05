@@ -396,3 +396,44 @@ describe('the client\'s own rows, and their ceiling', () => {
     expect(isOnlyCopy(refusal('c'))).toBe(false);
   });
 });
+
+describe('a page landing on a thread that already holds rows', () => {
+  const row = (id: number, windowId = 'azzurra/#tazzina'): Message => ({
+    id: String(id),
+    windowId,
+    author: 'vjt',
+    time: '13:25',
+    body: `riga ${id}`,
+  });
+
+  it('keeps a row the page does not carry above it when the row is older', () => {
+    // The reader paged back yesterday, then a newest page landed: what the thread
+    // holds is not «newer by construction», and appending it drew yesterday's block
+    // under today's line.
+    const held = [row(10), row(100)];
+    expect(withPage(held, 'azzurra/#tazzina', [row(100)]).map((m) => m.id)).toEqual([
+      '10',
+      '100',
+    ]);
+  });
+
+  it('puts a row the page does not carry last when it really is newer', () => {
+    const held = [row(100), row(101)];
+    expect(withPage(held, 'azzurra/#tazzina', [row(100)]).map((m) => m.id)).toEqual([
+      '100',
+      '101',
+    ]);
+  });
+
+  it('keeps another window\'s rows, without inventing a second copy', () => {
+    const held = [row(10), row(7, 'azzurra/#altro'), row(100)];
+    const merged = withPage(held, 'azzurra/#tazzina', [row(100)]);
+    expect(merged.map((m) => m.id).sort()).toEqual(['10', '100', '7']);
+    expect(merged.filter((m) => m.windowId === 'azzurra/#altro')).toHaveLength(1);
+  });
+
+  it('hands back the same array when the page changes nothing', () => {
+    const held = [row(100)];
+    expect(withPage(held, 'azzurra/#tazzina', [row(100)])).toBe(held);
+  });
+});
